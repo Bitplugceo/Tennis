@@ -5,11 +5,12 @@ main = "tennis-worker.js"
 compatibility_date = "2026-12-05"
 workers_dev = true
 
-# Stored finals, player history, ratings, picks and the prediction ledger (same bucket as the basketball and
-# ice-hockey workers; every tennis key lives under tennis/v2/).
+# Stored finals, player history, ratings, picks, the prediction ledger and the SportyBet line snapshot.
+# The tennis engine has its own Cloudflare account and its own bucket (the deploy workflow creates it if missing);
+# every key lives under tennis/v2/.
 [[r2_buckets]]
 binding = "BRAIN_BUCKET"
-bucket_name = "thebetceobrain"
+bucket_name = "thebetceo-tennis"
 
 # The SportyBet gate: one Durable Object that every SportyBet request goes through (10 s apart, pauses on
 # any rate-limit answer, daily ceiling). SQLite-backed, so it is available on the free plan.

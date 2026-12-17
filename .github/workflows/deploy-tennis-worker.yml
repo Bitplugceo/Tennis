@@ -1,8 +1,8 @@
-name: Deploy tennis Cloudbet worker
+name: Deploy tennis worker
 
 on:
   push:
-    branches: [main, "claude/tennis-engine-v2-cloudbet"] # the branch deploys only the new thebetceo-tennis worker; the live page (GitHub Pages) stays on main
+    branches: [main]
     paths:
       - "worker/**"
       - "engine/tn-engine.js" # bundled into the worker (Elo, shared grading)
@@ -25,49 +25,78 @@ jobs:
           node tests/backend.test.mjs
           node tests/sb-lines.test.mjs
 
-      - name: Check the Cloudflare token (prints only its length and Cloudflare's verdict, never the token)
+      # The tennis engine has its own Cloudflare account. Two repo secrets point the deploy at it:
+      #   CLOUDFLARE_ACCOUNT_ID  the tennis account's Account ID (32 hex characters)
+      #   CLOUDFLARE_API_TOKEN   an API token made IN that account with the "Edit Cloudflare Workers" template
+      - name: Check the Cloudflare account ID and token (prints only lengths and Cloudflare's verdict, never the token)
         env:
           RAW: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
+          A="$(printf '%s' "$ACC" | tr -d '[:space:]')"
+          if ! printf '%s' "$A" | grep -Eq '^[0-9a-f]{32}$'; then echo "::error::CLOUDFLARE_ACCOUNT_ID secret is missing or not a 32-character Account ID (length ${#A}). Copy it from the tennis account's Workers & Pages overview page."; exit 1; fi
           T="$(printf '%s' "$RAW" | tr -d '[:space:]')"
           echo "token length after trimming spaces/newlines: ${#T} (raw ${#RAW})"
           if [ -z "$T" ]; then echo "::error::CLOUDFLARE_API_TOKEN secret is empty"; exit 1; fi
           if printf '%s' "$T" | grep -Eq '^[0-9a-f]{37}$'; then echo "::error::This looks like the Global API Key (37 hex characters). Create an API Token instead (My Profile > API Tokens > Create Token > Edit Cloudflare Workers)."; exit 1; fi
           ok=0
-          for EP in "user/tokens/verify" "accounts/c5da7775c48475130285f1ebafd15c20/tokens/verify"; do
+          for EP in "user/tokens/verify" "accounts/$A/tokens/verify"; do
             V="$(curl -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/$EP")"
             echo "$V" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("'"$EP"':", "success" if d.get("success") else "FAILED", (d.get("result") or {}).get("status"), [e.get("message") for e in d.get("errors") or []])' || true
             if echo "$V" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("success") else 1)'; then ok=1; fi
           done
-          if [ "$ok" != 1 ]; then echo "::error::Cloudflare rejected CLOUDFLARE_API_TOKEN. Re-create it with the Edit Cloudflare Workers template and paste the whole token into the repo secret."; exit 1; fi
+          if [ "$ok" != 1 ]; then echo "::error::Cloudflare rejected CLOUDFLARE_API_TOKEN. Re-create it in the tennis account with the Edit Cloudflare Workers template and paste ONLY the token (about 40 characters) into the repo secret."; exit 1; fi
 
-      - name: Deploy to Cloudflare
+      - name: Create the R2 bucket if it is missing
         working-directory: worker
-        run: |
-          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')"
-          npx --yes wrangler@latest deploy --config wrangler.toml
         env:
           RAW: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: c5da7775c48475130285f1ebafd15c20
+          ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "$ACC" | tr -d '[:space:]')"
+          B="$(sed -n 's/^bucket_name = "\(.*\)"/\1/p' wrangler.toml | head -1)"
+          if npx --yes wrangler@latest r2 bucket list 2>&1 | tee /tmp/r2.txt | grep -q "$B"; then echo "R2 bucket $B exists"; exit 0; fi
+          if grep -qi "enable R2\|10042\|not entitled" /tmp/r2.txt; then echo "::error::R2 is not switched on in the tennis Cloudflare account. Open R2 Object Storage in the dashboard once and enable it (free tier), then re-run."; exit 1; fi
+          npx --yes wrangler@latest r2 bucket create "$B" || { echo "::error::Could not create the R2 bucket $B. If the message above mentions R2 not being enabled, open R2 Object Storage in the dashboard once and enable it, then re-run."; exit 1; }
 
-      - name: Sync Cloudbet API key secret
+      - name: Deploy to Cloudflare
+        id: deploy
+        working-directory: worker
+        run: |
+          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "$ACC" | tr -d '[:space:]')"
+          set +e +o pipefail
+          npx --yes wrangler@latest deploy --config wrangler.toml 2>&1 | tee /tmp/deploy.txt
+          rc=${PIPESTATUS[0]}
+          set -e
+          if grep -qi "workers.dev subdomain" /tmp/deploy.txt && [ "$rc" != 0 ]; then echo "::error::The tennis account has no workers.dev subdomain yet. Open Workers & Pages in the dashboard once and choose one, then re-run."; fi
+          [ "$rc" = 0 ] || exit "$rc"
+          URL="$(grep -Eo 'https://[a-z0-9.-]+\.workers\.dev' /tmp/deploy.txt | head -1)"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "### Worker address: $URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "Worker address: $URL"
+        env:
+          RAW: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Sync worker secrets (Cloudbet key, optional PIN)
         working-directory: worker
         env:
           CB_KEY: ${{ secrets.CLOUDBET_API_KEY }}
           TN_PIN: ${{ secrets.TN_ENGINE_PIN }}
           RAW: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: c5da7775c48475130285f1ebafd15c20
+          ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')"
+          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "$ACC" | tr -d '[:space:]')"
           CB_KEY="$(printf '%s' "$CB_KEY" | tr -d '[:space:]')"
-          if [ -z "$CB_KEY" ]; then echo "::error::CLOUDBET_API_KEY secret is empty - add it in this repo's Settings > Secrets and variables > Actions"; exit 1; fi
-          printf '%s' "$CB_KEY" | npx --yes wrangler@latest secret put CLOUDBET_API_KEY --config wrangler.toml
+          if [ -n "$CB_KEY" ]; then printf '%s' "$CB_KEY" | npx --yes wrangler@latest secret put CLOUDBET_API_KEY --config wrangler.toml; else echo "CLOUDBET_API_KEY not set: the backup Cloudbet routes stay off (SportyBet is the line source)"; fi
           # optional PIN gate for writes (picks, ledger): add a TN_ENGINE_PIN repo secret to turn it on
           PIN="$(printf '%s' "$TN_PIN" | tr -d '[:space:]')"
           if [ -n "$PIN" ]; then printf '%s' "$PIN" | npx --yes wrangler@latest secret put TN_ENGINE_PIN --config wrangler.toml; else echo "TN_ENGINE_PIN not set: writes stay open"; fi
 
       - name: Check the deployed worker
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
         run: |
           sleep 10
-          curl -s https://thebetceo-tennis.ridwantunde636.workers.dev/health; echo
-          curl -s https://thebetceo-tennis.ridwantunde636.workers.dev/tn/health | head -c 600; echo
+          curl -s "$URL/health"; echo
+          curl -s "$URL/tn/health" | head -c 800; echo

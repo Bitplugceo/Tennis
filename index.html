@@ -7763,7 +7763,7 @@ if (document.readyState === "loading") document.addEventListener("DOMContentLoad
    SportyBet line fetching. Copied into index.html by tools/build.js. */
 const TN_V2 = Object.freeze({
   build: "tn-engine-v2.1.0-sportybet-20261217", /* keep equal to TN_BUILD in index.html: tracked picks are stamped with it */
-  cbUrl: "https://thebetceo-tennis.ridwantunde636.workers.dev",
+  cbUrl: TN_WORKER_URL,     /* one worker address for the whole page: change it only in TN_WORKER_URL (index.html) */
   window: 10,               /* history window used until the forward test can choose: 5/10/15/20 are all logged for every prediction */
   windowMinN: 200,          /* settled, non-push market predictions each window needs before the ledger may switch windows */
   windows: [5, 10, 15, 20],

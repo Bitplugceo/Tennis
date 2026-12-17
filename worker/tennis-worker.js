@@ -13,7 +13,7 @@
      /tn-cb/keys?date=YYYY-MM-DD&limit=12      diagnostic: every tennis market key seen and how it was classified
    + every route listed in backend.js (/sporty/*, /sr/gismo/*, /tn/*, /lock/v1/check)
    Secrets: CLOUDBET_API_KEY (same secret the basketball worker uses); optional TN_ENGINE_PIN.
-   Bindings: BRAIN_BUCKET (R2 bucket thebetceobrain, keys under tennis/v2/), SB_GATE (Durable Object SbGate). */
+   Bindings: BRAIN_BUCKET (R2 bucket thebetceo-tennis on the tennis-only Cloudflare account, keys under tennis/v2/), SB_GATE (Durable Object SbGate). */
 import { mapEvent, orient, pickMain, matchFixture } from "./cloudbet-map.js";
 import { backendRoute, cronPass } from "./backend.js";
 export { SbGate } from "./gate.js";
