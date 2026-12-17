@@ -84,3 +84,9 @@ for r in show("R2 hourly", r2, lambda x: x["r2OperationsAdaptiveGroups"]):
     if i: H.setdefault(r["dimensions"]["datetimeHour"], [0, 0, 0, 0])[i] += r["sum"]["requests"]
 print("== last 24 h by hour: worker requests | DO requests | R2 class A | R2 class B ==")
 for h in sorted(H): print(h[5:16].replace("T", " "), " ".join(f"{v:>6}" for v in H[h]))
+
+st = gql("""query($a:String!,$s:Time!,$u:Time!){viewer{accounts(filter:{accountTag:$a}){
+  r2StorageAdaptiveGroups(limit:100,filter:{datetime_geq:$s,datetime_leq:$u}){max{objectCount payloadSize metadataSize} dimensions{bucketName}}}}}""", V24)
+print("== R2 storage (free limit 10 GB) ==")
+for r in show("R2 storage", st, lambda x: x["r2StorageAdaptiveGroups"]):
+    m = r["max"]; print(f"{r['dimensions']['bucketName']}: {m['objectCount']} files, {(m['payloadSize'] + m['metadataSize']) / 1e6:.1f} MB")
