@@ -3,7 +3,7 @@
    multiplier, the fixed 0.6 probability shrink, the 1.87 default price, the tier-X league block and
    SportyBet line fetching. Copied into index.html by tools/build.js. */
 const TN_V2 = Object.freeze({
-  build: "tn-engine-v2.0.0-20261217",
+  build: "tn-engine-v2.0.0-cloudbet-20261217", /* keep equal to TN_BUILD in index.html: tracked picks are stamped with it */
   cbUrl: "https://thebetceo-tennis.ridwantunde636.workers.dev",
   window: 10,               /* history window used until the forward test can choose: 5/10/15/20 are all logged for every prediction */
   windowMinN: 200,          /* settled, non-push market predictions each window needs before the ledger may switch windows */
@@ -359,4 +359,121 @@ if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeo
   window.TN_V2_REPORT = () => tnV2LedgerReport();
   setTimeout(() => { tnV2LedgerSettle().catch(() => {}); }, 20000);
   setInterval(() => { tnV2LedgerSettle().catch(() => {}); }, 10 * 60000);
+}
+
+/* ======================================================================================================
+   v2 learning, money and closing-price views (replace the retired Tennis GOD pages)
+   ====================================================================================================== */
+if (typeof window !== "undefined") window.TN_GOD_RETIRED = true; /* Tennis GOD was built for 4 markets and the removed gates: not installed; its stored data stays on the device, unused */
+const TN_V2_LABEL = Object.fromEntries(TN_V2_MARKETS.map((m) => [m.k, m.label.replace(/ \(A line\)$/, "")]));
+const tnV2Esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const tnV2Dash = (v, f) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? "—" : f(Number(v)));
+const tnV2Pc = (v, d = 1) => tnV2Dash(v, (x) => (x * 100).toFixed(d) + "%");
+const tnV2U = (v) => tnV2Dash(v, (x) => (x >= 0 ? "+" : "") + x.toFixed(2) + "u");
+
+/* profit of one settled pick at the price actually taken (1 unit stake); null when no real price was recorded */
+function tnV2Units(p) {
+  const o = Number(p && p.odds); if (!(o > 1)) return null;
+  if (p.resultStatus === "win") return o - 1; if (p.resultStatus === "loss") return -1; if (p.resultStatus === "push" || p.resultStatus === "void") return 0; return null;
+}
+function tnV2Money(list) {
+  let n = 0, units = 0, w = 0, l = 0, pu = 0, oddsSum = 0;
+  list.forEach((p) => { const u = tnV2Units(p); if (u === null) return; n++; units += u; oddsSum += Number(p.odds); if (p.resultStatus === "win") w++; else if (p.resultStatus === "loss") l++; else pu++; });
+  const staked = w + l; /* pushes and voids return the stake */
+  return { n, w, l, pu, units, roi: staked ? units / staked : null, avgOdds: n ? oddsSum / n : null, beWin: n ? 1 / (oddsSum / n) : null, winRate: w + l ? w / (w + l) : null };
+}
+function tnV2EvBucket(p) { const e = Number(p.ev); if (!Number.isFinite(e) || p.ev === null || p.ev === undefined) return "no price (v1 pick)"; return e < 0.02 ? "EV < 2%" : e < 0.04 ? "EV 2–4%" : e < 0.08 ? "EV 4–8%" : "EV 8%+"; }
+function tnV2MoneyTable(groups, head) {
+  const rows = groups.map(([label, list]) => { const m = tnV2Money(list); return m.n ? `<tr><td>${tnV2Esc(label)}</td><td class="num">${m.n}</td><td class="num">${m.w}-${m.l}-${m.pu}</td><td class="num">${tnV2Dash(m.avgOdds, (x) => x.toFixed(2))}</td><td class="num">${tnV2Pc(m.winRate)} / ${tnV2Pc(m.beWin)}</td><td class="num">${tnV2U(m.units)}</td><td class="rate">${tnV2Pc(m.roi)}</td></tr>` : ""; }).join("");
+  return _table(`<th>${head}</th><th class="num">Priced</th><th class="num">W-L-P</th><th class="num">Avg odds</th><th class="num">Win % / needed</th><th class="num">Profit</th><th class="rate">ROI</th>`, rows, "No settled picks with a recorded price yet.", 7);
+}
+function tnV2Group(list, keyFn, order) { const g = new Map(); list.forEach((p) => { const k = keyFn(p); if (k == null) return; if (!g.has(k)) g.set(k, []); g.get(k).push(p); }); const out = [...g.entries()]; if (order) out.sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])); return out; }
+function tnV2Clv(list) {
+  const xs = list.filter((p) => Number(p.odds) > 1 && Number(p.closeFair) > 0 && Number(p.closeFair) < 1).map((p) => Number(p.odds) * Number(p.closeFair) - 1);
+  return { n: xs.length, avg: xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null, beat: xs.length ? xs.filter((x) => x > 0).length / xs.length : null };
+}
+function tnV2Calib(rows) { /* rows: [p, y] */
+  const b = Array.from({ length: 10 }, (_, i) => ({ lo: i / 10, n: 0, p: 0, y: 0 }));
+  rows.forEach(([p, y]) => { const i = Math.min(9, Math.max(0, Math.floor(p * 10))); b[i].n++; b[i].p += p; b[i].y += y; });
+  const body = b.filter((x) => x.n).map((x) => `<tr><td>${Math.round(x.lo * 100)}–${Math.round(x.lo * 100) + 10}%</td><td class="num">${x.n}</td><td class="num">${tnV2Pc(x.p / x.n)}</td><td class="rate">${tnV2Pc(x.y / x.n)}</td></tr>`).join("");
+  return _table('<th>Model said</th><th class="num">Cases</th><th class="num">Average model %</th><th class="rate">Actually happened</th>', body, "Needs settled predictions.", 4);
+}
+/* Engine Report additions: money at real prices, EV buckets, closing-line value, calibration of tracked picks */
+function tnV2ReportCards(settledAll) {
+  const priced = settledAll.filter((p) => tnV2Units(p) !== null), m = tnV2Money(priced), clv = tnV2Clv(settledAll.concat(g_tracker.picks.filter((p) => p.resultStatus === "pending")));
+  const mk = tnV2Group(priced, (p) => (TN_V2_LABEL[p.marketKey] || p.market || p.marketKey) + " · " + (p.side === "A" || p.side === "B" ? "Player " + p.side : p.side));
+  const gr = tnV2Group(priced, (p) => "Grade " + (p.grade || "—"), ["Grade A", "Grade B", "Grade C"]);
+  const evb = tnV2Group(priced, tnV2EvBucket, ["EV < 2%", "EV 2–4%", "EV 4–8%", "EV 8%+"]);
+  const cal = settledAll.filter((p) => (p.resultStatus === "win" || p.resultStatus === "loss") && Number(p.prob) > 0 && Number(p.prob) < 1).map((p) => [Number(p.prob), p.resultStatus === "win" ? 1 : 0]);
+  const tile = (l, v, s) => `<div class="tracker-kpi-card"><div class="tracker-kpi-label">${l}</div><div class="tracker-kpi-value">${v}</div><div class="tracker-kpi-sub">${s}</div></div>`;
+  return `<div class="tracker-kpi-grid">${tile("Profit at real prices", tnV2U(m.units), m.n + " priced settled picks · 1 unit each")}${tile("ROI", tnV2Pc(m.roi), "profit ÷ units staked (pushes and voids return the stake)")}${tile("Win rate vs needed", tnV2Pc(m.winRate) + " / " + tnV2Pc(m.beWin), "needed = 1 ÷ average price taken (" + tnV2Dash(m.avgOdds, (x) => x.toFixed(2)) + ")")}${tile("Closing-line value", tnV2Pc(clv.avg), clv.n ? `${clv.n} picks with a closing price · ${tnV2Pc(clv.beat, 0)} beat the close` : "closing prices are recorded in the 30 minutes before each match")}</div>
+    ${_card("Money by market", "Real prices only: picks without a recorded price are left out", tnV2MoneyTable(mk, "Market · side"))}
+    <div class="tracker-analytics-grid two">${_card("Money by grade", "Grade A = EV 8%+, B = 4–8%, C = 2–4%", tnV2MoneyTable(gr, "Grade"))}${_card("Money by expected value", "Do bigger expected values really pay more?", tnV2MoneyTable(evb, "EV bucket"))}</div>
+    ${_card("Calibration of tracked picks", "When the model said 60%, did it happen 60% of the time? (pushes left out)", tnV2Calib(cal))}`;
+}
+
+/* ---------------- closing prices (CLV): the last Cloudbet quote before the start, for every pending priced pick ---------------- */
+let g_tnV2ClvBusy = false;
+async function tnV2ClosingSweep() {
+  if (g_tnV2ClvBusy || typeof g_tracker === "undefined") return; g_tnV2ClvBusy = true;
+  try {
+    const now = Date.now(), due = g_tracker.picks.filter((p) => p.resultStatus === "pending" && p.cbId && Number(p.odds) > 1 && Number(p.eventDate) > now && Number(p.eventDate) - now < 30 * 60000 && !(now - (p.closeCheckedAt || 0) < 4 * 60000));
+    const byEvent = tnV2Group(due, (p) => p.cbId); let changed = false;
+    for (const [cbId, picks] of byEvent.slice(0, 6)) {
+      let j = null; try { j = await fetchJson(TN_V2.cbUrl + "/tn-cb/event?id=" + encodeURIComponent(cbId) + "&home=" + encodeURIComponent(picks[0].homeTeam) + "&away=" + encodeURIComponent(picks[0].awayTeam), "Cloudbet(close)", 1, 15000); } catch (_e) { continue; }
+      if (!j || !j.ok || !Array.isArray(j.all)) continue;
+      picks.forEach((p) => {
+        p.closeCheckedAt = Date.now(); changed = true;
+        const L = j.all.find((x) => x.tnKey === p.marketKey && (TN_V2_LINELESS.has(p.marketKey) || Math.abs(Number(x.line) - Number(p.line)) < 1e-9));
+        const o1 = L && L.s1 && L.s1.odds, o2 = L && L.s2 && L.s2.odds, fair = L && !L.suspended ? TNEngine.noVig(o1, o2) : null;
+        if (!fair) { p.closeNote = L ? "line listed without two live prices" : "this exact line is no longer offered"; return; }
+        const first = p.side === "OVER" || p.side === "A";
+        Object.assign(p, { closeOdds: first ? o1 : o2, closeFair: first ? fair.p1 : fair.p2, closeAt: j.quoteFetchedAt || Date.now(), closeNote: "" , synced: false });
+      });
+    }
+    if (changed) { try { trackerSave(); } catch (_e) {} }
+  } finally { g_tnV2ClvBusy = false; }
+}
+const TN_V2_LINELESS = new Set(["mw", "fw"]);
+
+/* ---------------- Learning page (⚙️): everything the forward test knows, at a glance first ---------------- */
+function tnV2LearningHtml() {
+  const L = tnV2LedgerLoad(), now = Date.now();
+  const settled = L.filter((x) => x.result && x.result.sets), voided = L.filter((x) => x.result && !x.result.sets), waiting = L.filter((x) => !x.result && now > x.start + 3 * 3600e3), upcoming = L.filter((x) => !x.result && now <= x.start + 3 * 3600e3);
+  const W = tnV2PickWindow(), rep = tnV2LedgerReport();
+  const priced = L.reduce((s, x) => s + (x.markets || []).filter((m) => m.o1 && m.o2).length, 0);
+  const tile = (l, v, s) => `<div class="tracker-kpi-card"><div class="tracker-kpi-label">${l}</div><div class="tracker-kpi-value">${v}</div><div class="tracker-kpi-sub">${s}</div></div>`;
+  const glance = `<div class="tracker-kpi-grid">${tile("Matches predicted", L.length, priced + " market lines had both prices")}${tile("Settled", settled.length, voided.length + " void / retired kept apart")}${tile("Waiting for results", waiting.length, "checked every 10 min from 3 h after the start")}${tile("Upcoming", upcoming.length, "not started or still playing")}${tile("History window in use", "last " + W.window, tnV2Esc(W.why))}${tile("Live changes from learning", W.window === TN_V2.window ? "0" : "1", "only the history window can change, and only on forward-test evidence")}</div>
+    <div class="tracker-report-subtitle">Every prematch prediction from this device is saved with all four history windows, then graded from the official final. Nothing here changes a prediction except the window choice above. Thresholds stay at their starting values until there is enough evidence to set them.</div>`;
+  const byMk = TN_V2_MARKETS.map((m) => { const r = rep.find((x) => x.market === m.k && x.window === W.window); if (!r) return ""; const better = r.bookN >= 30 && r.bookLogLoss !== null ? (r.logLoss < r.bookLogLoss ? "model ahead" : "bookmaker ahead") : "too few priced"; return `<tr><td>${tnV2Esc(TN_V2_LABEL[m.k])}</td><td class="num">${r.n}</td><td class="num">${r.logLoss.toFixed(4)}</td><td class="num">${r.bookN ? r.bookLogLoss.toFixed(4) + " (" + r.bookN + ")" : "—"}</td><td class="num">${r.brier.toFixed(4)}</td><td class="rate">${better}</td></tr>`; }).join("");
+  const agg = {}; rep.forEach((r) => { const a = agg[r.window] = agg[r.window] || { n: 0, ll: 0 }; a.n += r.n; a.ll += r.logLoss * r.n; });
+  const byWin = TN_V2.windows.map((w) => `<tr><td>Last ${w}${w === W.window ? " (in use)" : ""}</td><td class="num">${agg[w] ? agg[w].n : 0}</td><td class="rate">${agg[w] && agg[w].n ? (agg[w].ll / agg[w].n).toFixed(4) : "—"}</td></tr>`).join("");
+  const calRows = []; settled.forEach((rec) => { const sets = rec.result.sets.map((s, i) => [s[0], s[1], rec.result.mtb && i === rec.result.sets.length - 1 ? "mtb" : ""]); ((rec.windows || {})[W.window] || []).forEach((q) => { const mk = (rec.markets || []).find((x) => x.k === q.k); if (!mk || q.s1 === null) return; let g; try { g = TNEngine.gradeMarket(q.k, TN_V2_AB.has(q.k) ? "A" : "OVER", mk.line, sets); } catch (_e) { return; } if (g === "push") return; calRows.push([q.s1 / Math.max(1e-9, 1 - (q.push || 0)), g === "win" ? 1 : 0]); }); });
+  const settings = [["Pick needs edge of at least", (TN_V2.minEdge * 100).toFixed(0) + " points over the bookmaker's fair %"], ["Pick needs expected value of at least", (TN_V2.minEV * 100).toFixed(0) + "%"], ["Low confidence below", TN_V2.lowConfMatches + " eligible matches per player"], ["Match-day strength variation", String(TN_V2.tau)], ["Category prior", TN_V2.priorN + " matches"], ["Window switch needs", TN_V2.windowMinN + " settled predictions per window"]].map(([a, b]) => `<tr><td>${a}</td><td class="rate">${b}</td></tr>`).join("");
+  return `<div class="tracker-analytics-shell"><div class="tracker-analytics-topbar"><div class="tracker-analytics-heading" style="flex:1;"><div class="tracker-analytics-kicker">Learning &amp; backtest</div><div class="tracker-analytics-title">Forward test of engine ${tnV2Esc(TN_V2.build)}</div><div class="tracker-analytics-subtitle">Runs automatically while the app is open. Settling happens on this device; there is no 24/7 server settler for tennis yet.</div></div><div class="tracker-analytics-actions"><button type="button" onclick="tnV2ExportLedger()">⬇️ Export ledger</button><button type="button" onclick="tnV2LedgerSettle().then(()=>renderTracker())">🔄 Settle now</button></div></div>
+    <div class="tracker-report-subtitle" style="font-weight:900">At a glance</div>${glance}
+    ${_card("Model vs bookmaker, by market", "Log loss on settled predictions (lower is better). The bookmaker column uses its fair % with the margin removed", _table('<th>Market</th><th class="num">Settled</th><th class="num">Model</th><th class="num">Bookmaker (n)</th><th class="num">Brier</th><th class="rate">Verdict</th>', byMk, "No settled predictions yet.", 6))}
+    <div class="tracker-analytics-grid two">${_card("History windows", "Compared on the same matches; the lowest log loss wins once every window has enough", _table('<th>Window</th><th class="num">Settled</th><th class="rate">Log loss</th>', byWin, "", 3))}${_card("Settings in use", "Starting values: set them from this page's evidence, not by feel", _table('<th>Setting</th><th class="rate">Value</th>', settings, "", 2))}</div>
+    ${_card("Calibration, every market", "Window in use, side 1 of each market (Over / Player A)", tnV2Calib(calRows))}
+    <div class="tracker-report-subtitle">The previous learner (Tennis GOD) is retired: it was built for four markets and for gates that no longer exist. Its saved data stays on this device and is not used.</div></div>`;
+}
+function tnV2ExportLedger() {
+  try { const blob = new Blob([JSON.stringify({ build: TN_V2.build, exportedAt: new Date().toISOString(), ledger: tnV2LedgerLoad(), report: tnV2LedgerReport() }, null, 1)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "tennis-ledger-" + new Date().toISOString().slice(0, 10) + ".json"; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); } catch (e) { addIssue("Ledger export failed: " + (e && e.message || e)); }
+}
+function tnV2LedgerHealth() {
+  const L = tnV2LedgerLoad(), now = Date.now();
+  return { saved: L.length, settled: L.filter((x) => x.result).length, waiting: L.filter((x) => !x.result && now > x.start + 3 * 3600e3).length, window: tnV2PickWindow().window };
+}
+
+/* ---------------- error page: copy everything / clear (as in the basketball app) ---------------- */
+function tnV2CopyErrors(btn) {
+  const txt = ["TheBetCeo tennis " + TN_V2.build + " · " + new Date().toISOString(), "", "ISSUES:", ...(g_issues.length ? g_issues : ["(none)"]), "", "ENGINE LOG:", ...g_engineDebugLog.slice(0, 80), "", "FETCH LOG:", ...g_fetchLog.slice(0, 60)].join("\n");
+  const done = (ok) => { if (btn) { const t = btn.textContent; btn.textContent = ok ? "✅ COPIED" : "❌ COPY FAILED"; setTimeout(() => { btn.textContent = t; }, 1500); } };
+  try { navigator.clipboard.writeText(txt).then(() => done(true), () => done(false)); } catch (_e) { done(false); }
+}
+function tnV2ClearErrors() { g_issues.length = 0; try { setEngineAlert(false); } catch (_e) {} try { renderEngineErrorPage(); } catch (_e) {} try { closeEngineErrorPage(); } catch (_e) {} }
+
+if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeof TN_TEST_MODE !== "undefined" && TN_TEST_MODE)) {
+  setTimeout(() => { tnV2ClosingSweep().catch(() => {}); }, 30000);
+  setInterval(() => { tnV2ClosingSweep().catch(() => {}); }, 5 * 60000);
 }

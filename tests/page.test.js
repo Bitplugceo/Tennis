@@ -21,6 +21,8 @@ const CB = {
   await page.route("**/*", (r) => { const u = r.request().url();
     if (u.startsWith("file:")) return r.continue();
     if (u.includes("/tn-cb/match")) return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(CB) });
+    if (u.includes("/tn-cb/event")) return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, quoteFetchedAt: Date.now(), all: [{ tnKey: "gh", line: -1.5, s1: { odds: 1.9 }, s2: { odds: 1.9 } }] }) });
+    if (u.includes("/rate-limited")) return r.fulfill({ status: 429, contentType: "application/json", body: "{}" });
     return r.abort(); });
   await page.goto("file://" + path.join(__dirname, "..", "index.html"));
   await page.waitForTimeout(2500);
@@ -82,6 +84,34 @@ const CB = {
   const mwRow = r2.out.find((x) => x[0] === "mw"); if (mwRow) ok(mwRow[4] === (mwRow[1] === "A" ? "win" : "loss"), "match winner graded: " + JSON.stringify(mwRow));
   ok(JSON.stringify(r2.g) === JSON.stringify(["loss", 19, 9, "win", "win"]), "MTB decider grading (gh A-1.5 loses at 0 margin, total 19, first set 9, sets B +1.5 (A line -1.5) wins, over 2.5 sets wins): " + JSON.stringify(r2.g));
   ok(errors.length === 0, "page errors after manual run: " + errors.join(" | "));
+
+  /* basketball-parity pages: real-price money report, closing price capture, v2 learning page, health, error page, Auto Parlay grade C, 429 cool-down */
+  const r5 = await page.evaluate(async () => {
+    const gh = g_tracker.picks.find((p) => p.marketKey === "gh" && p.eventId === "sr:match:1");
+    const fields = gh ? [gh.odds, gh.ev > 0, gh.pFair > 0, gh.cbId, gh.lineSrc, gh.build === TN_BUILD] : null;
+    if (gh) gh.eventDate = Date.now() + 10 * 60000;
+    await tnV2ClosingSweep();
+    const close = gh ? [gh.closeOdds, gh.closeFair] : null;
+    gh.resultStatus = "win";
+    const units = tnV2Units(gh), money = tnV2Money([gh, Object.assign({}, gh, { resultStatus: "loss" }), Object.assign({}, gh, { resultStatus: "push" })]);
+    document.getElementById("trackerToggleBtn").click();
+    setTrackerModalView("report"); const rep = document.getElementById("trackerModal").innerText;
+    setTrackerModalView("config"); const learn = document.getElementById("trackerModal").innerText;
+    setTrackerModalView("health"); const health = document.getElementById("trackerModal").innerText;
+    document.getElementById("trackerCloseBtn").click();
+    let e429 = ""; try { await fetchJson("https://x.workers.dev/rate-limited", "t", 1, 5000); } catch (e) { } try { await fetchJson("https://x.workers.dev/other", "t", 1, 5000); } catch (e) { e429 = e.message; }
+    window.__tnRate429Until = 0;
+    return { fields, close, units, money, rep, learn, health, gradeC: !!document.querySelector('#apGradeSeg button[data-g="C"]'), copyBtn: /COPY ALL ERRORS/.test(document.getElementById("engineErrorOverlay").innerText), god: typeof window.TennisGOD, e429 };
+  });
+  ok(r5.fields && r5.fields[0] === 2.1 && r5.fields[1] && r5.fields[2] && r5.fields[3] === "999" && r5.fields[4] === "Manual" && r5.fields[5], "tracked pick keeps price, EV, fair %, Cloudbet id, source, build: " + JSON.stringify(r5.fields));
+  ok(r5.close && r5.close[0] === 1.9 && Math.abs(r5.close[1] - 0.5) < 1e-9, "closing price captured for the same line: " + JSON.stringify(r5.close));
+  ok(Math.abs(r5.units - 1.1) < 1e-9 && Math.abs(r5.money.units - 0.1) < 1e-9 && Math.abs(r5.money.roi - 0.05) < 1e-9, "profit at the real price (win +1.10, loss -1, push 0; ROI over staked): " + JSON.stringify(r5.money));
+  ok(/PROFIT AT REAL PRICES/i.test(r5.rep) && /CLOSING-LINE VALUE/i.test(r5.rep) && !/GOD signal needs|1\.85 = 54\.05/.test(r5.rep), "report shows money/CLV and no retired text");
+  ok(/Forward test of engine tn-engine-v2/.test(r5.learn) && /At a glance/i.test(r5.learn) && !/7\/10\/H2H/.test(r5.learn), "learning page is the v2 forward test");
+  ok(/PREDICTION LEDGER/i.test(r5.health) && !/TENNIS GOD LEARNING/i.test(r5.health), "health shows the ledger, not the retired learner");
+  ok(r5.god === "undefined", "Tennis GOD learner no longer installed");
+  ok(r5.gradeC && r5.copyBtn, "Auto Parlay grade C and Copy all errors present");
+  ok(/HTTP 429/.test(r5.e429), "a worker 429 pauses the next worker call: " + r5.e429);
 
   /* window learner on a synthetic settled ledger (test data only; the key is cleared afterwards) */
   const r4 = await page.evaluate(() => {
