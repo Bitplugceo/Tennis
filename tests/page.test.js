@@ -39,6 +39,8 @@ const CB = {
     if (u.includes("/sporty/snapshot")) { globalThis.__snapCalls = (globalThis.__snapCalls || 0) + 1; return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(SNAP) }); }
     if (u.includes("/sporty/book")) { globalThis.__books.push({ lock: r.request().headers()["x-tn-lock"] || "", body: JSON.parse(r.request().postData()) }); return r.fulfill({ status: bookReply ? 429 : 200, contentType: "application/json", body: JSON.stringify(bookReply || { ok: true, bizCode: 10000, data: { shareCode: "TN7Q2X", shareURL: "" } }) }); }
     if (u.includes("www.sportybet.com") || u.includes("thebetceo-engine")) { globalThis.__direct = (globalThis.__direct || 0) + 1; return r.abort(); }
+    if (u.includes("/tn/fast")) { globalThis.__fastCalls = (globalThis.__fastCalls || 0) + 1; return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, rows: globalThis.__fastRows || {} }) }); }
+    if (u.includes("/sr/gismo") || u.includes("sportradar")) { globalThis.__gismoCalls = (globalThis.__gismoCalls || 0) + 1; }
     if (u.includes("/rate-limited")) return r.fulfill({ status: 429, contentType: "application/json", body: "{}" });
     if (u.includes("/lock/v1/check")) { const q = new URL(u).searchParams; return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(q.get("pin") === "1234" ? { ok: true, locked: true, valid: true, token: "a".repeat(64) } : q.get("token") === "a".repeat(64) ? { ok: true, locked: true, valid: true } : { ok: true, locked: true, need: "pin" }) }); }
     if (u.includes("/tn/ledger")) { const req = r.request(); if (req.method() === "POST") { globalThis.__ledgerPosts = (globalThis.__ledgerPosts || []).concat([{ lock: req.headers()["x-tn-lock"] || "", n: JSON.parse(req.postData()).rows.length }]); return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, stored: 1 }) }); }
@@ -63,6 +65,14 @@ const CB = {
   ok(JSON.stringify(lgs.m) === JSON.stringify(["ATP - ATP Shanghai, China Men Singles"]), "tomorrow: only tomorrow's league: " + JSON.stringify(lgs.m));
   ok(JSON.stringify(lgs.fx0) === JSON.stringify([["sr:match:77651972", "Fernandez, Bruno", "Ambrogi, Luciano Emanuel"]]) && lgs.fx1.length === 1 && lgs.fx1[0][0] === "sr:match:500", "fixtures per day with exact SportyBet names: " + JSON.stringify(lgs));
   ok(lgs.itf === 0, "no ITF / doubles / simulated league anywhere (seeds included)");
+
+  /* fast predict: stats saved by the whole-slate run are reused (no stats fetch), like basketball */
+  { const f0 = await page.evaluate(() => { const f = AppState.fixtures[0]; return { id: f.eventId, start: f.start, h: f.home, a: f.away, lkey: f.lkey }; });
+    globalThis.__fastRows = { [f0.id]: { v: 1, id: f0.id, at: Date.now() - 20 * 60e3, start: f0.start, lg: f0.lkey, A: f0.h, B: f0.a, nA: 10, nB: 8, inputs: { aGWon: "6,7,6", bGWon: "4,6,3" }, h2h: [], hist: { A: [], B: [] }, lastFetch: { league: f0.lkey, A: f0.h, B: f0.a, nA: 10, nB: 8 } } };
+    globalThis.__gismoCalls = 0;
+    const fr = await page.evaluate(async (id) => { const sel = document.getElementById("fixtureSelect"); sel.value = id; await onFixtureSelect(); try { await window.__bbFixtureFetchP; } catch (_e) {} return { a: document.getElementById("aGWon").value, b: document.getElementById("bGWon").value, status: document.getElementById("fetchStatus").textContent, fast: !!(AppState.lastFetch && AppState.lastFetch.fast), btn: !!document.getElementById("tnFastRefreshBtn") }; }, f0.id);
+    ok(fr.fast && fr.a === "6,7,6" && fr.b === "4,6,3" && /automatic prediction 20 min ago/.test(fr.status) && fr.btn && globalThis.__gismoCalls === 0, "fast predict: saved stats applied, no stats fetch: " + JSON.stringify(fr) + " gismo " + globalThis.__gismoCalls);
+    globalThis.__fastRows = {}; await page.evaluate(() => { g_tnFast.rows = null; g_tnFast.at = 0; clearInputs(); AppState.fixture = null; }); }
 
   /* drive one prediction with synthetic history (test data only, never stored) and SportyBet lines from the snapshot */
   const res = await page.evaluate(async () => {

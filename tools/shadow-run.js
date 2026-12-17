@@ -1,5 +1,7 @@
 /* Whole-slate shadow run: opens the real page headless, loads today's upcoming fixtures from the worker,
-   and for each one does exactly what a user does (select fixture -> stats + Cloudbet lines -> Run).
+   and for each one does exactly what a user does (select fixture -> Sportradar stats + SportyBet snapshot lines -> Run).
+   Each match's fetched stats are saved to the worker (/tn/fast) so the page can predict it instantly later
+   (fast predict, like basketball). Matches whose stats were saved less than 2 h ago are skipped.
    Every prediction lands in the prediction ledger; any pick the page would make is tracked as AUTO
    (its own signature prefix, so it never overwrites a pick you made yourself). Both are synced to the worker,
    which settles them 24/7. Nothing is invented: a fixture with no history or no lines is simply skipped
@@ -13,6 +15,7 @@
 const http = require("http"), fs = require("fs"), path = require("path");
 const { chromium } = require("playwright");
 const ROOT = path.join(__dirname, ".."), MAX = Number(process.env.SHADOW_MAX) || 40, DRY = !!process.env.SHADOW_DRY;
+const HORIZON_H = Number(process.env.SHADOW_HORIZON_H) || 6, RESAVE_MS = 2 * 3600e3;
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png" };
 
 function serve() {
@@ -31,13 +34,16 @@ function serve() {
   const errors = []; page.on("pageerror", (e) => errors.push(String(e && e.message || e)));
   await page.addInitScript(() => { window.TN_SHADOW = true; /* picks made here are AUTO picks with "auto|" signatures */ });
   await page.goto(`http://127.0.0.1:${port}/index.html`); await page.waitForTimeout(4000);
-  const slate = await page.evaluate(async (max) => {
+  const slate = await page.evaluate(async ({ max, horizonH, resaveMs }) => {
     window.__shadowStart = Date.now(); await refreshLeagues(); const ls = document.getElementById("leagueSelect"); if (ls) ls.value = "";
     const r = await loadFixtures(0);
-    const list = (AppState.fixtures || []).filter((f) => Number(f.start) > Date.now() + 30 * 60e3).slice(0, max);
-    return { status: r || "", n: (AppState.fixtures || []).length, list: list.map((f) => ({ eventId: f.eventId, home: f.home, away: f.away, start: f.start })) };
-  }, MAX);
-  console.log(`fixtures today: ${slate.n}; running ${slate.list.length}`);
+    let saved = {}; try { saved = (await (await fetch(TN_WORKER_URL + "/tn/fast")).json()).rows || {}; } catch (_e) {}
+    const now = Date.now(), all = (AppState.fixtures || []).filter((f) => Number(f.start) > now + 30 * 60e3 && Number(f.start) < now + horizonH * 3600e3);
+    const fresh = all.filter((f) => !(saved[f.eventId] && now - Number(saved[f.eventId].at) < resaveMs));
+    const list = fresh.sort((a, b) => a.start - b.start).slice(0, max);
+    return { status: r || "", n: (AppState.fixtures || []).length, due: all.length, alreadySaved: all.length - fresh.length, list: list.map((f) => ({ eventId: f.eventId, home: f.home, away: f.away, start: f.start })) };
+  }, { max: MAX, horizonH: HORIZON_H, resaveMs: RESAVE_MS });
+  console.log(`fixtures listed: ${slate.n}; starting within ${HORIZON_H} h: ${slate.due}; stats saved < 2 h ago: ${slate.alreadySaved}; running ${slate.list.length}`);
   const out = [];
   for (const f of slate.list) {
     const r = await page.evaluate(async (id) => {
@@ -46,7 +52,7 @@ function serve() {
       if (!AppState.fixture || String(AppState.fixture.eventId) !== String(id)) return { id, skipped: "fixture not selected" };
       try { runEngine(); } catch (e) { return { id, error: String(e && e.message || e) }; }
       const picks = (window.__lastRunFinalPicks || []).filter((p) => p.pick && p.pick !== "NO PLAY");
-      return { id, lines: !!AppState.cloudbet, cloudbetId: AppState.cloudbet && AppState.cloudbet.id || null, picks: picks.map((p) => p.market + " " + p.pick + " " + p.line) };
+      return { id, lines: Object.keys(AppState.autoLines || {}).length, statsA: AppState.lastFetch && AppState.lastFetch.nA, statsB: AppState.lastFetch && AppState.lastFetch.nB, picks: picks.map((p) => p.market + " " + p.pick + " " + p.line) };
     }, f.eventId).catch((e) => ({ id: f.eventId, error: String(e && e.message || e) }));
     out.push(Object.assign({ match: f.home + " v " + f.away }, r));
     console.log(JSON.stringify(out[out.length - 1]));
@@ -55,11 +61,13 @@ function serve() {
   if (!DRY) sync = await page.evaluate(async () => {
     let rounds = 0; while (rounds++ < 10 && g_tracker.picks.some((p) => !p.synced && p.eventId)) { const before = g_tracker.picks.filter((p) => !p.synced).length; await syncPicksToWorker(); if (g_tracker.picks.filter((p) => !p.synced).length >= before) break; }
     const led = await tnV2LedgerSync();
-    return { picksUnsynced: g_tracker.picks.filter((p) => !p.synced).length, picks: g_tracker.picks.length, ledger: led, ledgerRows: tnV2LedgerLoad().length };
+    const snaps = window.__tnFastCaptured || []; const fast = { captured: snaps.length, saved: 0, refused: 0, error: null };
+    for (let i = 0; i < snaps.length; i += 50) { try { const r = await fetch(TN_WORKER_URL + "/tn/fast", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ snaps: snaps.slice(i, i + 50) }) }); const j = await r.json(); fast.saved += j.saved || 0; fast.refused += j.refused || 0; if (!j.ok) fast.error = j.error || ("HTTP " + r.status); } catch (e) { fast.error = String(e && e.message || e); } }
+    return { fast, picksUnsynced: g_tracker.picks.filter((p) => !p.synced).length, picks: g_tracker.picks.length, ledger: led, ledgerRows: tnV2LedgerLoad().length };
   });
-  const summary = { at: new Date().toISOString(), fixtures: slate.n, ran: out.length, withLines: out.filter((x) => x.lines).length, picks: out.reduce((s, x) => s + (x.picks ? x.picks.length : 0), 0), errors: out.filter((x) => x.error).length, pageErrors: errors.slice(0, 10), sync };
+  const summary = { at: new Date().toISOString(), fixtures: slate.n, ran: out.length, due: slate.due, alreadySaved: slate.alreadySaved, withLines: out.filter((x) => x.lines).length, picks: out.reduce((s, x) => s + (x.picks ? x.picks.length : 0), 0), errors: out.filter((x) => x.error).length, pageErrors: errors.slice(0, 10), sync };
   console.log("SUMMARY " + JSON.stringify(summary));
-  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "## Tennis whole-slate run\n\n```json\n" + JSON.stringify(summary, null, 1) + "\n```\n\n" + out.map((x) => `- ${x.match}: ${x.error ? "error " + x.error : x.skipped ? "skipped (" + x.skipped + ")" : (x.lines ? "Cloudbet lines" : "no lines") + (x.picks && x.picks.length ? "; AUTO picks: " + x.picks.join(", ") : "; no pick")}`).join("\n") + "\n");
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "## Tennis whole-slate run\n\n```json\n" + JSON.stringify(summary, null, 1) + "\n```\n\n" + out.map((x) => `- ${x.match}: ${x.error ? "error " + x.error : x.skipped ? "skipped (" + x.skipped + ")" : (x.lines ? "SportyBet lines (" + x.lines + ")" : "no lines") + "; stats " + (x.statsA ?? "?") + "/" + (x.statsB ?? "?") + (x.picks && x.picks.length ? "; AUTO picks: " + x.picks.join(", ") : "; no pick")}`).join("\n") + "\n");
   await browser.close(); srv.close();
   if (!slate.list.length && /error|fail/i.test(String(slate.status))) process.exitCode = 1;
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -266,6 +266,14 @@ ok("10 min later: the snapshot only, one 100-row request", c4.log.job === "snaps
   const R = await import("../worker/results.js"); const tt = B.harvestTournament(watch["sr:match:1"], "sr:match:1", { st: "Ended", ss: "2:0", g: [[6, 3], [7, 6]] });
   const row = R.compactEvent(tt.events[0], tt); ok("harvest row -> a stored final with category, tournament and sets", R.finalOf(row) && row.cat === "Challenger" && row.tn === "X" && row.h === "A, A" && R.finalOf(row).total === 22, JSON.stringify(row)); }
 
+/* fast predict store */
+{ const nowF = Date.now(); const snap = (id, extra) => Object.assign({ v: 1, id: "sr:match:" + id, at: nowF - 60e3, start: nowF + 3600e3, lg: "x", A: "Alpha, Al", B: "Beta, Bo", nA: 10, nB: 9, inputs: { aGWon: "6,6" } }, extra || {});
+  let r = await post("/tn/fast", { snaps: [snap(1), snap(2, { start: nowF - 60e3 }), snap(3, { at: nowF - 7 * 3600e3 }), snap(4, { id: "bad" }), snap(5, { inputs: { x: "y".repeat(30000) } })] });
+  ok("fast: saves a valid snapshot, refuses started / bad id / oversized", r.body.ok && r.body.saved === 1 && r.body.refused === 4, JSON.stringify(r.body));
+  r = await call("/tn/fast"); ok("fast: GET returns the live snapshots only", r.body.ok && r.body.n === 1 && r.body.rows["sr:match:1"].nA === 10, JSON.stringify(r.body).slice(0, 200));
+  r = await post("/tn/fast", { snaps: [snap(1, { at: nowF - 120e3, nA: 3 })] }); const r2 = await call("/tn/fast"); ok("fast: an older save never replaces a newer one", r.body.saved === 0 && r2.body.rows["sr:match:1"].nA === 10);
+  const B = await import("../worker/backend.js"); const rows = { a: { at: nowF - 7 * 3600e3, start: nowF + 1 }, b: { at: nowF, start: nowF - 1 }, c: { at: nowF, start: nowF + 1 } }; B.fastPrune(rows, nowF); ok("fast: prune drops expired and started", Object.keys(rows).join() === "c"); }
+
 /* PIN lock */
 const LENV = Object.assign({}, ENV, { TN_ENGINE_PIN: "4321" });
 const lcall = (p, opt) => W.fetch(new Request("https://w.test" + p, opt), LENV, ctx).then(async (x) => ({ status: x.status, body: await x.json() }));

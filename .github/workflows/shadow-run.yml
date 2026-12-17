@@ -1,16 +1,21 @@
 name: Tennis whole-slate run
 
-# Opens the page headless every 3 hours, runs every upcoming fixture of the day the way a user would, and
-# syncs the prediction ledger + AUTO picks to the worker (which settles them 24/7).
+# Opens the page headless every hour, runs every fixture starting within the next 6 h the way a user would,
+# syncs the prediction ledger + AUTO picks to the worker (which settles them 24/7), and saves each match's
+# stats for fast predict (/tn/fast). Matches saved < 2 h ago are skipped, so the Worker budget stays small.
+# Schedule re-registered 17 Dec 2026: GitHub had never started the earlier 3-hourly schedule.
 # GitHub only runs scheduled workflows from the default branch, so this starts once it is on main.
 on:
   schedule:
-    - cron: "23 */3 * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       max:
         description: "Most fixtures to run"
         default: "40"
+      horizon_h:
+        description: "Run matches starting within this many hours"
+        default: "6"
 
 concurrency: { group: tennis-shadow-run, cancel-in-progress: false }
 
@@ -31,4 +36,5 @@ jobs:
       - name: Run the slate
         env:
           SHADOW_MAX: ${{ github.event.inputs.max || '40' }}
+          SHADOW_HORIZON_H: ${{ github.event.inputs.horizon_h || '6' }}
         run: node tools/shadow-run.js

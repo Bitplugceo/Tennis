@@ -13,6 +13,7 @@
      /tn/picks       GET ?since     {ok, rows:[{sig, status, actual, settled, p}]}
                      POST {picks}   upsert by signature
      /tn/ledger      GET ?since     {ok, rows:[ledger records]}   POST {rows} upsert by eventId
+     /tn/fast        GET            {ok, rows:{eventId: saved inputs}}  POST {snaps} from the whole-slate run (fast predict)
      /tn/cats                       per-category stats from stored finals (only categories with >= 150 matches)
      /tn/ratings?names=A|B&ids=a|b  {rows:{name:[rating, matches]}, elo:{name:[elo, matches]}, at}
      /tn/history?name=&id=          {rows:[{id, t, lg, h, a, hid, aid, s, gender, bestOf}]} newest first
@@ -157,6 +158,25 @@ async function picksRoute(request, url, env, json) {
     const cut = Date.now() - PICKS_KEEP_DAYS * DAY; Object.keys(v.rows).forEach((k) => { if (Number(v.rows[k].p && v.rows[k].p.eventDate) < cut) delete v.rows[k]; });
   });
   return json({ ok: true, added, updated });
+}
+
+/* ---------------- fast predict (basketball BB-FAST-REPREDICT parity) ----------------
+   The whole-slate run saves each match's fetched inputs (Sportradar history, H2H, ratings) here.
+   A page that opens that match before it starts reuses them: no stats fetch, only the line snapshot.
+   One snapshot per match, kept until the match starts and at most FAST_MAX_AGE. */
+export const FAST_MAX_AGE = 6 * 3600e3, FAST_MAX_BYTES = 24000, FAST_MAX_ROWS = 400;
+export function fastValid(s) { return !!(s && typeof s === "object" && /^sr:match:\d+$/.test(String(s.id || "")) && Number(s.at) > 0 && Number(s.start) > 0 && typeof s.A === "string" && typeof s.B === "string" && s.inputs && typeof s.inputs === "object" && JSON.stringify(s).length <= FAST_MAX_BYTES); }
+export function fastPrune(rows, now) { Object.keys(rows).forEach((k) => { const r = rows[k]; if (!r || Number(r.start) <= now || now - Number(r.at) > FAST_MAX_AGE) delete rows[k]; }); const ks = Object.keys(rows); if (ks.length > FAST_MAX_ROWS) ks.sort((a, b) => rows[a].at - rows[b].at).slice(0, ks.length - FAST_MAX_ROWS).forEach((k) => delete rows[k]); return rows; }
+async function fastRoute(request, url, env, json) {
+  if (!hasStore(env)) return json({ ok: false, error: "no_store" }, 503);
+  const now = Date.now();
+  if (request.method === "GET") { const { value } = await getJson(env, "fast.json", { rows: {} }); const rows = fastPrune(Object.assign({}, value.rows || {}), now); return json({ ok: true, at: now, n: Object.keys(rows).length, rows }); }
+  let body; try { body = await request.json(); } catch (_e) { return json({ ok: false, error: "bad_json" }, 400); }
+  const snaps = Array.isArray(body && body.snaps) ? body.snaps : null;
+  if (!snaps || !snaps.length || snaps.length > 200) return json({ ok: false, error: "snaps_array_required" }, 400);
+  let saved = 0, refused = 0;
+  await update(env, "fast.json", { rows: {} }, (v) => { v.rows = v.rows || {}; snaps.forEach((s) => { if (!fastValid(s) || Number(s.start) <= now || Number(s.at) > now + 60e3 || now - Number(s.at) > FAST_MAX_AGE) { refused++; return; } const ex = v.rows[s.id]; if (!ex || Number(ex.at) <= Number(s.at)) { v.rows[s.id] = s; saved++; } }); fastPrune(v.rows, now); });
+  return json({ ok: true, saved, refused });
 }
 
 async function ledgerRoute(request, url, env, json) {
@@ -338,9 +358,10 @@ export async function backendRoute(request, url, env, ctx, json) {
   if (p === "/lock/v1/check") return lockRoute(url, env, json);
   if (p.startsWith("/sporty/")) { if (request.method !== "GET" && p !== "/sporty/book") return json({ ok: false, error: "method_not_allowed" }, 405); return sportyRoute(p.slice(8), request, url, env, ctx, json); }
   if (p.startsWith("/sr/gismo/")) return gismoRoute(p.slice(10), ctx);
-  if ((p === "/tn/picks" || p === "/tn/ledger") && request.method === "POST" && !(await writeAllowed(request, env))) return json({ ok: false, error: "locked", message: "PIN required" }, 401);
+  if ((p === "/tn/picks" || p === "/tn/ledger" || p === "/tn/fast") && request.method === "POST" && !(await writeAllowed(request, env))) return json({ ok: false, error: "locked", message: "PIN required" }, 401);
   if (p === "/tn/picks") return picksRoute(request, url, env, json);
   if (p === "/tn/ledger") return ledgerRoute(request, url, env, json);
+  if (p === "/tn/fast") return fastRoute(request, url, env, json);
   if (p === "/tn/health") {
     const meta = hasStore(env) ? (await getJson(env, "meta.json", {})).value || {} : {};
     const snap = await loadSnapshot(env); let gate = null; try { gate = await gateStatus(env); } catch (e) { gate = { error: String(e && e.message || e) }; }

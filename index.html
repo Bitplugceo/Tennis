@@ -5572,7 +5572,7 @@ async function onFixtureSelect() {
   const gen = window.__tnMatchGen || 0;
   await tnBlankHold(); if (gen !== window.__tnMatchGen) return;
   fetchSpin("Match selected. Fetching stats...");
-  window.__bbFixtureFetchP = Promise.allSettled([withErrorBoundary(fetchStats, "fetchStats_pickFixture")(), (async () => { if (gen === window.__tnMatchGen) await withErrorBoundary(fetchLines, "fetchLines_pickFixture")(); })()]);
+  window.__bbFixtureFetchP = Promise.allSettled([(async () => { if (await tnFastApply(f)) return; if (gen === window.__tnMatchGen) await withErrorBoundary(fetchStats, "fetchStats_pickFixture")(); })(), (async () => { if (gen === window.__tnMatchGen) await withErrorBoundary(fetchLines, "fetchLines_pickFixture")(); })()]);
 }
 /* >> TN-JS-0176 | function tnSyncFetchBtn | 1 line */
 /* ===== [TN-AUDIT-SECTION 00609] JS | AREA=FEEDS-AND-INPUTS | CALC=NO | function tnSyncFetchBtn ===== */
@@ -5674,6 +5674,7 @@ async function fetchStats() {
     if (historyCtx.cat && (!HA.list.length || !HB.list.length)) notes.push("No same-category history was found for one or both players; the final verification will return NO PLAY rather than mixing tours.");
     if (errs.length) notes.push("Provider partial errors: " + [...new Set(errs.map((x) => x.replace(/\(not JSON.*$/, "(blocked)")))].join("; "));
     tnRenderFetchNotes(notes, short ? "warning" : "ok");
+    window.__tnFastForceFull = false; tnFastCapture(f, lg, pa.length, pb.length, notes);
     fetchDone((short ? "⚠️ FETCH INCOMPLETE: " + A + " has " + pa.length + ", " + B + " has " + pb.length + " context-matched matches (needs " + TN_CONFIG.minGames + " each) → NO PLAY. " : "✅ ") + `${A}: ${pa.length}/${TN_CONFIG.lastN} (${HA.src.join(", ") || "none"}) • ${B}: ${pb.length}/${TN_CONFIG.lastN} (${HB.src.join(", ") || "none"}) • H2H: ${h2.length}${h2.length ? " (same tour category + format; cross-tournament; max five)" : ""}` + (AppState.ratings && AppState.ratings.A && AppState.ratings.B ? " • Ratings " + AppState.ratings.A[0].toFixed(2) + " v " + AppState.ratings.B[0].toFixed(2) : " • Ratings: not built yet (strength from game share, no opponent adjustment)") + (errs.length ? " • Partial: " + [...new Set(errs.map((x) => x.replace(/\(not JSON.*$/, "(blocked)")))].join("; ") : ""), short);
   } catch (e) {
     const message = "Fetch failed: " + String(e && e.message || e);
@@ -5681,6 +5682,51 @@ async function fetchStats() {
     fetchDone("❌ " + message + ". Tap Fetch Stats to retry.", true, true);
   }
   finally { tnSyncFetchBtn(); }
+}
+
+/* >> TN-FAST-PREDICT (basketball BB-FAST-REPREDICT parity) ----------------
+   The whole-slate run (tools/shadow-run.js, every hour) fetches each upcoming match's stats and saves them in the
+   worker (/tn/fast). When you pick that match before it starts (and within 6 h of the save), the page reuses those
+   stats instead of fetching them again: it only reads the line snapshot, so the prediction is instant and costs one
+   worker request for the whole session. "Refresh stats" fetches them fresh. */
+const TN_FAST_MAX_AGE = 6 * 3600e3;
+let g_tnFast = { at: 0, rows: null, p: null };
+function tnFastIds() { const ids = []; ["a", "b"].forEach((s) => { const k = sideKey(s); [s + "GWon", s + "GLost", s + "SWon" + k, s + "SLost" + k, s + "XtTb", s + "XtTot", s + "XtMtb" + k, s + "XtDays" + k].forEach((x) => ids.push(x)); }); return ids.concat(["aGH2H", "bGH2H", "aSetH2H", "bSetH2H"]); }
+function tnFastCapture(f, lg, nA, nB, notes) {
+  try {
+    if (!f || !lg || !AppState.lastFetch) return null;
+    const inputs = {}; tnFastIds().forEach((id) => { const el = document.getElementById(id); if (el) inputs[id] = String(el.value || ""); });
+    const snap = { v: 1, id: String(f.eventId), at: Date.now(), start: Number(f.start), lg: lg.key, A: f.home, B: f.away, nA, nB, inputs, ratings: AppState.ratings || null, elo: AppState.elo || null, h2h: AppState.h2h || [], h2hScope: AppState.h2hScope || null, hist: AppState.hist || null, lastFetch: AppState.lastFetch, historyContext: AppState.historyContext || null, notes: (notes || []).slice(0, 10) };
+    if (window.TN_SHADOW) (window.__tnFastCaptured = window.__tnFastCaptured || []).push(snap);
+    return snap;
+  } catch (_e) { return null; }
+}
+async function tnFastRows() {
+  if (g_tnFast.rows && Date.now() - g_tnFast.at < 10 * 60e3) return g_tnFast.rows;
+  if (g_tnFast.p) return g_tnFast.p;
+  g_tnFast.p = (async () => { try { const j = await fetchJson(TN_WORKER_URL + "/tn/fast", "Fast predict(worker)", 0, 8000); if (j && j.ok && j.rows) { g_tnFast.rows = j.rows; g_tnFast.at = Date.now(); } } catch (_e) { g_tnFast.at = Date.now(); g_tnFast.rows = g_tnFast.rows || {}; } finally { g_tnFast.p = null; } return g_tnFast.rows; })();
+  return g_tnFast.p;
+}
+function tnFastUsable(s, f, lg, now) { return !!(s && f && lg && String(s.id) === String(f.eventId) && s.lg === lg.key && normName(s.A) === normName(f.home) && normName(s.B) === normName(f.away) && Number(f.start) > now && now - Number(s.at) <= TN_FAST_MAX_AGE && now >= Number(s.at) - 60e3 && s.inputs); }
+async function tnFastApply(f) {
+  if (window.TN_SHADOW || window.__tnFastForceFull) { window.__tnFastForceFull = false; return false; }
+  const lg = curLeague(); const gen = window.__tnMatchGen || 0; let rows = null;
+  try { rows = await tnFastRows(); } catch (_e) { return false; }
+  if (gen !== (window.__tnMatchGen || 0) || AppState.fixture !== f) return false;
+  const s = rows && rows[String(f.eventId)]; const now = Date.now();
+  if (!tnFastUsable(s, f, lg, now)) return false;
+  Object.keys(s.inputs).forEach((id) => setVal(id, s.inputs[id]));
+  AppState.ratings = s.ratings || null; AppState.elo = s.elo || null; AppState.h2h = s.h2h || []; AppState.h2hScope = s.h2hScope || null; AppState.hist = s.hist || null; AppState.historyContext = s.historyContext || null;
+  AppState.lastFetch = Object.assign({}, s.lastFetch, { fast: true, savedAt: s.at });
+  ["a", "b"].forEach((x) => { const n = x === "a" ? Number(s.nA) || 0 : Number(s.nB) || 0; setTag(x + "AutoTag", n > 0); const it = document.getElementById(x + "IntegrityTag"); if (it) { it.style.display = n ? "inline" : "none"; it.style.color = n >= TN_CONFIG.minGames ? "#2f8f4a" : "#d98a00"; it.textContent = "· " + n + "/" + TN_CONFIG.lastN + " matches"; } });
+  setTag("h2hAutoTag", (s.h2h || []).length > 0);
+  AppState.fetchNotes = s.notes || [];
+  const mins = Math.max(1, Math.round((now - s.at) / 60000)); const age = mins < 90 ? mins + " min" : Math.round(mins / 60) + " h";
+  try { AFDB.log("SUCCESS", "FETCH", "Fast predict: stats saved by the automatic run " + age + " ago (" + f.home + " v " + f.away + ")"); } catch (_e) {}
+  setStatusHTML('<div style="font-weight:bold;">⚡ Using the stats saved by the automatic prediction ' + age + " ago (no stats fetch): " + escapeHtml(f.home) + " " + (Number(s.nA) || 0) + "/" + TN_CONFIG.lastN + " • " + escapeHtml(f.away) + " " + (Number(s.nB) || 0) + "/" + TN_CONFIG.lastN + '. <button type="button" id="tnFastRefreshBtn" style="margin-left:6px;padding:2px 8px;font-size:12px;">Refresh stats</button></div>', "ok");
+  setTimeout(() => { const b = document.getElementById("tnFastRefreshBtn"); if (b) b.onclick = () => { window.__tnFastForceFull = true; withErrorBoundary(fetchStats, "fetchStats_fastRefresh")(); }; }, 0);
+  tnSyncFetchBtn();
+  return true;
 }
 
 /* >> TN-BLK-018 | SportyBet lines and prices: main-line flag, outcome ids and book selections */
