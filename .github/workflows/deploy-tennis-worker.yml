@@ -2,9 +2,10 @@ name: Deploy tennis Cloudbet worker
 
 on:
   push:
-    branches: [main]
+    branches: [main, "claude/tennis-engine-v2-cloudbet"] # the branch deploys only the new thebetceo-tennis worker; the live page (GitHub Pages) stays on main
     paths:
       - "worker/**"
+      - ".github/workflows/deploy-tennis-worker.yml"
   workflow_dispatch:
 
 jobs:
