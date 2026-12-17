@@ -1,0 +1,6 @@
+# Cloudbet line feed for the tennis engine. Deployed by .github/workflows/deploy-tennis-worker.yml.
+# A new name on purpose: it must not overwrite the existing tennis-engine worker (history, ratings, picks).
+name = "thebetceo-tennis"
+main = "tennis-worker.js"
+compatibility_date = "2026-12-05"
+workers_dev = true

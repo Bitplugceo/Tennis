@@ -1,0 +1,38 @@
+name: Deploy tennis Cloudbet worker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "worker/**"
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test the Cloudbet mapping before deploying
+        run: node tests/worker.test.mjs
+
+      - name: Deploy to Cloudflare
+        working-directory: worker
+        run: npx --yes wrangler@latest deploy --config wrangler.toml
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: c5da7775c48475130285f1ebafd15c20
+
+      - name: Sync Cloudbet API key secret
+        working-directory: worker
+        env:
+          CB_KEY: ${{ secrets.CLOUDBET_API_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: c5da7775c48475130285f1ebafd15c20
+        run: |
+          if [ -z "$CB_KEY" ]; then echo "::error::CLOUDBET_API_KEY secret is empty - add it in this repo's Settings > Secrets and variables > Actions"; exit 1; fi
+          printf '%s' "$CB_KEY" | npx --yes wrangler@latest secret put CLOUDBET_API_KEY --config wrangler.toml

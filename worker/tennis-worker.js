@@ -1,0 +1,132 @@
+/* thebetceo-tennis — Cloudbet line and price feed for the tennis engine.
+   SportyBet is no longer used for lines. Fixtures, player history and settlement still come from the
+   SportyBet/Sportradar routes of the existing tennis-engine worker; this worker only matches a fixture
+   to its Cloudbet event and returns that event's tennis lines and prices.
+
+   Routes (GET, JSON, CORS *):
+     /health                                   build, whether the Cloudbet key is configured
+     /tn-cb/match?home=&away=&start=<ms>       find the Cloudbet event for a fixture + its 10-market lines,
+                                               oriented to Player A = `home`, Player B = `away`
+     /tn-cb/event?id=<cloudbet id>&home=&away= lines for a known Cloudbet event
+     /tn-cb/fixtures?date=YYYY-MM-DD           Cloudbet tennis fixtures for one UTC day
+     /tn-cb/keys?date=YYYY-MM-DD&limit=12      diagnostic: every tennis market key seen and how it was classified
+   Secrets: CLOUDBET_API_KEY (same secret the basketball worker uses). */
+import { mapEvent, orient, pickMain, matchFixture } from "./cloudbet-map.js";
+
+const BUILD = "tn-cloudbet-v1.0.0";
+const CB_BASE = "https://sports-api.cloudbet.com/pub/v2/odds";
+const FRESH = { fixtures: 5 * 60e3, event: 60e3 };
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, OPTIONS", "Access-Control-Allow-Headers": "Content-Type" };
+
+function json(body, status, extra) { return new Response(JSON.stringify(body), { status: status || 200, headers: Object.assign({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, CORS, extra || {}) }); }
+const utcDate = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+/* Cloudbet fetch with an edge-cache copy: fresh copies are served for `freshMs`; if Cloudbet fails, a copy
+   up to 30 minutes old is served and marked stale (never silently). */
+async function cbGet(env, path, freshMs) {
+  const key = String(env && env.CLOUDBET_API_KEY || "").trim();
+  if (!key) return { error: "missing_cloudbet_key" };
+  const cache = caches.default, ck = new Request("https://tn-cache.local" + path);
+  const hit = await cache.match(ck);
+  if (hit) { const at = Number(hit.headers.get("X-At")) || 0; if (Date.now() - at < freshMs) return { body: await hit.json(), cached: true, ageMs: Date.now() - at }; }
+  let res, text;
+  try {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15000);
+    res = await fetch(CB_BASE + path, { headers: { "X-API-Key": key, accept: "application/json" }, signal: ctl.signal });
+    text = await res.text(); clearTimeout(t);
+  } catch (e) {
+    if (hit) { const at = Number(hit.headers.get("X-At")) || 0; if (Date.now() - at < 30 * 60e3) return { body: await hit.json(), cached: true, stale: true, ageMs: Date.now() - at }; }
+    return { error: "cloudbet_fetch_failed", detail: String(e && e.message || e) };
+  }
+  if (!res.ok) return { error: "cloudbet_http_" + res.status, detail: String(text || "").slice(0, 200) };
+  let body; try { body = JSON.parse(text); } catch (_e) { return { error: "cloudbet_not_json" }; }
+  await cache.put(ck, new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", "X-At": String(Date.now()), "Cache-Control": "max-age=1800" } }));
+  return { body, cached: false, ageMs: 0 };
+}
+
+async function fixturesFor(env, dates) {
+  const results = await Promise.all(dates.map((d) => cbGet(env, "/fixtures?sport=tennis&date=" + d, FRESH.fixtures)));
+  const events = [], errors = [];
+  results.forEach((r, i) => {
+    if (!r.body || !Array.isArray(r.body.competitions)) { errors.push({ date: dates[i], error: r.error || "unexpected_shape", detail: r.detail || null }); return; }
+    r.body.competitions.forEach((c) => (c.events || []).forEach((e) => { if (e && e.id != null) events.push(Object.assign({}, e, { _comp: { key: c.key, name: c.name, category: c.category || null } })); }));
+  });
+  return { events, errors };
+}
+
+function linesPayload(ev, swapped, quote) {
+  const mapped = mapEvent(ev);
+  const lines = orient(mapped.lines, swapped);
+  const main = pickMain(lines);
+  return {
+    cloudbetId: String(ev.id), cbHome: ev.home && ev.home.name || "", cbAway: ev.away && ev.away.name || "",
+    swapped: !!swapped, status: ev.status || "", startTime: ev.startTime || ev.cutoffTime || null,
+    competition: ev.competition ? { key: ev.competition.key, name: ev.competition.name } : (ev._comp || null),
+    main, all: lines, unclassified: mapped.unclassified,
+    quoteFetchedAt: Date.now() - (quote.ageMs || 0), stale: !!quote.stale,
+  };
+}
+
+async function matchRoute(url, env) {
+  const home = String(url.searchParams.get("home") || "").trim(), away = String(url.searchParams.get("away") || "").trim();
+  const start = Number(url.searchParams.get("start"));
+  if (!home || !away) return json({ ok: false, error: "home_and_away_required" }, 400);
+  const base = Number.isFinite(start) ? start : Date.now();
+  const dates = [...new Set([utcDate(base - 864e5), utcDate(base), utcDate(base + 864e5)])];
+  const fx = await fixturesFor(env, dates);
+  if (!fx.events.length && fx.errors.length) return json({ ok: false, error: fx.errors[0].error, detail: fx.errors[0].detail, errors: fx.errors }, fx.errors[0].error === "missing_cloudbet_key" ? 503 : 502);
+  const m = matchFixture(fx.events, home, away, Number.isFinite(start) ? start : NaN);
+  if (!m) return json({ ok: true, found: false, reason: "no Cloudbet tennis event matched both player names within 6 hours of the start time", searched: fx.events.length, errors: fx.errors });
+  const ev = await cbGet(env, "/events/" + encodeURIComponent(m.ev.id), FRESH.event);
+  if (ev.error) return json({ ok: false, found: true, cloudbetId: String(m.ev.id), error: ev.error, detail: ev.detail || null }, 502);
+  return json(Object.assign({ ok: true, found: true, build: BUILD, matchScore: m.score }, linesPayload(Object.assign({ _comp: m.ev._comp }, ev.body), m.swapped, ev)));
+}
+
+async function eventRoute(url, env) {
+  const id = String(url.searchParams.get("id") || ""); if (!/^\d{1,14}$/.test(id)) return json({ ok: false, error: "bad_id" }, 400);
+  const ev = await cbGet(env, "/events/" + id, FRESH.event);
+  if (ev.error) return json({ ok: false, error: ev.error, detail: ev.detail || null }, ev.error === "missing_cloudbet_key" ? 503 : 502);
+  const home = url.searchParams.get("home"), away = url.searchParams.get("away");
+  let swapped = false;
+  if (home && away) { const m = matchFixture([ev.body], home, away, NaN); if (!m) return json({ ok: false, error: "names_do_not_match_event", cbHome: ev.body.home && ev.body.home.name, cbAway: ev.body.away && ev.body.away.name }, 409); swapped = m.swapped; }
+  return json(Object.assign({ ok: true, build: BUILD }, linesPayload(ev.body, swapped, ev)));
+}
+
+async function fixturesRoute(url, env) {
+  const d = String(url.searchParams.get("date") || utcDate(Date.now())); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return json({ ok: false, error: "bad_date" }, 400);
+  const fx = await fixturesFor(env, [d]);
+  return json({ ok: !fx.errors.length || fx.events.length > 0, date: d, count: fx.events.length, errors: fx.errors, events: fx.events.map((e) => ({ cloudbetId: String(e.id), home: e.home && e.home.name, away: e.away && e.away.name, startTime: e.startTime || e.cutoffTime || null, status: e.status, competition: e._comp })) });
+}
+
+async function keysRoute(url, env) {
+  const d = String(url.searchParams.get("date") || utcDate(Date.now())); const limit = Math.min(25, Math.max(1, Number(url.searchParams.get("limit")) || 12));
+  const fx = await fixturesFor(env, [d]);
+  const ids = fx.events.filter((e) => !/\//.test(String(e.home && e.home.name) + String(e.away && e.away.name))).slice(0, limit).map((e) => e.id);
+  const keys = {};
+  for (const id of ids) {
+    const ev = await cbGet(env, "/events/" + id, FRESH.event); if (!ev.body) continue;
+    const m = mapEvent(ev.body);
+    m.lines.forEach((l) => { const k = l.cbKey; keys[k] = keys[k] || { classifiedAs: {}, events: 0, exampleSub: l.sub, verified: l.verified }; keys[k].classifiedAs[l.tnKey] = (keys[k].classifiedAs[l.tnKey] || 0) + 1; });
+    Object.keys(m.unclassified).forEach((k) => { keys[k] = keys[k] || { classifiedAs: {}, events: 0, unclassified: m.unclassified[k] }; });
+    Object.keys(ev.body.markets || {}).forEach((k) => { if (keys[k]) keys[k].events++; });
+  }
+  return json({ ok: true, build: BUILD, date: d, eventsChecked: ids.length, keys, note: "Check each classification by hand on cloudbet.com, then add verified pairs to VERIFIED_KEYS in worker/cloudbet-map.js." });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    if (request.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
+    try {
+      if (url.pathname === "/health") return json({ ok: true, build: BUILD, cloudbetKey: !!String(env && env.CLOUDBET_API_KEY || "").trim() });
+      if (url.pathname === "/tn-cb/match") return await matchRoute(url, env);
+      if (url.pathname === "/tn-cb/event") return await eventRoute(url, env);
+      if (url.pathname === "/tn-cb/fixtures") return await fixturesRoute(url, env);
+      if (url.pathname === "/tn-cb/keys") return await keysRoute(url, env);
+      return json({ ok: false, error: "not_found" }, 404);
+    } catch (e) {
+      return json({ ok: false, error: "worker_exception", detail: String(e && e.message || e) }, 500);
+    }
+  },
+};

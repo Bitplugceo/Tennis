@@ -1,0 +1,24 @@
+name: Tennis engine tests
+on:
+  push:
+    paths: ["engine/**", "worker/**", "tests/**", "tools/**", "index.html"]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: index.html carries the current engine files
+        run: node tools/build.js --check
+      - name: Engine tests
+        run: node tests/engine.test.js
+      - name: Worker tests
+        run: node tests/worker.test.mjs
+      - name: Page test (headless Chromium)
+        run: |
+          npm i --no-save playwright@1
+          npx playwright install --with-deps chromium
+          node tests/page.test.js
