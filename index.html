@@ -3947,15 +3947,12 @@ const TN_LOCK_REGISTRY = Object.freeze([
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <style>
-.tn-auto-badge{display:inline-block;font-size:8px;font-weight:900;letter-spacing:.5px;padding:1px 4px;border-radius:3px;background:#2f5fa7;color:#fff;vertical-align:middle}
-.tn-src-filter{display:inline-flex;gap:4px;margin-left:8px;vertical-align:middle}
-.tn-src-filter button{background:#3a404c;color:#fff;border:none;padding:2px 8px;font-size:10px;font-weight:800;cursor:pointer;border-radius:3px}
-.tn-src-filter button.on{background:#2e7d32}
 #tnLockGate{position:fixed;inset:0;z-index:100000;background:#0e1014;display:flex;align-items:center;justify-content:center}
 #tnLockGate .box{background:#1b1f26;color:#fff;padding:22px;border-radius:8px;width:min(320px,90vw);text-align:center;font-family:inherit}
 #tnLockGate input{width:100%;font-size:20px;padding:8px;margin:12px 0;text-align:center;letter-spacing:6px;box-sizing:border-box}
 #tnLockGate button{width:100%;padding:10px;font-weight:900;background:#2e7d32;color:#fff;border:none;cursor:pointer}
 </style>
+<style id="tn-bb-labels">.last5-label-note{font-size:10px;color:#777;font-weight:600;margin-left:3px;white-space:nowrap;}.l10-count-short{color:#e02020;}.tn-odds-pair{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px}.tn-odds-pair input{font-size:12px}.tn-mk-src{font-size:9px;color:#888;margin-top:2px;overflow-wrap:anywhere}.tn-mk-src:empty{display:none}</style>
 </head>
 
 <!-- ===== [TN-AUDIT-SECTION 00467] HTML | AREA=PAGE-STRUCTURE-UI | CALC=NO | document body / page shell ===== -->
@@ -4065,7 +4062,7 @@ const TN_LOCK_REGISTRY = Object.freeze([
       ⚡ Auto-Fetch
       <!-- >> TN-HTML-0043 | <span> -->
       <span style="font-size: 11px; color: #aaa"
-        >(ATP · WTA · Challenger · WTA 125K · UTR · Davis Cup · more; no ITF, doubles or simulations)</span
+        >(Lines: SportyBet line snapshot — Stats: tennis worker match history for ATP · WTA · Challenger · WTA 125K · UTR · Davis Cup and the other singles tours; no ITF, doubles or simulations)</span
       >
     </h3>
 
@@ -4146,201 +4143,142 @@ const TN_LOCK_REGISTRY = Object.freeze([
 <!-- ===== [TN-AUDIT-SECTION 00479] HTML | AREA=HOME-PREDICTION-UI | CALC=NO | div market lines accordion panel ===== -->
   <!-- >> TN-HTML-0061 | <div #marketSection .section> -->
   <div class="section" id="marketSection">
-    <!-- >> TN-HTML-0062 | <h3> -->
     <h3>Market Lines <span class="autofill-indicator" id="mAutoTag">✅ Auto-filled</span></h3>
 <!-- ===== [TN-AUDIT-SECTION 00480] HTML | AREA=HOME-PREDICTION-UI | CALC=NO | div market line status ===== -->
-    <!-- >> TN-HTML-0063 | <div #marketAutoStatus> -->
     <div id="marketAutoStatus" style="font-size: 10px; min-height: 12px; margin: -4px 0 6px"></div>
-
-    <!-- TN-V2: one row per market: bookmaker line, both decimal prices, source and time. Nothing is filled unless a feed or the user supplies it. -->
-    <div id="marketCoreGrid" style="display:grid;grid-template-columns:minmax(90px,1.3fr) 1fr 1fr 1fr;gap:4px 6px;margin-top:0;align-items:end;font-size:11px">
-      <div style="font-weight:700">Market</div><div style="font-weight:700">Line</div><div style="font-weight:700">Odds 1</div><div style="font-weight:700">Odds 2</div>
-      <div id="mwMarketCell"><label id="mwMarketLabel">Match Winner</label><div id="mwSrc" style="font-size:9px;color:#888;min-height:10px"></div></div><div style="color:#888;padding:6px 0">–</div><input id="mwO1" placeholder="A" aria-label="Match Winner A odds" inputmode="decimal" /><input id="mwO2" placeholder="B" aria-label="Match Winner B odds" inputmode="decimal" />
-      <div id="tgMarketCell"><label id="tgMarketLabel">Total Games</label><div id="tgSrc" style="font-size:9px;color:#888;min-height:10px"></div></div><input id="tgMarket" placeholder="21.5" aria-label="Total Games line" inputmode="decimal" /><input id="tgO1" placeholder="Over" aria-label="Total Games Over odds" inputmode="decimal" /><input id="tgO2" placeholder="Under" aria-label="Total Games Under odds" inputmode="decimal" />
-      <div id="ghMarketCell"><label id="ghMarketLabel">Game Handicap (A)</label><div id="ghSrc" style="font-size:9px;color:#888;min-height:10px"></div></div><input id="ghMarket" placeholder="-2.5" aria-label="Game Handicap (A) line" inputmode="decimal" /><input id="ghO1" placeholder="A" aria-label="Game Handicap (A) A odds" inputmode="decimal" /><input id="ghO2" placeholder="B" aria-label="Game Handicap (A) B odds" inputmode="decimal" />
-      <div id="paMarketCell"><label id="paMarketLabel">Player A Games</label><div id="paSrc" style="font-size:9px;color:#888;min-height:10px"></div></div><input id="paMarket" placeholder="11.5" aria-label="Player A Games line" inputmode="decimal" /><input id="paO1" placeholder="Over" aria-label="Player A Games Over odds" inputmode="decimal" /><input id="paO2" placeholder="Under" aria-label="Player A Games Under odds" inputmode="decimal" />
-      <div id="pbMarketCell"><label id="pbMarketLabel">Player B Games</label><div id="pbSrc" style="font-size:9px;color:#888;min-height:10px"></div></div><input id="pbMarket" placeholder="10.5" aria-label="Player B Games line" inputmode="decimal" /><input id="pbO1" placeholder="Over" aria-label="Player B Games Over odds" inputmode="decimal" /><input id="pbO2" placeholder="Under" aria-label="Player B Games Under odds" inputmode="decimal" />
-      <div id="shMarketCell"><label id="shMarketLabel">Set Handicap (A)</label><div id="shSrc" style="font-size:9px;color:#888;min-height:10px"></div></div><input id="shMarket" placeholder="-1.5" aria-label="Set Handicap (A) line" inputmode="decimal" /><input id="shO1" placeholder="A" aria-label="Set Handicap (A) A odds" inputmode="decimal" /><input id="shO2" placeholder="B" aria-label="Set Handicap (A) B odds" inputmode="decimal" />
-      <div id="tsMarketCell"><label id="tsMarketLabel">Total Sets</label><div id="tsSrc" style="font-size:9px;color:#888;min-height:10px"></div></div><input id="tsMarket" placeholder="2.5" aria-label="Total Sets line" inputmode="decimal" /><input id="tsO1" placeholder="Over" aria-label="Total Sets Over odds" inputmode="decimal" /><input id="tsO2" placeholder="Under" aria-label="Total Sets Under odds" inputmode="decimal" />
-      <div id="fwMarketCell"><label id="fwMarketLabel">1st Set Winner</label><div id="fwSrc" style="font-size:9px;color:#888;min-height:10px"></div></div><div style="color:#888;padding:6px 0">–</div><input id="fwO1" placeholder="A" aria-label="1st Set Winner A odds" inputmode="decimal" /><input id="fwO2" placeholder="B" aria-label="1st Set Winner B odds" inputmode="decimal" />
-      <div id="ftMarketCell"><label id="ftMarketLabel">1st Set Total Games</label><div id="ftSrc" style="font-size:9px;color:#888;min-height:10px"></div></div><input id="ftMarket" placeholder="9.5" aria-label="1st Set Total Games line" inputmode="decimal" /><input id="ftO1" placeholder="Over" aria-label="1st Set Total Games Over odds" inputmode="decimal" /><input id="ftO2" placeholder="Under" aria-label="1st Set Total Games Under odds" inputmode="decimal" />
-      <div id="fhMarketCell"><label id="fhMarketLabel">1st Set Handicap (A)</label><div id="fhSrc" style="font-size:9px;color:#888;min-height:10px"></div></div><input id="fhMarket" placeholder="-1.5" aria-label="1st Set Handicap (A) line" inputmode="decimal" /><input id="fhO1" placeholder="A" aria-label="1st Set Handicap (A) A odds" inputmode="decimal" /><input id="fhO2" placeholder="B" aria-label="1st Set Handicap (A) B odds" inputmode="decimal" />
-    </div>
-      
-    </div>
-
-
-    
-
-    
-
-    
-
-
-    
-  </div>
-
-
-
-
-<!-- ===== [TN-AUDIT-SECTION 00485] HTML | AREA=HOME-PREDICTION-UI | CALC=NO | div Player A history accordion panel ===== -->
-  <!-- >> TN-HTML-0073 | <div #teamASection .section> -->
-  <div class="section" id="teamASection">
-    <!-- >> TN-HTML-0074 | <h3> -->
-    <h3>Player A - Last 10 Eligible Matches <span style="font-size:10px;color:#888;font-weight:600">(same tour category, format and known surface; cross-tournament)</span> <span class="autofill-indicator" id="aAutoTag">✅ Auto-filled</span><span class="autofill-indicator" id="aIntegrityTag" style="margin-left:4px"></span></h3>
-
-<!-- ===== [TN-AUDIT-SECTION 00486] HTML | AREA=LOCK-UI | CALC=NO | div .market-history-block ===== -->
-    <!-- >> TN-HTML-0075 | <div .market-history-block> -->
-    <div class="market-history-block">
-      <!-- >> TN-HTML-0076 | <div> -->
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
-        <!-- >> TN-HTML-0077 | <div> -->
-        <div><label id="aGWonLabel">Games Won <span style="font-size:10px;color:#888">(recent → oldest, max 10)</span></label><input id="aGWon" placeholder="12,9,13,7,12,6,13,12,10,12" aria-label="Games Won (recent → oldest, max 10)" /></div>
-        <!-- >> TN-HTML-0078 | <div> -->
-        <div><label id="aGLostLabel">Games Lost</label><input id="aGLost" placeholder="7,12,9,12,5,12,11,8,12,6" aria-label="Games Lost" /></div>
-        <!-- >> TN-HTML-0079 | <div> -->
-        <div><label for="aSWonHome">Sets Won</label><input id="aSWonHome" placeholder="2,1,2,0,2" aria-label="Sets Won" /></div>
-        <!-- >> TN-HTML-0080 | <div> -->
-        <div><label for="aSLostHome">Sets Lost</label><input id="aSLostHome" placeholder="0,2,1,2,1" aria-label="Sets Lost" /></div>
+    <!-- TN-V2: every market is a line box with its two decimal prices under it (basketball market-lines layout).
+         Nothing is filled unless the SportyBet snapshot or the user supplies it. -->
+    <div
+      id="marketCoreGrid"
+      style="display: grid; grid-template-columns: 1fr 1fr; grid-template-areas: &quot;mw fw&quot; &quot;tg gh&quot; &quot;pa pb&quot; &quot;ts sh&quot; &quot;ft fh&quot;; gap: 8px; margin-top: 0"
+    >
+      <div id="mwMarketCell" style="grid-area:mw">
+        <label id="mwMarketLabel">Match Winner</label>
+        <div class="tn-odds-pair"><input id="mwO1" placeholder="Player A odds" aria-label="Match Winner Player A odds" inputmode="decimal" /><input id="mwO2" placeholder="Player B odds" aria-label="Match Winner Player B odds" inputmode="decimal" /></div>
+        <div id="mwSrc" class="tn-mk-src"></div>
+      </div>
+      <div id="fwMarketCell" style="grid-area:fw">
+        <label id="fwMarketLabel">1st Set Winner</label>
+        <div class="tn-odds-pair"><input id="fwO1" placeholder="Player A odds" aria-label="1st Set Winner Player A odds" inputmode="decimal" /><input id="fwO2" placeholder="Player B odds" aria-label="1st Set Winner Player B odds" inputmode="decimal" /></div>
+        <div id="fwSrc" class="tn-mk-src"></div>
+      </div>
+      <div id="tgMarketCell" style="grid-area:tg">
+        <label id="tgMarketLabel">Total Games</label><input id="tgMarket" placeholder="e.g. 21.5" aria-label="Total Games line" inputmode="decimal" />
+        <div class="tn-odds-pair"><input id="tgO1" placeholder="Over odds" aria-label="Total Games Over odds" inputmode="decimal" /><input id="tgO2" placeholder="Under odds" aria-label="Total Games Under odds" inputmode="decimal" /></div>
+        <div id="tgSrc" class="tn-mk-src"></div>
+      </div>
+      <div id="ghMarketCell" style="grid-area:gh">
+        <label id="ghMarketLabel">Game Handicap (Player A)</label><input id="ghMarket" placeholder="e.g. -2.5" aria-label="Game Handicap (Player A) line" inputmode="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done" />
+        <div class="tn-odds-pair"><input id="ghO1" placeholder="Player A odds" aria-label="Game Handicap (Player A) Player A odds" inputmode="decimal" /><input id="ghO2" placeholder="Player B odds" aria-label="Game Handicap (Player A) Player B odds" inputmode="decimal" /></div>
+        <div id="ghSrc" class="tn-mk-src"></div>
+      </div>
+      <div id="paMarketCell" style="grid-area:pa">
+        <label id="paMarketLabel">Player A Games</label><input id="paMarket" placeholder="e.g. 11.5" aria-label="Player A Games line" inputmode="decimal" />
+        <div class="tn-odds-pair"><input id="paO1" placeholder="Over odds" aria-label="Player A Games Over odds" inputmode="decimal" /><input id="paO2" placeholder="Under odds" aria-label="Player A Games Under odds" inputmode="decimal" /></div>
+        <div id="paSrc" class="tn-mk-src"></div>
+      </div>
+      <div id="pbMarketCell" style="grid-area:pb">
+        <label id="pbMarketLabel">Player B Games</label><input id="pbMarket" placeholder="e.g. 10.5" aria-label="Player B Games line" inputmode="decimal" />
+        <div class="tn-odds-pair"><input id="pbO1" placeholder="Over odds" aria-label="Player B Games Over odds" inputmode="decimal" /><input id="pbO2" placeholder="Under odds" aria-label="Player B Games Under odds" inputmode="decimal" /></div>
+        <div id="pbSrc" class="tn-mk-src"></div>
+      </div>
+      <div id="tsMarketCell" style="grid-area:ts">
+        <label id="tsMarketLabel">Total Sets</label><input id="tsMarket" placeholder="e.g. 2.5" aria-label="Total Sets line" inputmode="decimal" />
+        <div class="tn-odds-pair"><input id="tsO1" placeholder="Over odds" aria-label="Total Sets Over odds" inputmode="decimal" /><input id="tsO2" placeholder="Under odds" aria-label="Total Sets Under odds" inputmode="decimal" /></div>
+        <div id="tsSrc" class="tn-mk-src"></div>
+      </div>
+      <div id="shMarketCell" style="grid-area:sh">
+        <label id="shMarketLabel">Set Handicap (Player A)</label><input id="shMarket" placeholder="e.g. -1.5" aria-label="Set Handicap (Player A) line" inputmode="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done" />
+        <div class="tn-odds-pair"><input id="shO1" placeholder="Player A odds" aria-label="Set Handicap (Player A) Player A odds" inputmode="decimal" /><input id="shO2" placeholder="Player B odds" aria-label="Set Handicap (Player A) Player B odds" inputmode="decimal" /></div>
+        <div id="shSrc" class="tn-mk-src"></div>
+      </div>
+      <div id="ftMarketCell" style="grid-area:ft">
+        <label id="ftMarketLabel">1st Set Total Games</label><input id="ftMarket" placeholder="e.g. 9.5" aria-label="1st Set Total Games line" inputmode="decimal" />
+        <div class="tn-odds-pair"><input id="ftO1" placeholder="Over odds" aria-label="1st Set Total Games Over odds" inputmode="decimal" /><input id="ftO2" placeholder="Under odds" aria-label="1st Set Total Games Under odds" inputmode="decimal" /></div>
+        <div id="ftSrc" class="tn-mk-src"></div>
+      </div>
+      <div id="fhMarketCell" style="grid-area:fh">
+        <label id="fhMarketLabel">1st Set Handicap (Player A)</label><input id="fhMarket" placeholder="e.g. -1.5" aria-label="1st Set Handicap (Player A) line" inputmode="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done" />
+        <div class="tn-odds-pair"><input id="fhO1" placeholder="Player A odds" aria-label="1st Set Handicap (Player A) Player A odds" inputmode="decimal" /><input id="fhO2" placeholder="Player B odds" aria-label="1st Set Handicap (Player A) Player B odds" inputmode="decimal" /></div>
+        <div id="fhSrc" class="tn-mk-src"></div>
       </div>
     </div>
+  </div>
 
-<!-- ===== [TN-AUDIT-SECTION 00487] HTML | AREA=HOME-PREDICTION-UI | CALC=NO | div Player A extended stats subpanel ===== -->
-    <!-- >> TN-HTML-0081 | <div #aXtSection> -->
+<!-- ===== [TN-AUDIT-SECTION 00485] HTML | AREA=HOME-PREDICTION-UI | CALC=NO | div Player A history accordion panel ===== -->
+  <div class="section" id="teamASection">
+    <h3>Player A - Overall <span class="autofill-indicator" id="aAutoTag">✅ Auto-filled</span><span class="autofill-indicator" id="aIntegrityTag" style="margin-left:4px"></span></h3>
+    <div class="market-history-block">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
+        <div><label for="aGWon">Games Won <span class="last5-label-note" data-count-for="aGWon" data-required="10">(Last 10)</span></label><input id="aGWon" placeholder="12,9,13,7,12,6,13,12,10,12" aria-label="Games Won (Last 10)" /></div>
+        <div><label for="aGLost">Games Lost <span class="last5-label-note" data-count-for="aGLost" data-required="10">(Last 10)</span></label><input id="aGLost" placeholder="7,12,9,12,5,12,11,8,12,6" aria-label="Games Lost (Last 10)" /></div>
+        <div><label for="aSWonHome">Sets Won <span class="last5-label-note" data-count-for="aSWonHome" data-required="10">(Last 10)</span></label><input id="aSWonHome" placeholder="2,1,2,0,2,2,1,2,2,0" aria-label="Sets Won (Last 10)" /></div>
+        <div><label for="aSLostHome">Sets Lost <span class="last5-label-note" data-count-for="aSLostHome" data-required="10">(Last 10)</span></label><input id="aSLostHome" placeholder="0,2,1,2,1,0,2,0,1,2" aria-label="Sets Lost (Last 10)" /></div>
+      </div>
+    </div>
     <div id="aXtSection">
-<!-- ===== [TN-AUDIT-SECTION 00488] HTML | AREA=LOCK-UI | CALC=NO | div .market-history-block ===== -->
-      <!-- >> TN-HTML-0082 | <div .market-history-block> -->
       <div class="market-history-block">
-        <!-- >> TN-HTML-0083 | <div> -->
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
-          <!-- >> TN-HTML-0084 | <div> -->
           <div style="display:none"><label id="aXtTbLabel">Tiebreaks</label><input id="aXtTb" placeholder="0,1,0,2,0" aria-label="Tiebreaks" /></div>
-          <!-- >> TN-HTML-0085 | <div> -->
-          <div><label>Total Games</label><input id="aXtTot" placeholder="19,21,22,19,17,18,24,20,22,18" aria-label="Total Games" /></div>
-          <!-- >> TN-HTML-0086 | <div> -->
+          <div><label for="aXtTot">Total Games <span class="last5-label-note" data-count-for="aXtTot" data-required="10">(Last 10)</span></label><input id="aXtTot" placeholder="19,21,22,19,17,18,24,20,22,18" aria-label="Total Games (Last 10)" /></div>
           <div style="display:none"><label for="aXtMtbHome">Match Tiebreaks</label><input id="aXtMtbHome" placeholder="0,0,1,0,0" aria-label="Match Tiebreaks" /></div>
-          <!-- >> TN-HTML-0087 | <div> -->
-          <div><label for="aXtDaysHome">Days Ago</label><input id="aXtDaysHome" placeholder="0,0,0,1,1" aria-label="Days Ago" /></div>
+          <div><label for="aXtDaysHome">Days Ago <span class="last5-label-note" data-count-for="aXtDaysHome" data-required="10">(Last 10)</span></label><input id="aXtDaysHome" placeholder="0,2,4,6,9,11,13,16,20,22" aria-label="Days Ago (Last 10)" /></div>
         </div>
       </div>
     </div>
-
-    
-
-    
-
-    <!-- >> TN-HTML-0088 | <div .venue-role-opposite> -->
     <div class="venue-role-opposite" hidden aria-hidden="true">
-      <!-- >> TN-HTML-0089 | <input #aSWonAway> -->
       <input type="hidden" id="aSWonAway" /><input type="hidden" id="aSLostAway" /><input type="hidden" id="aXtMtbAway" /><input type="hidden" id="aXtDaysAway" />
     </div>
   </div>
 
-
-
 <!-- ===== [TN-AUDIT-SECTION 00489] HTML | AREA=HOME-PREDICTION-UI | CALC=NO | div Player B history accordion panel ===== -->
-  <!-- >> TN-HTML-0090 | <div #teamBSection .section> -->
   <div class="section" id="teamBSection">
-    <!-- >> TN-HTML-0091 | <h3> -->
-    <h3>Player B - Last 10 Eligible Matches <span style="font-size:10px;color:#888;font-weight:600">(same tour category, format and known surface; cross-tournament)</span> <span class="autofill-indicator" id="bAutoTag">✅ Auto-filled</span><span class="autofill-indicator" id="bIntegrityTag" style="margin-left:4px"></span></h3>
-
-<!-- ===== [TN-AUDIT-SECTION 00490] HTML | AREA=LOCK-UI | CALC=NO | div .market-history-block ===== -->
-    <!-- >> TN-HTML-0092 | <div .market-history-block> -->
+    <h3>Player B - Overall <span class="autofill-indicator" id="bAutoTag">✅ Auto-filled</span><span class="autofill-indicator" id="bIntegrityTag" style="margin-left:4px"></span></h3>
     <div class="market-history-block">
-      <!-- >> TN-HTML-0093 | <div> -->
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
-        <!-- >> TN-HTML-0094 | <div> -->
-        <div><label id="bGWonLabel">Games Won <span style="font-size:10px;color:#888">(recent → oldest, max 10)</span></label><input id="bGWon" placeholder="12,9,13,7,12,6,13,12,10,12" aria-label="Games Won (recent → oldest, max 10)" /></div>
-        <!-- >> TN-HTML-0095 | <div> -->
-        <div><label id="bGLostLabel">Games Lost</label><input id="bGLost" placeholder="7,12,9,12,5,12,11,8,12,6" aria-label="Games Lost" /></div>
-        <!-- >> TN-HTML-0096 | <div> -->
-        <div><label for="bSWonAway">Sets Won</label><input id="bSWonAway" placeholder="2,1,2,0,2" aria-label="Sets Won" /></div>
-        <!-- >> TN-HTML-0097 | <div> -->
-        <div><label for="bSLostAway">Sets Lost</label><input id="bSLostAway" placeholder="0,2,1,2,1" aria-label="Sets Lost" /></div>
+        <div><label for="bGWon">Games Won <span class="last5-label-note" data-count-for="bGWon" data-required="10">(Last 10)</span></label><input id="bGWon" placeholder="12,9,13,7,12,6,13,12,10,12" aria-label="Games Won (Last 10)" /></div>
+        <div><label for="bGLost">Games Lost <span class="last5-label-note" data-count-for="bGLost" data-required="10">(Last 10)</span></label><input id="bGLost" placeholder="7,12,9,12,5,12,11,8,12,6" aria-label="Games Lost (Last 10)" /></div>
+        <div><label for="bSWonAway">Sets Won <span class="last5-label-note" data-count-for="bSWonAway" data-required="10">(Last 10)</span></label><input id="bSWonAway" placeholder="2,1,2,0,2,2,1,2,2,0" aria-label="Sets Won (Last 10)" /></div>
+        <div><label for="bSLostAway">Sets Lost <span class="last5-label-note" data-count-for="bSLostAway" data-required="10">(Last 10)</span></label><input id="bSLostAway" placeholder="0,2,1,2,1,0,2,0,1,2" aria-label="Sets Lost (Last 10)" /></div>
       </div>
     </div>
-
-<!-- ===== [TN-AUDIT-SECTION 00491] HTML | AREA=HOME-PREDICTION-UI | CALC=NO | div Player B extended stats subpanel ===== -->
-    <!-- >> TN-HTML-0098 | <div #bXtSection> -->
     <div id="bXtSection">
-<!-- ===== [TN-AUDIT-SECTION 00492] HTML | AREA=LOCK-UI | CALC=NO | div .market-history-block ===== -->
-      <!-- >> TN-HTML-0099 | <div .market-history-block> -->
       <div class="market-history-block">
-        <!-- >> TN-HTML-0100 | <div> -->
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
-          <!-- >> TN-HTML-0101 | <div> -->
           <div style="display:none"><label id="bXtTbLabel">Tiebreaks</label><input id="bXtTb" placeholder="0,1,0,2,0" aria-label="Tiebreaks" /></div>
-          <!-- >> TN-HTML-0102 | <div> -->
-          <div><label>Total Games</label><input id="bXtTot" placeholder="19,21,22,19,17,18,24,20,22,18" aria-label="Total Games" /></div>
-          <!-- >> TN-HTML-0103 | <div> -->
+          <div><label for="bXtTot">Total Games <span class="last5-label-note" data-count-for="bXtTot" data-required="10">(Last 10)</span></label><input id="bXtTot" placeholder="19,21,22,19,17,18,24,20,22,18" aria-label="Total Games (Last 10)" /></div>
           <div style="display:none"><label for="bXtMtbAway">Match Tiebreaks</label><input id="bXtMtbAway" placeholder="0,0,1,0,0" aria-label="Match Tiebreaks" /></div>
-          <!-- >> TN-HTML-0104 | <div> -->
-          <div><label for="bXtDaysAway">Days Ago</label><input id="bXtDaysAway" placeholder="0,0,0,1,1" aria-label="Days Ago" /></div>
+          <div><label for="bXtDaysAway">Days Ago <span class="last5-label-note" data-count-for="bXtDaysAway" data-required="10">(Last 10)</span></label><input id="bXtDaysAway" placeholder="0,2,4,6,9,11,13,16,20,22" aria-label="Days Ago (Last 10)" /></div>
         </div>
       </div>
     </div>
-
-    
-
-    
-
-    <!-- >> TN-HTML-0105 | <div .venue-role-opposite> -->
     <div class="venue-role-opposite" hidden aria-hidden="true">
-      <!-- >> TN-HTML-0106 | <input #bSWonHome> -->
       <input type="hidden" id="bSWonHome" /><input type="hidden" id="bSLostHome" /><input type="hidden" id="bXtMtbHome" /><input type="hidden" id="bXtDaysHome" />
     </div>
   </div>
 
-
-
-  
-
-
-
-
 <!-- ===== [TN-AUDIT-SECTION 00493] HTML | AREA=PAGE-STRUCTURE-UI | CALC=NO | div head-to-head accordion panel ===== -->
-  <!-- >> TN-HTML-0107 | <div #h2hSection .section> -->
   <div class="section" id="h2hSection">
-    <!-- >> TN-HTML-0108 | <h3> -->
     <h3>
       H2H TEST
-      <!-- >> TN-HTML-0109 | <span #h2hAutoTag .autofill-indicator> -->
       <span class="autofill-indicator" id="h2hAutoTag"
         >✅ Auto-filled</span
       >
     </h3>
-
-    <!-- >> TN-HTML-0110 | <label #useGH2HLabel> -->
-    <label id="useGH2HLabel"
-      ><input type="checkbox" id="useGH2H" aria-label="H2H games (used with shrinkage)" /> H2H games
-      (auto-ticked when real H2H exists; used with strong shrinkage n/(n+8); left = Player A (home), right = Player B (away))</label
-    >
-    <!-- >> TN-HTML-0111 | <div> -->
-    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px">
-      <!-- >> TN-HTML-0112 | <input #aGH2H> -->
-      <input id="aGH2H" placeholder="Player A (home) games in H2H, newest first" aria-label="Player A (home) games in H2H" />
-      <!-- >> TN-HTML-0113 | <input #bGH2H> -->
-      <input id="bGH2H" placeholder="Player B (away) games in H2H, newest first" aria-label="Player B (away) games in H2H" />
-    </div>
-
-<!-- ===== [TN-AUDIT-SECTION 00494] HTML | AREA=PAGE-STRUCTURE-UI | CALC=NO | div head-to-head set stats subpanel ===== -->
-    <!-- >> TN-HTML-0114 | <div #h2hXtSection> -->
-    <div id="h2hXtSection" style="margin-top: 6px">
-      <!-- >> TN-HTML-0115 | <label #useSetH2HLabel> -->
-      <label id="useSetH2HLabel"
-        ><input type="checkbox" id="useSetH2H" aria-label="H2H sets (shown only)" /> H2H sets
-        (shown only)</label
-      >
-      <!-- >> TN-HTML-0116 | <div> -->
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px">
-        <!-- >> TN-HTML-0117 | <input #aSetH2H> -->
-        <input id="aSetH2H" placeholder="2,1,2" aria-label="Player A sets in H2H" />
-        <!-- >> TN-HTML-0118 | <input #bSetH2H> -->
-        <input id="bSetH2H" placeholder="0,2,1" aria-label="Player B sets in H2H" />
+    <div class="market-history-block">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
+        <div><label for="aGH2H">H2H Games Won <span class="last5-label-note" data-count-for="aGH2H" data-required="5" data-h2h="1">—</span></label><input id="aGH2H" placeholder="Player A (home) games in H2H, newest first" aria-label="Player A games in up to 5 H2H meetings" /></div>
+        <div><label for="bGH2H">H2H Games Lost <span class="last5-label-note" data-count-for="bGH2H" data-required="5" data-h2h="1">—</span></label><input id="bGH2H" placeholder="Player B (away) games in H2H, newest first" aria-label="Player B games in up to 5 H2H meetings" /></div>
       </div>
     </div>
-
-    
+    <div id="h2hXtSection">
+      <div class="market-history-block">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
+          <div><label for="aSetH2H">H2H Sets Won <span class="last5-label-note" data-count-for="aSetH2H" data-required="5" data-h2h="1">—</span></label><input id="aSetH2H" placeholder="2,1,2,0,2" aria-label="Player A sets in up to 5 H2H meetings" /></div>
+          <div><label for="bSetH2H">H2H Sets Lost <span class="last5-label-note" data-count-for="bSetH2H" data-required="5" data-h2h="1">—</span></label><input id="bSetH2H" placeholder="0,2,1,2,1" aria-label="Player B sets in up to 5 H2H meetings" /></div>
+        </div>
+      </div>
+    </div>
   </div>
 
 </div>
@@ -4437,15 +4375,6 @@ const TN_LOCK_REGISTRY = Object.freeze([
           onclick="triggerTrackerMilitaryRaid()"
         >
           🚨
-        </button>
-        <!-- >> TN-HTML-0142 | <button #trackerHealthBtn .tracker-insights-btn> -->
-        <button
-          type="button"
-          id="trackerHealthBtn"
-          class="tracker-insights-btn"
-          title="Engine health dashboard"
-        >
-          ❤️
         </button>
         <!-- >> TN-HTML-0143 | <button #trackerConfigBtn .tracker-insights-btn> -->
         <button
@@ -5532,7 +5461,6 @@ function clearInputs() {
   tnFreshRestore();
   ["teamAName", "teamBName", "aGH2H", "bGH2H", "aSetH2H", "bSetH2H"].concat(TN_V2_MARKETS.flatMap((m) => [m.line, m.k + "O1", m.k + "O2"]).filter(Boolean)).forEach((id) => setVal(id, "")); AppState.lineMeta = {}; AppState.autoOdds = {}; TN_V2_MARKETS.forEach((m) => tnV2SetSrc(m.k));
   ["a", "b"].forEach((s) => PLAYER_FIELDS.forEach((f) => setVal(s + f, "")));
-  ["useGH2H", "useSetH2H"].forEach((id) => { const el = document.getElementById(id); if (el) el.checked = false; });
   ["aIntegrityTag", "bIntegrityTag"].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = ""; });
   ["aAutoTag", "bAutoTag", "h2hAutoTag", "mAutoTag"].forEach((id) => { const el = document.getElementById(id); if (el) el.removeAttribute("style"); });
   ["aIntegrityTag", "bIntegrityTag"].forEach((id) => { const el = document.getElementById(id); if (el) el.setAttribute("style", "margin-left:4px"); });
@@ -5633,9 +5561,8 @@ function tnSyncFetchBtn() { const b = document.getElementById("fetchBtn"); if (!
 /* >> TN-JS-0177 | function relabel | 5 lines */
 /* ===== [TN-AUDIT-SECTION 00610] JS | AREA=UI-AND-INTERACTION | CALC=NO | function relabel ===== */
 function relabel() {
-  const a = (document.getElementById("teamAName") || {}).value || "Player A", b = (document.getElementById("teamBName") || {}).value || "Player B";
-  [["aGH2H", a, "home", "games"], ["bGH2H", b, "away", "games"], ["aSetH2H", a, "home", "sets"], ["bSetH2H", b, "away", "sets"]].forEach((x) => { const el = document.getElementById(x[0]); if (el) { el.placeholder = x[1] + " (" + x[2] + ") " + x[3] + " in H2H, newest first"; el.setAttribute("aria-label", el.placeholder); } });
-  const pl = document.getElementById("paMarketLabel"), pr = document.getElementById("pbMarketLabel"); if (pl) pl.textContent = (a === "Player A" ? "Player A" : a.split(",")[0]) + " Games"; if (pr) pr.textContent = (b === "Player B" ? "Player B" : b.split(",")[0]) + " Games";
+  /* basketball keeps fixed section, market and H2H labels (Player A / Player B); names show in the match box only */
+  return;
 }
 
 /* >> TN-BLK-017 | fetch stats: player last-N and H2H */
@@ -5713,7 +5640,6 @@ async function fetchStats() {
     setVal("aGH2H", h2.map((x) => x.gW).join(",")); setVal("bGH2H", h2.map((x) => x.gL).join(","));
     setVal("aSetH2H", h2.map((x) => x.won).join(",")); setVal("bSetH2H", h2.map((x) => x.lost).join(","));
     setTag("h2hAutoTag", h2.length > 0);
-    ["useGH2H", "useSetH2H"].forEach((id) => { const el = document.getElementById(id); if (el) el.checked = h2.length > 0; }); /* real H2H exists → used (shrunk n/(n+8)) */
     AppState.lastFetch = { at: now, league: lg.key, leagueName: lg.name, category: historyCtx.cat, surface: historyCtx.surface, bestOf: historyCtx.bo, A, B, nA: pa.length, nB: pb.length, nH2H: h2.length, h2hScope: AppState.h2hScope };
     const errs = HA.errs.concat(HB.errs); const short = pa.length < TN_CONFIG.minGames || pb.length < TN_CONFIG.minGames;
     const notes = [
@@ -6957,7 +6883,7 @@ function updateTrackerInsightsButton() {
   if (militaryBtn) militaryBtn.style.display = isTrackerConfigsView() || isTrackerHealthView() ? "none" : "";
   if (healthBtn) healthBtn.style.display = isTrackerReportView() ? "" : "none";
   if (copyJsonBtn) copyJsonBtn.style.display = "none";
-  if (copyBtn) { copyBtn.style.display = isTrackerReportView() || isTrackerConfigsView() ? "" : "none"; copyBtn.textContent = "📋"; copyBtn.title = isTrackerReportView() ? "Copy tracker report" : "Copy config data"; }
+  if (copyBtn) { copyBtn.style.display = isTrackerReportView() || isTrackerConfigsView() ? "" : "none"; copyBtn.textContent = "📋"; copyBtn.title = isTrackerReportView() ? "Copy tracker report" : "Copy entire Learning page, including collapsed sections"; }
   if (configBtn) configBtn.style.display = isTrackerReportView() || isTrackerConfigsView() ? "" : "none";
 }
 /* >> TN-JS-0306 | function setTrackerModalView | 1 line */
@@ -7134,7 +7060,7 @@ function tnRowHtml(p) {
         <td style="font-weight:900; text-transform:uppercase;">${escapeHtml((p.homeTeam || "A") + " vs " + (p.awayTeam || "B"))}</td>
         <td style="font-weight:800;">${escapeHtml(p.market || "NaN")}</td>
         <td>${escapeHtml(String(p.line))}</td>
-        <td style="white-space: nowrap; font-size: 11px;"><span class="tracker-delete-pick-btn" data-sig="${enc}" style="cursor:pointer;" title="Click to permanently delete this pick">${escapeHtml(p.pick || "NaN")}</span>${p.isLock ? ' <span class="lock">🔒</span>' : ""}${p.auto ? ' <span class="tn-auto-badge" title="Made by the scheduled whole-slate run, not by you">AUTO</span>' : ""}</td>
+        <td style="white-space: nowrap; font-size: 11px;"><span class="tracker-delete-pick-btn" data-sig="${enc}" style="cursor:pointer;" title="Click to permanently delete this pick">${escapeHtml(p.pick || "NaN")}</span>${p.isLock ? ' <span class="lock">🔒</span>' : ""}${p.auto ? ' <span class="bb-auto-badge" title="Predicted automatically by the whole-slate job" style="font-size:9px;font-weight:900;padding:1px 5px;border-radius:8px;border:1px solid currentColor;opacity:0.8;">AUTO</span>' : ""}</td>
         <td class="conf-none">${escapeHtml(String(p.grade || "NaN").toUpperCase())}</td>
         <td class="${cls}"><div class="tracker-status-stack">${sh}</div></td>
       </tr>`;
@@ -7144,12 +7070,16 @@ function renderTracker() {
   if (!body) return;
   const all = g_tracker.picks.filter((p) => tnStatus(p) !== "superseded"), r = _rec(all), pend = all.filter((p) => tnStatus(p) === "pending"), live = pend.filter(tnPickLive).length;
   sumEl.innerHTML = `<span id="trackerSummaryCounts">${live} live • ${pend.length - live} pending • ${r.wins} wins • ${r.losses} losses${r.pushes ? " • " + r.pushes + " pushes" : ""}</span>` + tnV2SrcFilterHtml(all);
-  tnPaintBadge(); const fill = document.getElementById("enginePerfFill"), pctEl = document.getElementById("enginePerfPct"); if (fill) fill.style.width = (isFinite(r.winPct) ? Math.round(r.winPct) : 0) + "%"; if (pctEl) pctEl.textContent = isFinite(r.winPct) ? Math.round(r.winPct) + "%" : "—";
+  tnPaintBadge(); const fill = document.getElementById("enginePerfFill"), pctEl = document.getElementById("enginePerfPct"); if (fill) fill.style.width = (isFinite(r.winPct) ? Math.round(r.winPct) : 0) + "%"; if (pctEl) pctEl.textContent = isFinite(r.winPct) ? Math.round(r.winPct) + "%" : "—"; { const bw = document.getElementById("engineHealthBatteryWrap"); if (bw) bw.style.display = r.wins + r.losses >= 10 ? "" : "none"; } /* basketball: the battery shows from 10 settled wins/losses */
   syncTrackerModalView(); updateTrackerInsightsButton();
   if (!isTrackerPicksView()) {
     g_tnRenderToken++; /* cancel any picks paint still waiting for its animation frame */
     empty.style.display = "none"; panel.classList.remove("tracker-hidden"); panel.style.display = "block";
+    const openSecs = new Set(Array.from(panel.querySelectorAll("details[data-section][open]")).map((d) => d.getAttribute("data-section"))); /* keep opened learning sections open across repaints */
+    const infoOpen = !!panel.querySelector("#tnLearnInfoOverlay.open"), sy = panel.parentElement ? panel.parentElement.scrollTop : 0;
+    if (infoOpen) return; /* never repaint under an open ℹ️ card */
     panel.innerHTML = isTrackerReportView() ? reportHtml() : isTrackerConfigsView() ? configPageHtml() : isTrackerHealthView() ? healthHtml() : debugHtml();
+    panel.querySelectorAll("details[data-section]").forEach((d) => { if (openSecs.has(d.getAttribute("data-section"))) d.open = true; }); if (panel.parentElement && sy) panel.parentElement.scrollTop = sy;
     return;
   }
   panel.classList.add("tracker-hidden"); panel.style.display = "none"; panel.innerHTML = "";
@@ -7288,12 +7218,12 @@ function boot() {
   const _th = document.getElementById("trackerHeadTitle"); if (_th) _th.addEventListener("click", () => { if (!isTrackerPicksView()) setTrackerModalView("picks"); });
 /* ===== [TN-AUDIT-SECTION 00763] JS | AREA=UI-AND-INTERACTION | CALC=NO | nested function-valued variable toggleView ===== */
   const toggleView = (v) => setTrackerModalView(g_trackerView === v ? "picks" : v);
-  document.getElementById("trackerHealthBtn").addEventListener("click", () => toggleView("health"));
+  window.toggleTrackerHealthView = () => toggleView("health"); /* basketball: Engine Health opens from the learning page (no header button) */
   document.getElementById("trackerConfigBtn").addEventListener("click", () => toggleView("config"));
   const raidBtn = document.getElementById("trackerMilitaryRaidBtn");
   raidBtn.addEventListener("dblclick", (e) => { e.stopImmediatePropagation(); setTrackerModalView(g_trackerView === "debug" ? "report" : "debug"); });
   window.triggerTrackerMilitaryRaid = triggerTrackerMilitaryRaid;
-  document.getElementById("trackerCopyDataBtn").addEventListener("click", () => copyText(g_trackerView === "config" ? configText() : trackerText()));
+  document.getElementById("trackerCopyDataBtn").addEventListener("click", () => copyText(g_trackerView === "config" ? tnV2LearningPageText() : trackerText()));
   document.getElementById("trackerCopyDataJsonBtn").addEventListener("click", () => copyText(JSON.stringify(g_tracker)));
   let delSig = ""; const conf = document.getElementById("trackerDeleteConfirm");
   const closeConf = () => { conf.classList.remove("open"); conf.setAttribute("aria-hidden", "true"); delSig = ""; };
@@ -8231,26 +8161,81 @@ async function tnV2ClosingSweep() { /* [TN-SB-SNAP] closing prices from the line
 }
 const TN_V2_LINELESS = new Set(["mw", "fw"]);
 
-/* ---------------- Learning page (⚙️): everything the forward test knows, at a glance first ---------------- */
+/* ---------------- Learning page (⚙️): basketball learning-page design (At a glance, OMEGA-style hero, KPI tiles,
+   collapsible dark sections, ℹ️ info cards) filled with the tennis forward test. Nothing here changes a prediction
+   except the history-window choice, which only the forward-test evidence can move. ---------------- */
+const TN_V2_LEARN_CSS = ".bbom{--ink:#eaf0f8;--muted:#99a8ba;--surface:#101824;--surface2:#151f2e;--stroke:#2a3749;--cyan:#55d6ff;--green:#4bdd9a;--amber:#ffc66d;--red:#ff6d7a;color:var(--ink);font:14px/1.5 system-ui,-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:grid;gap:12px;margin:0 0 12px;background:transparent;box-sizing:border-box;min-width:0}.bbom *{box-sizing:border-box;border-radius:0!important}.bbom .hero{position:relative;overflow:hidden;background:linear-gradient(135deg,#111a28,#172638 55%,#111723);color:var(--ink);border:1px solid #314256;border-top:2px solid var(--cyan);padding:16px 38px 16px 16px;box-shadow:none;min-width:0}.bbom h2{margin:0;font-size:22px;line-height:1.25;color:#f4f8ff;font-weight:900;letter-spacing:-.4px}.bbom .eyebrow{font-size:11px;letter-spacing:.14em;color:var(--cyan);text-transform:uppercase;font-weight:900;margin-bottom:5px}.bbom .hero>.muted{color:var(--muted);font-size:12px;overflow-wrap:anywhere}.bbom .hero p.muted{font-size:13px;line-height:1.55;color:#bdc9d8}.bbom .bar{height:8px;background:#080e16;border:1px solid #39485d;overflow:hidden;margin:9px 0}.bbom .bar i{display:block;height:100%;background:var(--cyan)}.bbom button{background:#1b2939;color:var(--ink);border:1px solid #39485d;padding:9px 12px;font:inherit;font-size:11px;font-weight:850;margin:4px 6px 0 0;cursor:pointer;box-shadow:none;touch-action:manipulation}.bbom button:hover{border-color:var(--cyan)}.bbom button:first-of-type{background:var(--cyan);color:#07121e;border-color:var(--cyan)}.bbom button.alt{background:#1b2939;color:var(--ink);border-color:#39485d}.bbom button.alt:hover{border-color:var(--cyan)}.bbom button:focus-visible,.bbom summary:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}.bbom .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.bbom .k{position:relative;min-width:0;background:linear-gradient(150deg,var(--surface2),var(--surface));color:var(--ink);border:1px solid var(--stroke);border-top:2px solid #314256;padding:12px;box-shadow:none;overflow-wrap:anywhere}.bbom .k:nth-child(1),.bbom .k:nth-child(3){border-top-color:var(--cyan)}.bbom .k:nth-child(2){border-top-color:var(--green)}.bbom .k:nth-child(4){border-top-color:var(--amber)}.bbom .k .k-label{display:block;padding-right:24px;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.08em;line-height:1.4;font-weight:850}.bbom .k b{display:block;margin-top:4px;color:var(--ink);font-size:22px;line-height:1.25;overflow-wrap:anywhere}.bbom .k:nth-child(1) b,.bbom .k:nth-child(3) b{color:var(--cyan)}.bbom .k:nth-child(2) b{color:var(--green)}.bbom .k:nth-child(4) b{color:var(--amber)}.bbom .k .tag{display:inline-block;margin-top:1px}.bbom .sec{position:relative;min-width:0;background:var(--surface);color:var(--ink);border:1px solid var(--stroke);border-top:2px solid #314256;padding:0;box-shadow:none;overflow:hidden}.bbom details.sec[open]{border-top-color:var(--cyan)}.bbom .sec-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;cursor:pointer;list-style:none;padding:12px 40px 12px 12px;background:#131d2a;color:var(--ink);font-weight:850}.bbom .sec-summary::-webkit-details-marker{display:none}.bbom .sec-summary::marker{content:\"\"}.bbom .sec-summary .sec-title{font-size:15px;line-height:1.35;overflow-wrap:anywhere}.bbom .sec-summary .sec-chevron{flex:0 0 auto;color:var(--cyan);font-size:14px;font-weight:900;line-height:1}.bbom details.sec:not([open]) .sec-chevron{transform:rotate(-90deg)}.bbom .sec-body{padding:5px 12px 12px;min-width:0;background:var(--surface)}.bbom .row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:8px 0;border-top:1px solid #243143;font-size:12px;color:#d9e3ef;overflow-wrap:anywhere;min-width:0}.bbom .row>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.bbom .row>span:last-child{text-align:right;max-width:58%;min-width:0;overflow-wrap:anywhere}.bbom .muted{color:var(--muted);font-size:12px}.bbom .watchdog-row>span:first-child{padding-right:4px}.bbom .watchdog-row strong{color:#f0f6ff;font-size:12px}.bbom .watchdog-fix{margin-top:5px;color:#a8e8fb;font-size:11px;line-height:1.45;overflow-wrap:anywhere}.bbom .watchdog-fix b{color:var(--cyan)}.bbom .tag{display:inline-block;background:#192536;color:#d9e3ef;border:1px solid #39485d;padding:2px 6px;font-size:10px;font-weight:900;white-space:nowrap;align-self:flex-start}.bbom .tag.ARMED,.bbom .tag.PROVEN{background:#123e48;color:#8feaff;border-color:#28758a}.bbom .tag.PROMISING{background:#3a3020;color:#ffd38f;border-color:#66502d}.bbom .tag.OFF,.bbom .tag.KEEP,.bbom .tag.GATHERING,.bbom .tag.INFO,.bbom .tag.LOW{background:#192536;color:#b7c6d8;border-color:#39485d}.bbom .tag.HIGH{background:#351c25;color:#ffabb1;border-color:#7a3541}.bbom .tag.MED{background:#3a3020;color:#ffd38f;border-color:#66502d}.bbom .bbom-info-btn{position:absolute;z-index:2;top:6px;right:6px;display:flex;align-items:center;justify-content:center;width:18px;height:18px;min-width:18px;padding:0;margin:0;background:#151f2e;color:var(--cyan);border:1px solid #39485d;font-size:10px;line-height:1;box-shadow:none}.bbom .bbom-info-btn:hover{background:#1b2939;border-color:var(--cyan)}.bbom details.bbom-details{position:relative;min-width:0;background:var(--surface);border:1px solid var(--stroke);border-top:2px solid #314256;padding:10px 12px 12px;color:var(--ink);overflow:hidden}.bbom details.bbom-details[open]{border-top-color:var(--cyan)}.bbom details.bbom-details summary{cursor:pointer;color:var(--ink);font-weight:850;padding:6px 28px 6px 0;list-style:none}.bbom details.bbom-details summary::-webkit-details-marker{display:none}.bbom details.bbom-details pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;color:#b7f0ff;background:#080e16;border:1px solid #34445a;padding:8px}.bbom .bbom-info-overlay{display:none;position:fixed;inset:0;z-index:20000;align-items:center;justify-content:center;padding:12px;background:rgba(3,8,15,.82);box-sizing:border-box}.bbom .bbom-info-overlay.open{display:flex}.bbom .bbom-info-card{position:relative;width:min(620px,100%);max-height:min(82dvh,760px);display:flex;flex-direction:column;overflow:hidden;background:#101824;color:var(--ink);border:1px solid #314256;border-top:2px solid var(--cyan);box-shadow:0 12px 36px rgba(0,0,0,.42)}.bbom .bbom-info-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 14px 10px;border-bottom:1px solid var(--stroke);flex-shrink:0;background:#131d2a}.bbom .bbom-info-head h3{font-size:17px;line-height:1.3;margin:0;color:#f4f8ff;padding-right:4px}.bbom .bbom-info-close{flex:0 0 auto;margin:0;padding:6px 9px;background:#1b2939;color:var(--ink);border:1px solid #39485d;font-size:12px}.bbom .bbom-info-body{padding:12px 16px 16px;overflow:auto;overscroll-behavior:contain;font-size:13px;line-height:1.55;color:#d9e3ef}.bbom .bbom-info-body p{margin:0 0 10px}.bbom .bbom-info-body ul{padding-left:20px;margin:5px 0 12px}.bbom .bbom-info-body li{margin:0 0 6px}.bbom .bbom-info-body strong{color:#f4f8ff}.bbom .bbom-info-note{padding:9px 10px;margin-top:10px;background:#152635;border-left:3px solid var(--cyan);color:#cfe8f3}@media(max-width:420px){.bbom .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.bbom .hero{padding:14px 34px 14px 12px}.bbom h2{font-size:20px}.bbom .k{padding:10px}.bbom .sec-summary{padding:11px 36px 11px 10px}.bbom .sec-summary .sec-title{font-size:14px}.bbom .sec-body{padding:4px 10px 10px}.bbom .row{gap:7px}.bbom .row>span:last-child{max-width:54%}.bbom .bbom-info-overlay{padding:10px}.bbom .bbom-info-card{max-height:86dvh}}#bbLearnGlance{margin:10px 0 12px;padding:14px;border-radius:14px;background:#0f1724;border:1px solid #23324a;color:#e8eef7}#bbLearnGlance .bbg-h{font-size:12px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;color:#55d6ff;margin-bottom:10px}#bbLearnGlance .bbg-g{display:grid;grid-template-columns:1fr 1fr;gap:8px}#bbLearnGlance .bbg-t{background:#151f2e;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:2px}#bbLearnGlance .bbg-t span{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:#99a8ba}#bbLearnGlance .bbg-t b{font-size:20px;font-weight:900}#bbLearnGlance .bbg-t i{font-style:normal;font-size:11px;color:#99a8ba}#bbLearnGlance .bbg-n{margin-top:10px;font-size:12px;color:#99a8ba;line-height:1.4}#trackerAnalyticsPanel details{border-radius:12px;margin:8px 0}#trackerAnalyticsPanel details>summary{cursor:pointer;padding-top:12px;padding-bottom:12px}";
+const TN_V2_LEARN_INFO = {
+  overview: ["Forward test", "<p>Every prematch run on this device saves one row per match with the prices of all 10 markets and the model's probabilities for all four history windows (last 5, 10, 15 and 20 matches).</p><p>Rows are graded from the official final, on this device every 10 minutes and 24/7 by the tennis worker from stored SportyBet finals.</p><div class=\"bbom-info-note\">Nothing on this page changes a live prediction except the history window, and only once every window has enough settled predictions.</div>"],
+  settled: ["Settled predictions tested", "<p>Matches in the forward test with an official final score. Void and retired matches are kept apart and never graded.</p>"],
+  ahead: ["Markets where the model is ahead", "<p>Markets where the model's log loss is lower than the bookmaker's fair price (margin removed), counted only once a market has 30 or more priced, settled predictions.</p>"],
+  window: ["History window in use", "<p>How many recent eligible matches per player feed the prediction. It stays at the default until every window has the required number of settled predictions, then the window with the lowest log loss wins.</p>"],
+  changes: ["Live learned changes", "<p>How many live settings the learning has changed. Only the history window can change; edge, EV and confidence thresholds stay at their starting values until this page's evidence is used to set them.</p>"]
+};
+function tnV2LearnInfo(key) {
+  const o = document.getElementById("tnLearnInfoOverlay"), x = TN_V2_LEARN_INFO[key]; if (!o || !x) return;
+  document.getElementById("tnLearnInfoTitle").textContent = x[0]; document.getElementById("tnLearnInfoBody").innerHTML = x[1];
+  o.classList.add("open"); o.setAttribute("aria-hidden", "false");
+}
+function tnV2LearnInfoClose() { const o = document.getElementById("tnLearnInfoOverlay"); if (o) { o.classList.remove("open"); o.setAttribute("aria-hidden", "true"); } }
 function tnV2LearningHtml() {
   const L = tnV2LedgerLoad(), now = Date.now();
   const settled = L.filter((x) => x.result && x.result.sets), voided = L.filter((x) => x.result && !x.result.sets), waiting = L.filter((x) => !x.result && now > x.start + 3 * 3600e3), upcoming = L.filter((x) => !x.result && now <= x.start + 3 * 3600e3);
-  const W = tnV2PickWindow(), rep = tnV2LedgerReport();
+  const W = tnV2PickWindow(), rep = tnV2LedgerReport(), sync = (typeof window !== "undefined" && window.__tnV2LedgerSync) || null;
   const priced = L.reduce((s, x) => s + (x.markets || []).filter((m) => m.o1 && m.o2).length, 0);
-  const tile = (l, v, s) => `<div class="tracker-kpi-card"><div class="tracker-kpi-label">${l}</div><div class="tracker-kpi-value">${v}</div><div class="tracker-kpi-sub">${s}</div></div>`;
-  const glance = `<div class="tracker-kpi-grid">${tile("Matches predicted", L.length, priced + " market lines had both prices")}${tile("Settled", settled.length, voided.length + " void / retired kept apart")}${tile("Waiting for results", waiting.length, "checked every 10 min from 3 h after the start")}${tile("Upcoming", upcoming.length, "not started or still playing")}${tile("History window in use", "last " + W.window, tnV2Esc(W.why))}${tile("Live changes from learning", W.window === TN_V2.window ? "0" : "1", "only the history window can change, and only on forward-test evidence")}</div>
-    <div class="tracker-report-subtitle">Every prematch prediction from this device is saved with all four history windows, then graded from the official final. Nothing here changes a prediction except the window choice above. Thresholds stay at their starting values until there is enough evidence to set them.</div>`;
-  const byMk = TN_V2_MARKETS.map((m) => { const r = rep.find((x) => x.market === m.k && x.window === W.window); if (!r) return ""; const better = r.bookN >= 30 && r.bookLogLoss !== null ? (r.logLoss < r.bookLogLoss ? "model ahead" : "bookmaker ahead") : "too few priced"; return `<tr><td>${tnV2Esc(TN_V2_LABEL[m.k])}</td><td class="num">${r.n}</td><td class="num">${r.logLoss.toFixed(4)}</td><td class="num">${r.bookN ? r.bookLogLoss.toFixed(4) + " (" + r.bookN + ")" : "—"}</td><td class="num">${r.brier.toFixed(4)}</td><td class="rate">${better}</td></tr>`; }).join("");
   const agg = {}; rep.forEach((r) => { const a = agg[r.window] = agg[r.window] || { n: 0, ll: 0 }; a.n += r.n; a.ll += r.logLoss * r.n; });
-  const byWin = TN_V2.windows.map((w) => `<tr><td>Last ${w}${w === W.window ? " (in use)" : ""}</td><td class="num">${agg[w] ? agg[w].n : 0}</td><td class="rate">${agg[w] && agg[w].n ? (agg[w].ll / agg[w].n).toFixed(4) : "—"}</td></tr>`).join("");
+  const minN = Math.min(...TN_V2.windows.map((w) => (agg[w] ? agg[w].n : 0))), progress = Math.max(0, Math.min(100, Math.round(100 * minN / TN_V2.windowMinN)));
+  const changes = W.window === TN_V2.window ? 0 : 1;
+  const info = (k, label) => `<button class="bbom-info-btn" type="button" aria-label="Information about ${label}" title="Information about ${label}" onclick="tnV2LearnInfo('${k}')">ℹ️</button>`;
+  const row = (a, b) => `<div class="row"><span>${a}</span><span>${b}</span></div>`;
+  const sec = (id, title, body) => `<details class="sec" data-section="${id}"><summary class="sec-summary"><span class="sec-title">${title}</span><span class="sec-chevron" aria-hidden="true">▾</span></summary><div class="sec-body">${body}</div></details>`;
+  const muted = (t) => `<div class="muted">${t}</div>`;
+  /* model vs bookmaker per market (window in use) */
+  let ahead = 0;
+  const byMk = TN_V2_MARKETS.map((m) => { const r = rep.find((x) => x.market === m.k && x.window === W.window); if (!r) return ""; const judged = r.bookN >= 30 && r.bookLogLoss !== null; const better = judged ? (r.logLoss < r.bookLogLoss ? "model ahead" : "bookmaker ahead") : "too few priced"; if (judged && r.logLoss < r.bookLogLoss) ahead++; return row(`<b>${tnV2Esc(TN_V2_LABEL[m.k])}</b><br>${r.n} settled · Brier ${r.brier.toFixed(4)}`, `model ${r.logLoss.toFixed(4)} · book ${r.bookN ? r.bookLogLoss.toFixed(4) + " (" + r.bookN + ")" : "—"}<br><span class="tag ${judged ? (r.logLoss < r.bookLogLoss ? "PROVEN" : "HIGH") : "GATHERING"}">${better.toUpperCase()}</span>`); }).join("");
+  const byWin = TN_V2.windows.map((w) => row(`Last ${w}${w === W.window ? ' <span class="tag ARMED">IN USE</span>' : ""}`, `${agg[w] ? agg[w].n : 0} settled · log loss ${agg[w] && agg[w].n ? (agg[w].ll / agg[w].n).toFixed(4) : "—"}`)).join("");
   const calRows = []; settled.forEach((rec) => { const sets = rec.result.sets.map((s, i) => [s[0], s[1], rec.result.mtb && i === rec.result.sets.length - 1 ? "mtb" : ""]); ((rec.windows || {})[W.window] || []).forEach((q) => { const mk = (rec.markets || []).find((x) => x.k === q.k); if (!mk || q.s1 === null) return; let g; try { g = TNEngine.gradeMarket(q.k, TN_V2_AB.has(q.k) ? "A" : "OVER", mk.line, sets); } catch (_e) { return; } if (g === "push") return; calRows.push([q.s1 / Math.max(1e-9, 1 - (q.push || 0)), g === "win" ? 1 : 0]); }); });
-  const settings = [["Pick needs edge of at least", (TN_V2.minEdge * 100).toFixed(0) + " points over the bookmaker's fair %"], ["Pick needs expected value of at least", (TN_V2.minEV * 100).toFixed(0) + "%"], ["Low confidence below", TN_V2.lowConfMatches + " eligible matches per player"], ["Match-day strength variation", String(TN_V2.tau)], ["Category prior", TN_V2.priorN + " matches"], ["Window switch needs", TN_V2.windowMinN + " settled predictions per window"]].map(([a, b]) => `<tr><td>${a}</td><td class="rate">${b}</td></tr>`).join("");
-  return `<div class="tracker-analytics-shell"><div class="tracker-analytics-topbar"><div class="tracker-analytics-heading" style="flex:1;"><div class="tracker-analytics-kicker">Learning &amp; backtest</div><div class="tracker-analytics-title">Forward test of engine ${tnV2Esc(TN_V2.build)}</div><div class="tracker-analytics-subtitle">Recorded on every prematch run. Settled on this device and 24/7 by the worker (every 15 min, from stored SportyBet finals). ${tnV2SyncText()}</div></div><div class="tracker-analytics-actions"><button type="button" onclick="tnV2ExportLedger()">⬇️ Export ledger</button><button type="button" onclick="Promise.all([tnV2LedgerSettle(), tnV2LedgerSync()]).then(()=>renderTracker())">🔄 Settle + sync now</button></div></div>
-    <div class="tracker-report-subtitle" style="font-weight:900">At a glance</div>${glance}
-    ${_card("Model vs bookmaker, by market", "Log loss on settled predictions (lower is better). The bookmaker column uses its fair % with the margin removed", _table('<th>Market</th><th class="num">Settled</th><th class="num">Model</th><th class="num">Bookmaker (n)</th><th class="num">Brier</th><th class="rate">Verdict</th>', byMk, "No settled predictions yet.", 6))}
-    <div class="tracker-analytics-grid two">${_card("History windows", "Compared on the same matches; the lowest log loss wins once every window has enough", _table('<th>Window</th><th class="num">Settled</th><th class="rate">Log loss</th>', byWin, "", 3))}${_card("Settings in use", "Starting values: set them from this page's evidence, not by feel", _table('<th>Setting</th><th class="rate">Value</th>', settings, "", 2))}</div>
-    ${_card("Calibration, every market", "Window in use, side 1 of each market (Over / Player A)", tnV2Calib(calRows))}
-    <div class="tracker-report-subtitle">The previous learner (Tennis GOD) is retired: it was built for four markets and for gates that no longer exist. Its saved data stays on this device and is not used.</div></div>`;
+  const bins = Array.from({ length: 10 }, (_, i) => ({ lo: i / 10, n: 0, p: 0, y: 0 })); calRows.forEach(([p, y]) => { const b = bins[Math.min(9, Math.max(0, Math.floor(p * 10)))]; b.n++; b.p += p; b.y += y; });
+  const calHtml = bins.filter((b) => b.n).map((b) => row(`Model said ${Math.round(b.lo * 100)}–${Math.round(b.lo * 100) + 10}%`, `${b.n} cases · average ${tnV2Pc(b.p / b.n)} · happened ${tnV2Pc(b.y / b.n)}`)).join("");
+  const settings = [["Pick needs edge of at least", (TN_V2.minEdge * 100).toFixed(0) + " points over the bookmaker's fair %"], ["Pick needs expected value of at least", (TN_V2.minEV * 100).toFixed(0) + "%"], ["Low confidence below", TN_V2.lowConfMatches + " eligible matches per player"], ["Match-day strength variation", String(TN_V2.tau)], ["Category prior", TN_V2.priorN + " matches"], ["Window switch needs", TN_V2.windowMinN + " settled predictions per window"]].map(([a, b]) => row(a, b)).join("");
+  const H = tnV2LedgerHealth();
+  const settlerTxt = !sync ? ["arming…", "arms itself on the next sync"] : sync.err ? ["error", tnV2Esc(sync.err)] : ["running", "last sync " + fmtDT(sync.at)];
+  const glance = `<div id="bbLearnGlance"><div class="bbg-h">At a glance</div><div class="bbg-g">
+    <div class="bbg-t"><span>Predictions saved</span><b>${L.length}</b><i>${priced} market lines had both prices</i></div>
+    <div class="bbg-t"><span>Settled</span><b>${settled.length}</b><i>graded from the official final · ${voided.length} void / retired kept apart</i></div>
+    <div class="bbg-t"><span>Waiting for results</span><b>${waiting.length} matches</b><i>checked every 10 min from 3 h after the start</i></div>
+    <div class="bbg-t"><span>Upcoming</span><b>${upcoming.length}</b><i>not started or still playing</i></div>
+    <div class="bbg-t"><span>24/7 server settler</span><b>${settlerTxt[0]}</b><i>${settlerTxt[1]}</i></div>
+    <div class="bbg-t"><span>History window in use</span><b>last ${W.window}</b><i>${tnV2Esc(W.why)}</i></div>
+    <div class="bbg-t"><span>Live learned changes</span><b>${changes}</b><i>only the history window can change, and only on forward-test evidence</i></div>
+  </div><div class="bbg-n">Everything here runs automatically: recording, settlement, the 24/7 worker sync and the history-window choice. Nothing needs your permission. Tap any box below to open it.</div></div>`;
+  const hero = `<section class="hero">${info("overview", "Forward test")}<div class="eyebrow">Tennis intelligence · forward test</div><h2>Forward test of engine ${tnV2Esc(TN_V2.build)}</h2>
+    <p class="muted">Every prematch prediction from this device is saved with all four history windows, then graded from the official final. Nothing here changes a prediction except the window choice. Thresholds stay at their starting values until there is enough evidence to set them.</p>
+    <div class="bar"><i style="width:${progress}%"></i></div>
+    <div class="muted">Window learner · ${minN} of ${TN_V2.windowMinN} settled predictions per window (${progress}%)</div>
+    <div class="muted"><b>Worker</b> — settled 24/7 every 15 min from stored SportyBet finals · ${tnV2SyncText()}</div>
+    <button type="button" onclick="Promise.all([tnV2LedgerSettle(), tnV2LedgerSync()]).then(()=>renderTracker())">Settle + sync now</button><button type="button" class="alt" onclick="tnV2ExportLedger()">Export ledger (.json)</button><button type="button" class="alt" onclick="copyText(tnV2LearningPageText())">Copy entire Learning page</button></section>`;
+  const kpis = `<div class="grid">
+    <div class="k">${info("settled", "Settled predictions tested")}<span class="k-label">Settled predictions tested</span><b>${settled.length}</b></div>
+    <div class="k">${info("ahead", "Markets where the model is ahead")}<span class="k-label">Markets model ahead</span><b>${ahead} / ${TN_V2_MARKETS.length}</b></div>
+    <div class="k">${info("window", "History window in use")}<span class="k-label">History window</span><b>last ${W.window}</b></div>
+    <div class="k">${info("changes", "Live learned changes")}<span class="k-label">Policy</span><b><span class="tag ${changes ? "ARMED" : "OFF"}">${changes ? "WINDOW MOVED" : "DEFAULTS"}</span></b></div></div>`;
+  const sections = sec("modelVsBook", "Model vs bookmaker, by market", muted("Log loss on settled predictions (lower is better). The bookmaker column uses its fair % with the margin removed.") + (byMk || muted("No settled predictions yet.")))
+    + sec("windows", "History windows (5 · 10 · 15 · 20)", muted("Compared on the same matches; the lowest log loss wins once every window has enough.") + byWin)
+    + sec("calibration", "Calibration, every market", muted("Window in use, side 1 of each market (Over / Player A).") + (calHtml || muted("Needs settled predictions.")))
+    + sec("settings", "Settings in use", muted("Starting values: set them from this page's evidence, not by feel.") + settings)
+    + sec("engineHealthLearner", "Engine health (live diagnostics)", row("Predictions saved", H.saved) + row("Settled", H.settled) + row("Waiting for a final", H.waiting) + row("History window", "last " + H.window) + '<button type="button" class="alt" onclick="typeof toggleTrackerHealthView===&quot;function&quot;&&toggleTrackerHealthView()">Open full Engine Health view</button>')
+    + sec("retired", "Previous learner (Tennis GOD, retired)", muted("It was built for four markets and for gates that no longer exist. Its saved data stays on this device and is not used."));
+  const overlay = `<div class="bbom-info-overlay" id="tnLearnInfoOverlay" aria-hidden="true" onclick="if(event.target===this)tnV2LearnInfoClose()"><section class="bbom-info-card" role="dialog" aria-modal="true" aria-labelledby="tnLearnInfoTitle"><div class="bbom-info-head"><h3 id="tnLearnInfoTitle">Information</h3><button type="button" class="bbom-info-close" onclick="tnV2LearnInfoClose()">Close ✕</button></div><div class="bbom-info-body" id="tnLearnInfoBody"></div></section></div>`;
+  return `<style id="tnLearnCss">${TN_V2_LEARN_CSS}</style>${glance}<div class="bbom">${hero}${kpis}${sections}${overlay}</div>`;
+}
+/* the 📋 button on the learning page: the whole page as text, collapsed sections included (basketball bbCopyEntireLearningPage) */
+function tnV2LearningPageText() {
+  const box = document.createElement("div"); box.innerHTML = tnV2LearningHtml();
+  box.querySelectorAll("style,button,.bbom-info-overlay").forEach((e) => e.remove());
+  box.querySelectorAll(".row").forEach((r) => { const sp = r.querySelectorAll(":scope > span"); if (sp.length === 2) r.textContent = sp[0].textContent + ": " + sp[1].textContent; });
+  const out = []; box.querySelectorAll(".bbg-h,.bbg-t,.bbg-n,.eyebrow,h2,.hero p,.hero .muted,.k,.sec-title,.sec-body > .muted,.row").forEach((e) => { const t = e.textContent.replace(/\s+/g, " ").trim(); if (t) out.push(e.classList.contains("sec-title") ? "\n== " + t + " ==" : t); });
+  return "TheBetCeo tennis · Self-Learning Engine · " + TN_V2.build + " · " + new Date().toISOString() + "\n\n" + out.join("\n");
 }
 function tnV2ExportLedger() {
   try { const blob = new Blob([JSON.stringify({ build: TN_V2.build, exportedAt: new Date().toISOString(), ledger: tnV2LedgerLoad(), report: tnV2LedgerReport() }, null, 1)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "tennis-ledger-" + new Date().toISOString().slice(0, 10) + ".json"; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); } catch (e) { addIssue("Ledger export failed: " + (e && e.message || e)); }
@@ -8296,10 +8281,10 @@ function tnV2ActualText(p) {
   return a + " games";
 }
 /* Tracked Picks: All / My picks / Auto (whole-slate run) */
-function tnV2SrcFilterHtml(all) {
-  const src = window.__tnTrkSrc || "all", nAuto = all.filter((p) => p.auto).length;
-  const b = (k, t) => `<button type="button" data-tn-src="${k}" class="${src === k ? "on" : ""}">${t}</button>`;
-  return `<span class="tn-src-filter">${b("all", "ALL")}${b("my", "MY PICKS")}${b("auto", "AUTO" + (nAuto ? " " + nAuto : ""))}</span>`;
+function tnV2SrcFilterHtml(all) { /* basketball BB-AUTO-PICKS-V1 filter bar: rounded pills under the counts */
+  const src = window.__tnTrkSrc || "all";
+  const b = (k, t) => `<button type="button" data-tn-src="${k}" style="font-size:11px;font-weight:800;padding:3px 10px;border-radius:12px;border:1px solid var(--muted);cursor:pointer;${src === k ? "background:var(--tracker-strong, #333);color:#fff;" : "background:transparent;color:inherit;"}">${t}</button>`;
+  return `<div id="bbAutoFilterBar" style="display:flex;gap:6px;margin:6px 0 2px;flex-wrap:wrap;">${b("all", "All")}${b("my", "My picks")}${b("auto", "Auto")}</div>`;
 }
 if (typeof document !== "undefined") document.addEventListener("click", (e) => { const t = e.target && e.target.closest && e.target.closest("[data-tn-src]"); if (!t) return; window.__tnTrkSrc = t.getAttribute("data-tn-src"); try { renderTracker(); } catch (_e) {} });
 
@@ -11016,8 +11001,39 @@ function bindMulti() {
 /* ===== [TN-AUDIT-SECTION 01000] JS | AREA=INIT-BOOT | CALC=NO | nested function go ===== */
 (function () { function go() { ["teamASection", "teamBSection", "h2hSection"].forEach(function (id) { var sec = document.getElementById(id); if (!sec) return;
     sec.querySelectorAll("input, textarea").forEach(function (el) { el.readOnly = true; });
-    if (sec.querySelector(".tn-ro-note")) return; var n = document.createElement("div"); n.className = "tn-ro-note"; n.style.cssText = "font-size:11px;opacity:.7;margin:2px 0 6px"; n.textContent = "Auto-filled · read-only · the 7/10 rule reads the newest 10 matches. The final gate checks the same format and H2H."; var body = sec.querySelector(".section-body"); if (body) body.insertBefore(n, body.firstChild); else sec.appendChild(n); }); }
+    /* no note: basketball shows only the labels and their sample counts */
+  }); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go); else go(); })();
+</script>
+<script id="tn-l10-ui">
+/* Sample-count labels (basketball BB-L10-UI-V1, tennis terms): every count comes from the values actually in the box.
+   A player box reads n/10 VERIFIED only when 10 values exist, otherwise n/10 INCOMPLETE (short count in red).
+   H2H boxes: up to 5 meetings; H2H is used from 3 meetings, below that it reads "needs 3+". */
+(function (root) {
+  "use strict";
+  function parseCount(raw) { if (raw == null) return 0; var parts = String(raw).split(","), n = 0; for (var i = 0; i < parts.length; i++) { var v = parseFloat(parts[i]); if (Number.isFinite(v)) n++; } return n; }
+  function updateLabels() {
+    var doc = root.document; if (!doc || !doc.querySelectorAll) return 0;
+    var nodes = doc.querySelectorAll(".last5-label-note[data-count-for]"), updated = 0;
+    for (var i = 0; i < nodes.length; i++) {
+      var span = nodes[i], input = doc.getElementById(span.getAttribute("data-count-for")); if (!input) continue;
+      var n = parseCount(input.value), req = parseInt(span.getAttribute("data-required"), 10) || 10, h2h = span.getAttribute("data-h2h") === "1";
+      var label = h2h ? (n >= 3 ? n + "/" + req + " USED" : n + " (needs 3+)") : n >= req ? n + "/" + req + " VERIFIED" : n + "/" + req + " INCOMPLETE";
+      var short = !h2h && n > 0 && n < req;
+      if (span.textContent !== label) { if (short) span.innerHTML = '<span class="l10-count-short">' + n + "</span>/" + req + " INCOMPLETE"; else span.textContent = label; updated++; }
+      span.classList.toggle("l10-incomplete", short);
+    }
+    return updated;
+  }
+  function updateAll() { try { updateLabels(); } catch (_e) {} }
+  root.tnUpdateSampleCountLabels = updateLabels;
+  if (root.document && root.document.addEventListener) {
+    root.document.addEventListener("input", updateAll, true);
+    root.document.addEventListener("change", updateAll, true);
+    if (root.document.readyState === "loading") root.document.addEventListener("DOMContentLoaded", updateAll); else updateAll();
+    setInterval(updateAll, 1500);
+  }
+})(typeof window !== "undefined" ? window : globalThis);
 </script>
 <script>
 /* ============================================================================

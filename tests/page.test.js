@@ -165,9 +165,9 @@ const CB = {
     document.getElementById("trackerToggleBtn").click(); setTrackerModalView("picks"); await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)));
     const allRows = document.querySelectorAll("#trackedPicksBody tr").length;
     document.querySelector('[data-tn-src="auto"]').click(); await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)));
-    const autoRows = document.querySelectorAll("#trackedPicksBody tr").length, badge = !!document.querySelector("#trackedPicksBody .tn-auto-badge");
+    const autoRows = document.querySelectorAll("#trackedPicksBody tr").length, badge = !!document.querySelector("#trackedPicksBody .bb-auto-badge");
     document.querySelector('[data-tn-src="my"]').click(); await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)));
-    const myBadge = !!document.querySelector("#trackedPicksBody .tn-auto-badge"); window.__tnTrkSrc = "all";
+    const myBadge = !!document.querySelector("#trackedPicksBody .bb-auto-badge"); window.__tnTrkSrc = "all";
     document.getElementById("trackerCloseBtn").click(); g_tracker.picks = g_tracker.picks.filter((p) => p !== auto);
     /* PIN gate: locked worker -> gate shown -> right PIN stores the token -> writes carry it */
     localStorage.removeItem("TN_LOCK_TOKEN"); await tnV2LockCheck(); const gate = !!document.getElementById("tnLockGate");

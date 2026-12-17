@@ -58,12 +58,26 @@ Checked 17 Dec 2026 against the basketball repo at commit `725bd74`. Both apps w
 
 1. **A valid Cloudflare token**, so the worker deploys. Every item above that runs on the worker (backend, cron, PIN, SportyBet snapshot, booking) is built and tested but not live until then. The deploy workflow now checks the token first and says exactly what is wrong with it.
 2. **Check `/tn/health` and `/sporty/snapshot` after the deploy**: the snapshot age, match count and the dropped ITF/doubles counts should all look right.
-3. **Merge to `main`** (your decision): GitHub Pages serves `main`, and GitHub only runs the scheduled whole-slate run from `main`.
+3. **Point the page at the new worker**: once the new Cloudflare account deploys, `TN_WORKER_URL` in `index.html` changes to the URL the deploy prints.
 4. **Bulk history**: the worker backfills SportyBet finals one day per cron pass, up to 120 days back (if SportyBet keeps that far). Ratings, category stats and Elo fill as that store grows; category stats are only published once a category has 150 matches.
-5. **Booking codes** (`/sporty/book`) are not rebuilt: the page falls back to the basketball worker for them, as before.
+5. **Booking codes** (`/sporty/book`) now go through the tennis worker's rate gate only; they are live once the worker deploys.
+
+## 4b. UI pass against the basketball page (screen by screen)
+
+| Screen | Basketball | Tennis now |
+|---|---|---|
+| Page layout | every section inside one wrapper, 10 px side margins | same (a stray closing tag after the market grid had pushed Player A/B and H2H out of the wrapper, edge to edge) |
+| League dropdown | search box, A–Z index, country groups | same picker; lists only leagues with matches on the chosen day (from the line snapshot, no extra SportyBet requests) |
+| Auto-Fetch heading | "Lines: … — Stats: …" | "Lines: SportyBet line snapshot — Stats: tennis worker match history …" |
+| Market Lines | two-column grid, label above each box | two-column grid, label above the line box, both prices under it; handicap boxes open the full keyboard for the minus sign |
+| Team / Player boxes | "Team A - Overall", each label with "n/10 VERIFIED / INCOMPLETE" | "Player A - Overall", same count labels; no extra notes |
+| H2H TEST | label + count per box, no checkbox | same; H2H count reads "n/5 USED" from 3 meetings, "needs 3+" below |
+| Tracked Picks | All / My picks / Auto rounded pills, AUTO badge, battery hidden below 10 results | same |
+| Header buttons | no health button; Engine Health opens from the learning page | same (❤️ removed) |
+| Learning page | dark "At a glance", OMEGA hero, four coloured tiles with ℹ️, collapsible dark sections | same design and colours, tennis forward-test content; 📋 copies the whole page |
 
 ## 5. How this was checked
 
 - `tests/backend.test.mjs` (66 checks): score validation, market actuals and grading, category stats, ratings, every rebuilt route against mocked SportyBet/R2, rate-limit fallback, cron settlement, PIN lock.
-- `tests/page.test.js` (57 checks; 42 before the SportyBet snapshot work) loads the real page. The new checks cover: the pick fields saved for money and closing-line value; capture of a closing price from a mocked Cloudbet quote; profit and ROI at the real price; the new report, Learning and Health pages showing no retired text; the old learner no longer installed; grade C; Copy all errors; and the 429 pause.
+- `tests/page.test.js` (57 checks, all passing after the UI pass; 42 before the SportyBet snapshot work) loads the real page. The new checks cover: the pick fields saved for money and closing-line value; capture of a closing price from a mocked Cloudbet quote; profit and ROI at the real price; the new report, Learning and Health pages showing no retired text; the old learner no longer installed; grade C; Copy all errors; and the 429 pause.
 - Engine tests 173/173 and worker tests 54/54 still pass.
