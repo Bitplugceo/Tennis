@@ -44,12 +44,16 @@ export function srRowOf(m, eventId) {
 }
 
 /* -> the SportyBet live-row shape the page's tnParseLive reads (status 1 = in play, 3 = over), or null (not started / unknown) */
-export const SR_IN_PLAY = /^(1st|2nd|3rd|4th|5th) set|^set \d|pause|interrupt|tiebreak|started|in progress|break/i;
+/* "Not started" / "Start delayed" are BEFORE kickoff: never in play (a bare /started/ used to match "Not started" and showed LIVE 0:0) */
+export const SR_NOT_STARTED = /not started|start delayed|^delayed$|^scheduled$/i;
+export const SR_IN_PLAY = /^(1st|2nd|3rd|4th|5th) set|^set \d|pause|interrupt|tiebreak|^started$|in progress|break/i;
 export function srLiveEvent(m, eventId) {
   if (!m || !m.status) return null;
   const name = String(m.status.name || ""), sets = srSets(m), res = m.result || {};
   const base = { eventId: eventId || "sr:match:" + m._id, matchStatus: name, setScore: Number.isFinite(Number(res.home)) && Number.isFinite(Number(res.away)) ? Number(res.home) + ":" + Number(res.away) : "", gameScore: sets.map((x) => x.join(":")), source: "sportradar" };
   if (ENDED(m) || VOIDISH.test(name) || RETIRED.test(name)) return Object.assign(base, { status: 3 });
+  /* not started yet: status 0 with the CURRENT scheduled start, so the page follows a moved start time */
+  if ((m.status._id === 0 || m.status._id === "0") || SR_NOT_STARTED.test(name)) { const t = Number(m._dt && m._dt.uts) * 1000; return Object.assign(base, { status: 0, setScore: "", gameScore: [], startTime: Number.isFinite(t) && t > 0 ? t : null }); }
   if (SR_IN_PLAY.test(name)) return Object.assign(base, { status: 1 });
   return null;
 }

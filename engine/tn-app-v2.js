@@ -159,12 +159,12 @@ function tnV2RunEngine() {
   const table = tnV2El("results"); const lg = curLeague();
   const nameA = tnV2El("teamAName").value.trim(), nameB = tnV2El("teamBName").value.trim();
   AppState.nameA = nameA.split(",")[0] || "Player A"; AppState.nameB = nameB.split(",")[0] || "Player B";
-  const stop = (why) => { table.style.display = "table"; table.innerHTML = '<tr><th>Market</th><th>Result</th></tr><tr><td colspan="2" class="pred-noplay"></td></tr>'; table.rows[1].cells[0].textContent = why; addIssue(why); };
+  const stop = (why) => { table.style.display = "table"; table.innerHTML = '<tr><th>Pick</th><th>Projection</th><th>Edge</th><th>Model Grade</th><th>Prediction</th></tr><tr><td colspan="5" class="pred-noplay"></td></tr>'; table.rows[1].cells[0].textContent = "⚠ " + why; addIssue(why); };
   if (!lg) return stop("No league selected.");
   if (isDoubles(lg.name) || /\//.test(nameA + nameB)) return stop("Doubles are not modelled: the singles model would mix singles and doubles statistics.");
   if (!nameA || !nameB) return stop("Player names missing.");
   if (!AppState.lastFetch || AppState.lastFetch.league !== lg.key || normName(AppState.lastFetch.A) !== normName(nameA) || normName(AppState.lastFetch.B) !== normName(nameB)) return stop("Player history was not fetched for these players in this league. Press Fetch Stats.");
-  if (AppState.fixture && Number(AppState.fixture.start) <= Date.now()) return stop("Match already started. The model is prematch only.");
+  if (AppState.fixture && tnStartedNow(AppState.fixture)) return stop("Match already started. The model is prematch only.");
   const bo = isFiniteVal(AppState.bo) ? Number(AppState.bo) : defaultBo(lg);
   const C = tnV2Category(lg), cal = tnV2Calibrate(C), format = tnV2Format(lg, bo, C);
   const W = tnV2PickWindow(), st = tnV2Strength(W.window), sigR = Math.sqrt(st.seD * st.seD + TN_V2.tau * TN_V2.tau);
@@ -185,41 +185,34 @@ function tnV2RunEngine() {
 }
 const tnV2Pct = (p) => (p === null || p === undefined || !Number.isFinite(p) ? "–" : (p * 100).toFixed(1) + "%");
 const tnV2F1 = (x) => (x === null || x === undefined || !Number.isFinite(x) ? "–" : (Math.round(x * 10) / 10).toFixed(1));
+/* Output table: the basketball layout (owner order 17 Dec 2026): Pick | Projection | Edge | Model Grade | Prediction.
+   Over / Player A picks are green, Under / Player B picks red; tap a prediction (or NO PLAY ⓘ) for its reason.
+   No notes under the table. */
+const TN_V2_SHORT = { mw: "Match Winner", tg: "Total Games", gh: "Game Handicap", sh: "Set Handicap", ts: "Total Sets", fw: "1st Set Winner", ft: "1st Set Total Games", fh: "1st Set Handicap" };
 function tnV2RenderRows(table, rows, lg, nameA, nameB, model) {
   table.style.display = "table";
-  table.innerHTML = "<tr><th>Market</th><th>Line</th><th>Projection</th><th>Model</th><th>Book fair</th><th>Odds</th><th>Pick</th></tr>";
-  const toTrack = [];
+  table.innerHTML = "<tr><th>Pick</th><th>Projection</th><th>Edge</th><th>Model Grade</th><th>Prediction</th></tr>";
+  const toTrack = [], sA = AppState.nameA || "Player A", sB = AppState.nameB || "Player B";
   let lock = null; rows.forEach((p) => { if (p.pick !== "NO PLAY" && (!lock || p.ev > lock.ev)) lock = p; });
   rows.forEach((p) => {
     const e = p.eval, tr = table.insertRow(), isNo = p.pick === "NO PLAY"; p.isLock = p === lock;
-    const cells = [
-      p.name,
-      p.line === null ? "" : Number.isFinite(p.line) ? String(p.line) : "invalid",
-      e.kind === "winner" || e.kind === "winner1" ? tnV2Pct(e.projection) + " A" : tnV2F1(e.projection) + (e.fairLine !== null ? " (median " + e.fairLine + ")" : ""),
-      e.model ? tnV2Pct(e.modelNoPush ? e.modelNoPush.s1 : e.model.s1) + " / " + tnV2Pct(e.modelNoPush ? e.modelNoPush.s2 : e.model.s2) + (e.model.push > 0.0005 ? " · push " + tnV2Pct(e.model.push) : "") : "–",
-      e.book ? tnV2Pct(e.book.p1) + " / " + tnV2Pct(e.book.p2) : "–",
-      (e.odds.s1 || "–") + " / " + (e.odds.s2 || "–"),
-      "",
-    ];
-    cells.forEach((t, i) => { const td = document.createElement("td"); td.textContent = t; tr.appendChild(td); });
-    const td = tr.cells[6]; td.className = isNo ? "pred-noplay" : (p.side === "UNDER" || p.side === "B") ? "pred-under" : "pred-over"; td.style.fontSize = "11px";
-    const sp = document.createElement("span"); sp.textContent = isNo ? "NO PLAY ⓘ" : p.pick + " (" + p.grade + ")" + (p.isLock ? " 🔒" : ""); sp.style.cursor = "pointer";
+    const k = p.marketKey, winner = k === "mw" || k === "fw", hcp = k === "gh" || k === "sh" || k === "fh";
+    const name = k === "pa" ? sA + " Games" : k === "pb" ? sB + " Games" : TN_V2_SHORT[k] || p.name;
+    const pr = Number(e.projection);
+    const proj = !Number.isFinite(pr) ? "NaN" : winner ? (pr >= 0.5 ? sA : sB) : hcp ? (pr === 0 ? "Even" : pr > 0 ? sA : sB) : tnV2F1(pr);
+    const ed = Number(p.edge);
+    const edge = !Number.isFinite(ed) ? "NaN" : winner ? (ed > 0 ? "+" : "") + (ed * 100).toFixed(1) + "%" : (ed > 0 ? "+" : "") + ed.toFixed(1);
+    const g = isNo ? "" : String(p.grade || "");
+    [name, proj, edge].forEach((t) => { const td = document.createElement("td"); td.textContent = t; tr.appendChild(td); });
+    const tdG = document.createElement("td"); tdG.textContent = /^[ABC]$/.test(g) ? g : "NaN"; tdG.className = /^[ABC]$/.test(g) ? "conf-" + g.toLowerCase() : "conf-none"; tr.appendChild(tdG);
+    const td = document.createElement("td"); td.style.whiteSpace = "nowrap"; td.style.fontSize = "11px";
+    td.className = isNo ? "pred-noplay" : (p.side === "UNDER" || p.side === "B") ? "pred-under" : "pred-over";
+    const sp = document.createElement("span"); sp.style.cursor = "pointer";
+    sp.textContent = isNo ? "NO PLAY ⓘ" : p.pick; if (p.isLock && !isNo) { sp.appendChild(document.createTextNode(" ")); const l = document.createElement("span"); l.className = "lock"; l.textContent = "🔒"; sp.appendChild(l); }
     const det = tnV2Explain(p, model); sp.addEventListener("click", (ev) => { ev.stopPropagation(); det.open = !det.open; });
-    td.appendChild(sp); td.appendChild(det); td.title = p.reason;
+    td.appendChild(sp); td.appendChild(det); td.title = p.reason; tr.appendChild(td);
     if (!isNo) toTrack.push(p);
   });
-  const info = table.insertRow(); const td = document.createElement("td"); td.colSpan = 7; td.style.fontSize = "11px"; info.appendChild(td);
-  const m = model, notes = [
-    `Model ${m.build} · engine ${m.engine}. Confidence: ${m.conf.level}${m.conf.why.length ? " (" + m.conf.why.join("; ") + ")" : ""}.`,
-    `Format: ${m.format.label}. First server unknown: both orders weighted 50/50.`,
-    `Strength: ${m.st.src}${m.st.h2hN ? `; H2H ${m.st.h2hN} meeting(s) add ${m.st.h2hTerm.toFixed(3)}` : ""}. Samples: ${nameA} ${m.st.a.n} matches / ${m.st.a.games} games, ${nameB} ${m.st.b.n} matches / ${m.st.b.games} games.`,
-    `History window: last ${m.W.window} (${m.W.why}).`,
-    `Hold: ${nameA} ${tnV2Pct(TNEngine.holdProb(m.pts.pA))}, ${nameB} ${tnV2Pct(TNEngine.holdProb(m.pts.pB))}; serve points won ${tnV2Pct(m.pts.pA)} / ${tnV2Pct(m.pts.pB)}.`,
-    `${m.C.cat}: ${m.C.n} matches in the data window; baseline fitted to ${m.C.avgTotal.toFixed(2)} games and ${tnV2Pct(m.C.p3)} deciding sets (model reproduces ${m.cal.fitTotal.toFixed(2)} and ${tnV2Pct(m.cal.fitP3)}).`,
-    ...m.C.notes,
-    "Edges use the line's own two prices with the bookmaker margin removed; a market without both prices shows the projection only. Pick thresholds are starting values until the forward test has enough settled matches.",
-  ];
-  td.innerHTML = "<ul style='margin:4px 0;padding-left:16px'>" + notes.map((x) => "<li>" + escapeHtml(x) + "</li>").join("") + "</ul>";
   tnPublishPicks(rows.map((r) => Object.assign({}, r, { edge: Number.isFinite(r.edge) ? r.edge : NaNv, prob: Number.isFinite(r.pSide) ? r.pSide * (1 - (r.push || 0)) : null })), AppState.fixture, nameA, nameB);
   if (lg && (toTrack.length || AppState.fixture)) trackPicks(toTrack, lg, nameA, nameB);
 }
@@ -227,11 +220,7 @@ function tnV2Explain(p, m) {
   const d = document.createElement("details"); d.className = "why-pick-details"; const s = document.createElement("summary"); s.style.display = "none"; d.appendChild(s);
   const ul = document.createElement("ul"); ul.className = "why-pick-list";
   const meta = p.meta;
-  const lines = [p.reason,
-    meta ? `Line source: ${meta.source}${meta.cbKey ? " (" + meta.cbKey + (meta.verified ? "" : ", mapping unverified") + ")" : ""}${meta.at ? ", " + fmtDT(meta.at) : ""}.` : "Line source: none.",
-    `Forward-test windows (P side 1): ` + TN_V2.windows.map((w) => { const x = (m.byWindow[w].probs.find((q) => q.k === p.marketKey) || {}); return `last ${w}: ${x.s1 === null || x.s1 === undefined ? "–" : tnV2Pct(x.s1)}`; }).join(", ") + ".",
-    tnV2EloText()];
-  lines.filter(Boolean).forEach((t) => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
+  [p.reason, meta && meta.source ? "Line: " + meta.source + (meta.at ? ", " + fmtDT(meta.at) : "") + "." : ""].filter(Boolean).forEach((t) => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
   const b = document.createElement("div"); b.className = "why-pick-body"; b.appendChild(ul); d.appendChild(b); return d;
 }
 

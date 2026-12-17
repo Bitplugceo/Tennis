@@ -40,6 +40,7 @@ const CB = {
     if (u.includes("/sporty/book")) { globalThis.__books.push({ lock: r.request().headers()["x-tn-lock"] || "", body: JSON.parse(r.request().postData()) }); return r.fulfill({ status: bookReply ? 429 : 200, contentType: "application/json", body: JSON.stringify(bookReply || { ok: true, bizCode: 10000, data: { shareCode: "TN7Q2X", shareURL: "" } }) }); }
     if (u.includes("www.sportybet.com") || u.includes("thebetceo-engine")) { globalThis.__direct = (globalThis.__direct || 0) + 1; return r.abort(); }
     if (u.includes("/tn/fast")) { globalThis.__fastCalls = (globalThis.__fastCalls || 0) + 1; return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, rows: globalThis.__fastRows || {} }) }); }
+    if (u.includes("/sporty/live")) { globalThis.__liveCalls = (globalThis.__liveCalls || 0) + 1; return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ bizCode: 10000, data: { tournaments: globalThis.__liveEvents ? [{ id: "sportradar", events: globalThis.__liveEvents }] : [] } }) }); }
     if (u.includes("/sr/gismo") || u.includes("sportradar")) { globalThis.__gismoCalls = (globalThis.__gismoCalls || 0) + 1; }
     if (u.includes("/rate-limited")) return r.fulfill({ status: 429, contentType: "application/json", body: "{}" });
     if (u.includes("/lock/v1/check")) { const q = new URL(u).searchParams; return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(q.get("pin") === "1234" ? { ok: true, locked: true, valid: true, token: "a".repeat(64) } : q.get("token") === "a".repeat(64) ? { ok: true, locked: true, valid: true } : { ok: true, locked: true, need: "pin" }) }); }
@@ -96,12 +97,12 @@ const CB = {
   ok(/^SportyBet/.test(res.filled.src), "source label shows SportyBet: " + res.filled.src);
   ok(/snapshot 2 min old/.test(res.status) && /Total Games 22.5, Game Handicap 3.5/.test(res.status) && !/Match winner|odds|price/i.test(res.status), "status shows snapshot age and only the six visible lines: " + res.status);
   ok(res.meta.gh.sb.marketId === "187" && res.meta.gh.sb.specifier === "hcp=3.5" && res.meta.gh.sb.o1 === "1714" && res.meta.gh.sb.o2 === "1715", "selection ids kept for booking");
-  ok(res.rows.length === 12, "header + 10 markets + notes rows, got " + res.rows.length);
+  ok(res.rows.length === 11 && res.rows[0].join("|") === "Pick|Projection|Edge|Model Grade|Prediction", "basketball table: 5 columns, 10 markets, no notes row, got " + res.rows.length + " " + res.rows[0].join("|"));
   const by = Object.fromEntries(res.rows.slice(1, 11).map((r) => [r[0], r]));
-  ok(by["Player A games"] === undefined && Object.keys(by).some((k) => /Fernandez games/.test(k)), "player names in market labels");
-  const tsRow = res.rows.find((r) => /Total sets/.test(r[0]));
-  ok(tsRow && tsRow[4] === "–", "total sets without a SportyBet line: projection only");
-  const mw = res.rows[1]; ok(/%/.test(mw[3]) && /%/.test(mw[4]), "match winner shows model and fair %: " + mw.join(" | "));
+  ok(by["Player A Games"] === undefined && Object.keys(by).some((k) => /Fernandez Games/.test(k)), "player names in market labels");
+  const tsRow = res.rows.find((r) => /Total Sets/.test(r[0]));
+  ok(tsRow && /^\d+\.\d$/.test(tsRow[1]) && tsRow[2] === "NaN" && tsRow[3] === "NaN" && /NO PLAY/.test(tsRow[4]), "total sets without a SportyBet line: projection only: " + (tsRow || []).join(" | "));
+  const mw = res.rows[1]; ok(mw[0] === "Match Winner" && /Fernandez|Ambrogi/.test(mw[1]) && /%$/.test(mw[2]), "match winner: favoured player and edge in % points: " + mw.join(" | "));
   ok(res.picks.every((p) => p.pick === "NO PLAY" || p.marketPrice > 1), "every pick carries a real price");
   const played = res.picks.filter((p) => p.pick !== "NO PLAY");
   ok(played.every((p) => p.sportyBook && p.sportyBook.eventId === "sr:match:77651972" && p.sportyBook.marketId === res.meta[p.marketKey].sb.marketId && p.sportyBook.outcomeId === ((p.side === "OVER" || p.side === "A") ? res.meta[p.marketKey].sb.o1 : res.meta[p.marketKey].sb.o2)), "every pick carries its exact SportyBet selection: " + JSON.stringify(played.map((p) => [p.marketKey, p.side, p.sportyBook])));
@@ -230,6 +231,24 @@ const CB = {
   ok(!globalThis.__direct, "the page never called SportyBet or another worker directly");
   ok((globalThis.__snapCalls || 0) <= 3, "snapshot downloaded at most 3 times in the whole run (shared 4-minute copy): " + globalThis.__snapCalls);
   ok(errors.length === 0, "page errors after Auto Parlay checks: " + errors.join(" | "));
+
+  /* [TN-START-MOVED] start time passed but Sportradar says "Not started": no LIVE, the new start is followed, Run stays open */
+  { const T = Date.now();
+    globalThis.__liveEvents = [{ eventId: "sr:match:777001", status: 0, matchStatus: "Not started", setScore: "", gameScore: [], startTime: T + 15 * 60e3 }];
+    const m1 = await page.evaluate(async () => { const f = { eventId: "sr:match:777001", home: "Hannig, A", away: "Shirur, B", start: Date.now() - 4 * 60e3 };
+      const before = tnStartedNow(f), r = await tnConfirmStart(f); return { before, started: r.started, after: tnStartedNow(f), startAhead: f.start - Date.now() }; });
+    ok(m1.before === true && m1.started === false && m1.after === false && m1.startAhead > 14 * 60e3, "moved start: Sportradar 'Not started' keeps the match open and takes the new start: " + JSON.stringify(m1));
+    globalThis.__liveEvents = [{ eventId: "sr:match:777001", status: 1, matchStatus: "1st set", setScore: "0:0", gameScore: ["1:0"] }];
+    const m2 = await page.evaluate(async () => { const f = { eventId: "sr:match:777001", home: "Hannig, A", away: "Shirur, B", start: Date.now() - 4 * 60e3 }; const r = await tnConfirmStart(f); return { started: r.started, why: r.why, now: tnStartedNow(f) }; });
+    ok(m2.started === true && /1st set/.test(m2.why) && m2.now === true, "really started: Run stays refused: " + JSON.stringify(m2));
+    globalThis.__liveEvents = [{ eventId: "sr:match:777001", status: 0, matchStatus: "Not started", setScore: "", gameScore: [], startTime: T + 10 * 60e3 }];
+    const m3 = await page.evaluate(async () => { const keep = g_tracker.picks.slice();
+      g_tracker.picks.unshift({ signature: "t-moved", eventId: "sr:match:777001", homeTeam: "Hannig, A", awayTeam: "Shirur, B", league: "x", marketKey: "tg", side: "OVER", line: 20.5, resultStatus: "pending", eventDate: Date.now() - 4 * 60e3, createdAt: Date.now() - 3600e3 });
+      await _pollLiveGameClocksImpl(); const p = g_tracker.picks[0]; const out = { ahead: p.eventDate - Date.now(), live: g_liveGameStatus.has("sr:match:777001"), status: p.resultStatus };
+      g_tracker.picks = keep; trackerSave(); g_liveGameStatus.clear(); return out; });
+    ok(m3.live === false && m3.ahead > 9 * 60e3 && m3.status === "pending", "tracked pick before kickoff: no LIVE, pick follows the new start time: " + JSON.stringify(m3));
+    globalThis.__liveEvents = null; }
+  ok(errors.length === 0, "page errors after moved-start checks: " + errors.join(" | "));
 
   /* window learner on a synthetic settled ledger (test data only; the key is cleared afterwards) */
   const r4 = await page.evaluate(() => {

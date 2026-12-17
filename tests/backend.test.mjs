@@ -79,7 +79,9 @@ const SRM = { 22: srm(22, [9, "2nd set"], { home: 1, away: 0 }, { p1: { home: 6,
   21: srm(21, [100, "Ended"], { home: 2, away: 1, winner: "home" }, { p1: { home: 6, away: 4 }, p2: { home: 3, away: 6 }, p3: { home: 6, away: 3 } }),
   25: srm(25, [100, "Ended"], { home: 2, away: 0, winner: "home" }, { p1: { home: 6, away: 1 }, p2: { home: 6, away: 1 } }),
   23: srm(23, [100, "Ended"], { home: 2, away: 0, winner: "home" }, { p1: { home: 6, away: 4 }, p2: { home: 6, away: 3 } }),
-  24: srm(24, [100, "Ended"], { home: 2, away: 1, winner: "home" }, { p1: { home: 6, away: 4 }, p2: { home: 6, away: 3 } }) };
+  24: srm(24, [100, "Ended"], { home: 2, away: 1, winner: "home" }, { p1: { home: 6, away: 4 }, p2: { home: 6, away: 3 } }),
+  26: Object.assign(srm(26, [0, "Not started"], {}, {}), { _dt: { uts: Math.floor((Date.now() + 20 * 60e3) / 1000) } }),
+  27: Object.assign(srm(27, [61, "Start delayed"], {}, {}), { _dt: { uts: Math.floor((Date.now() - 5 * 60e3) / 1000) } }) };
 const byKind = {};
 globalThis.fetch = async (u, o) => {
   const url = new URL(u);
@@ -181,6 +183,10 @@ const lv = r.body.data.tournaments.flatMap((t) => t.events);
 ok("live: in-play row in the page's shape (status 1, set and game scores)", lv.find((e) => e.eventId === "sr:match:22" && e.status === 1 && e.setScore === "1:0" && e.gameScore.join() === "6:4,2:1"), JSON.stringify(lv).slice(0, 300));
 ok("live: an ended match comes back as status 3; unknown ids are left out", lv.find((e) => e.eventId === "sr:match:23").status === 3 && lv.length === 2);
 ok("live: no SportyBet request", sbCalls === sbL);
+{ const r2 = await call("/sporty/live?ids=" + encodeURIComponent("sr:match:26,sr:match:27")); const l2 = r2.body.data.tournaments.flatMap((t) => t.events);
+  const ns = l2.find((e) => e.eventId === "sr:match:26"), dl = l2.find((e) => e.eventId === "sr:match:27");
+  ok("live: 'Not started' is never in play: status 0 with the current scheduled start (moved kickoffs are followed)", ns && ns.status === 0 && Math.abs(ns.startTime - (Date.now() + 20 * 60e3)) < 2000 && !ns.gameScore.length, JSON.stringify(l2).slice(0, 300));
+  ok("live: 'Start delayed' is not in play either (status 0)", dl && dl.status === 0); }
 r = await call("/sporty/live"); ok("live without ids: empty, no request", r.body.bizCode === 10000 && r.body.data.tournaments.length === 0 && sbCalls === sbL);
 
 /* ---- booking ---- */

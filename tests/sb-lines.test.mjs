@@ -96,6 +96,11 @@ ok("list: winner prices", fe.main.mw.s1.odds === 3.5 && fe.main.mw.s2.odds === 1
   ok("merge: re-reading page 1 replaces what page 1 had (match 1 gone)", !s3.events.some((c) => c.id === "sr:match:1") && s3.events.some((c) => c.id === "sr:match:4") && s3.events.some((c) => c.id === "sr:match:3"), JSON.stringify(s3.events.map((c) => c.id)));
   const s4 = L.mergeSnapshotPage(s3, page(3, [mk(5, T0 + 9 * H), mk(9, T0 + 10 * H)]), 1, T0 + 2.5 * H, 2);
   ok("merge: started matches and pages older than 90 min are dropped", s4.n === 2 && s4.events[0].id === "sr:match:5" && s4.partial === true, JSON.stringify(s4.events.map((c) => c.id)));
+  { const g1 = L.mergeSnapshotPage(null, page(4, [mk(11, T0 + 20 * 60e3), mk(12, T0 + 2 * H)]), 1, T0, 2);
+    const g2 = L.mergeSnapshotPage(g1, page(4, [mk(13, T0 + 3 * H), mk(14, T0 + 4 * H)]), 2, T0 + 40 * 60e3, 2);
+    ok("merge: a row whose start just passed stays (kickoffs move) until its page is read again", g2.events.some((c) => c.id === "sr:match:11"), JSON.stringify(g2.events.map((c) => c.id)));
+    const g3 = L.mergeSnapshotPage(g2, page(4, [mk(13, T0 + 3 * H), mk(14, T0 + 4 * H)]), 2, T0 + 85 * 60e3, 2);
+    ok("merge: ... but not more than 60 min past its start", !g3.events.some((c) => c.id === "sr:match:11") && g3.events.some((c) => c.id === "sr:match:12")); }
   const s5 = L.mergeSnapshotPage(s2, page(2, [mk(6, T0 + 6 * H), mk(10, T0 + 7 * H)]), 1, T0 + 10 * 60e3, 2);
   ok("merge: slate shrinks to one page -> page 2 dropped, next is 1", s5.nPages === 1 && s5.next === 1 && !s5.partial && s5.n === 2);
   ok("merge: skipped counts summed over kept pages", typeof s2.skipped.itf === "number");

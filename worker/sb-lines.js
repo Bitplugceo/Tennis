@@ -145,7 +145,8 @@ export function buildSnapshot(pages, meta) {
      - events that have started, and pages not refreshed for PAGE_KEEP_MS (90 min), are dropped
      - `at` is the time of the OLDEST page kept (what the app's "lines are N min old" shows); `next` is the
        page the next run reads (1, 2, ... wrapping at ceil(totalNum / pageSize)) */
-export const PAGE_KEEP_MS = 90 * 60e3; /* the cycle stretches when SportyBet makes the gate slow down */
+export const PAGE_KEEP_MS = 90 * 60e3;
+export const START_GRACE_MS = 60 * 60e3; /* 60 min */ /* the cycle stretches when SportyBet makes the gate slow down */
 export function rawEventCount(body) {
   const d = body && body.data; const tours = Array.isArray(d) ? d : (d && Array.isArray(d.tournaments) ? d.tournaments : []);
   return tours.reduce((n, t) => n + ((t && t.events) || []).length, 0);
@@ -161,7 +162,7 @@ export function mergeSnapshotPage(prev, body, pageNum, at, size) {
   if (old) Object.keys(old.pageAt).forEach((p) => { if (+p !== pageNum && +p <= nPages && at - old.pageAt[p] <= PAGE_KEEP_MS) { pageAt[p] = old.pageAt[p]; if (old.skippedBy && old.skippedBy[p]) skippedBy[p] = old.skippedBy[p]; } });
   pageAt[pageNum] = at; skippedBy[pageNum] = fresh.skipped;
   const byId = new Map();
-  if (old) (old.events || []).forEach((c) => { if (pageAt[c.pg] && c.pg !== pageNum && c.t > at) byId.set(c.id, c); });
+  if (old) (old.events || []).forEach((c) => { if (pageAt[c.pg] && c.pg !== pageNum && c.t > at - START_GRACE_MS) byId.set(c.id, c); }); /* kickoffs often move: a row whose old time just passed stays until its page is read again (the page asks Sportradar whether it really started) */
   fresh.events.forEach((c) => { c.pg = pageNum; byId.set(c.id, c); });
   const events = [...byId.values()].sort((x, y) => x.t - y.t || (x.id < y.id ? -1 : 1));
   const keep = new Set(events.map((c) => c.id));
