@@ -53,3 +53,21 @@ for d in sorted(per):
     p = per[d]; print(f"{d}: A={p['A']} B={p['B']} free={p['free']}  {json.dumps(p['types'], sort_keys=True)}")
     if d >= month0[:10]: ma += p["A"]; mb += p["B"]
 print(f"this month so far: Class A {ma} / 1,000,000, Class B {mb} / 10,000,000")
+
+# hour by hour for the last 24 h: the steady rate, without guessing
+s24 = (now - dt.timedelta(hours=24)).strftime("%Y-%m-%dT%H:00:00Z")
+V24 = {"a": A, "s": s24, "u": until}
+w = gql("""query($a:String!,$s:Time!,$u:Time!){viewer{accounts(filter:{accountTag:$a}){
+  workersInvocationsAdaptive(limit:5000,filter:{datetime_geq:$s,datetime_leq:$u}){sum{requests} dimensions{datetimeHour}}}}}""", V24)
+r2 = gql("""query($a:String!,$s:Time!,$u:Time!){viewer{accounts(filter:{accountTag:$a}){
+  r2OperationsAdaptiveGroups(limit:10000,filter:{datetime_geq:$s,datetime_leq:$u}){sum{requests} dimensions{datetimeHour actionType}}}}}""", V24)
+do = gql("""query($a:String!,$s:Time!,$u:Time!){viewer{accounts(filter:{accountTag:$a}){
+  durableObjectsInvocationsAdaptiveGroups(limit:5000,filter:{datetime_geq:$s,datetime_leq:$u}){sum{requests} dimensions{datetimeHour}}}}}""", V24)
+H = {}
+for r in show("Workers hourly", w, lambda x: x["workersInvocationsAdaptive"]): H.setdefault(r["dimensions"]["datetimeHour"], [0, 0, 0, 0])[0] += r["sum"]["requests"]
+for r in show("DO hourly", do, lambda x: x["durableObjectsInvocationsAdaptiveGroups"]): H.setdefault(r["dimensions"]["datetimeHour"], [0, 0, 0, 0])[1] += r["sum"]["requests"]
+for r in show("R2 hourly", r2, lambda x: x["r2OperationsAdaptiveGroups"]):
+    t = r["dimensions"]["actionType"]; i = 2 if t in CLASS_A else 3 if t in CLASS_B else None
+    if i: H.setdefault(r["dimensions"]["datetimeHour"], [0, 0, 0, 0])[i] += r["sum"]["requests"]
+print("== last 24 h by hour: worker requests | DO requests | R2 class A | R2 class B ==")
+for h in sorted(H): print(h[5:16].replace("T", " "), " ".join(f"{v:>6}" for v in H[h]))
