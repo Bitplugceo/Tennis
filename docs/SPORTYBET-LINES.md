@@ -14,11 +14,14 @@ The first live cron run read page 1 (183 matches listed, 18 kept after dropping 
 
 At 16:45 the 250-row page was answered with bizCode 19000 "Invalid" (SportyBet accepts at most 100 rows), and the results request sent 30 s later in the same run was refused with 19411. The worker switched itself back to 100-row pages. Taken together (refused: the second request of a run at 10 s and at 30 s, and a page sent 5 min after two answered requests; answered: single requests after 5-15 min of quiet), **each cron run now sends at most one SportyBet request**:
 
-1. **snapshot page** when a page is missing, or the oldest page is older than (pages + 1) × 5 min: 1 page → every 10 min, 2 pages → each page every 15 min
-2. otherwise **one page of finals** (last 8 h) for settlement, a full window every 15 min
-3. otherwise **one page of older days** (history, ratings, Elo), at most every 15 min
+- **a snapshot page** when a page is missing, or the oldest page is older than pages × the gate's spacing (10 min): 1 page → every 10 min, 2 pages → each page every 20 min
+- otherwise **nothing**. Since 17 Dec 2026 (evening) the cron no longer reads SportyBet's results list at all.
 
-That is at most 12 requests an hour (288 a day), fewer when the gate has learned a slower pace (17:10 UTC: a results request was refused after two answered line pages at 5-min spacing). Player stats in the app come from Sportradar (`/sr/gismo`, 50 recent matches per player, checked live), so they do not wait for this backfill; the stored SportyBet finals settle picks and feed ratings and Elo. `/tn/health` shows `lastJob`, `listPageSize`, the gate's current spacing and the last refusal SportyBet sent.
+That is at most 6 SportyBet requests an hour (144 a day). Finals for settlement, history, ratings and Elo come from **Sportradar** (the harvest below). `/tn/health` shows `lastJob`, `listPageSize`, the gate's current spacing and the last refusal SportyBet sent.
+
+### The Sportradar harvest (history without SportyBet)
+
+Every match the snapshot lists goes onto a watch list (`watch.json`: id, start, category, tournament, players). From 1 h after its start the cron asks Sportradar `match_info` for it (at most 15 a run, each match at most every 15 min). An ended or retired match whose sets agree with Sportradar's own result and winner is stored as a final (same file and shape as before), then dropped from the list; matches still unfinished 2 days after their start are dropped. ITF, doubles and simulated matches never get on the list. `/tn/health` → `log.harvest` shows `watching`, `asked`, `finals` and `newFinals`.
 
 How pages are merged when there is more than one:
 
@@ -40,19 +43,17 @@ Every SportyBet request goes through one gate (`worker/gate.js`, a Cloudflare Du
 - live scores on the tracked picks: `/sporty/live?ids=sr:match:…` (30 s cache)
 - settlement in the worker: a stored SportyBet final if there is one, otherwise Sportradar (cross-checked: the sets in the reply must agree with its own result and winner, or the pick stays pending)
 - player stats in the page: Sportradar `stats_team_lastx`, as before
-
-The SportyBet results list (finals for history, ratings and Elo) is read in the cron's free slots only: the last 8 h once an hour, older days after that.
+- history, ratings and Elo: the stored finals from the Sportradar harvest
 - answers a repeat of the same read from memory if it is recent (live scores: 90 s)
 - stops **all** SportyBet requests if SportyBet ever answers "rate limit" (bizCode 19411, HTTP 429, or a 403 "Request blocked" page). The pause is 10 min, then 20, 40 and so on, up to 4 h. One clean answer resets it. The pause is stored, so a restart cannot forget it.
 - never sends more than 4,000 requests in a day (the plan below uses about 1,500)
 
 | Job | When | Requests |
 |---|---|---|
-| Line snapshot (all 9 markets in one list request, 100 matches per page) | every 5 min (cron) | 1 per run when due (see the order above); 100-row pages, the other pages kept from earlier runs |
-| Finals for settlement | a full 8 h window every 15 min (cron), one page per run | 1 per run that has no snapshot page due |
-| Older finals (backfill) | one page per free run, at most every 15 min | 1 |
-| Live scores (only while a tracked pick is in play) | at most once per 90 s for everyone | 1–2 |
-| Booking | when you press Book | 1 per booking code |
+| Line snapshot (all 9 markets in one list request, 100 matches per page) | cron, when due (see above) | 1 per run at most, at least 10 min apart |
+| Finals, history, ratings, Elo | Sportradar harvest, every cron run | 0 SportyBet |
+| Live scores on tracked picks | Sportradar, 30 s cache | 0 SportyBet |
+| Booking | when you press Book | 1 per booking code (own lane, 10 s apart) |
 
 The page, Auto Parlay, the closing-price sweep and the whole-slate shadow run never call SportyBet themselves. The page tests check this: every request to `www.sportybet.com` or to another worker fails the test.
 

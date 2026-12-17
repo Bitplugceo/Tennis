@@ -22,7 +22,7 @@
    rows from validated finals; hourly backfill older finals; every 2 hours rebuild category stats + ratings + Elo.
    ITF, doubles and Simulated Reality are dropped everywhere (sb-lines.js leagueBlockReason). */
 import TNEngine from "../engine/tn-engine.js";
-import { refreshSnapshot, SNAPSHOT_KEY, loadSnapshot, loadSnapshotText, resultsWindow, liveOnly, bookSelections, cleanSelections, edgeGet, edgePut, SPORT } from "./sporty.js";
+import { refreshSnapshot, SNAPSHOT_KEY, loadSnapshot, loadSnapshotText, bookSelections, cleanSelections, edgeGet, edgePut, SPORT } from "./sporty.js";
 import { leagueAllowed, sportyShape } from "./sb-lines.js";
 import { gateStatus, gateMode } from "./gate.js";
 import { srMatch, srRowOf, srLiveEvent } from "./sr.js";
@@ -216,7 +216,7 @@ async function loadDays(env, days, memo) {
 }
 const daysAround = (t) => [utcDay(t - DAY), utcDay(t), utcDay(t + DAY)];
 
-const SR_PER_PASS = 25;
+const SR_PER_PASS = 15;
 export async function settleStored(env) {
   const memo = new Map(); const now = Date.now(); let picks = 0, ledger = 0;
   const pk = await getJson(env, "picks.json", { rows: {} });
@@ -226,10 +226,10 @@ export async function settleStored(env) {
      at most SR_PER_PASS lookups per pass, each id cached 10 min at the edge */
   let srLeft = SR_PER_PASS, srUsed = 0; const srRows = new Map();
   const srRow = async (id) => { if (srRows.has(id)) return srRows.get(id); if (srLeft <= 0) return null; srLeft--; srUsed++; const r = srRowOf(await srMatch(id, 600), id); srRows.set(id, r); return r; };
-  for (const x of pending) { const rows = await loadDays(env, daysAround(Number(x.p.eventDate)), memo); const row = rows.get(x.p.eventId) || (Number(x.p.eventDate) < now - 75 * 60e3 ? await srRow(x.p.eventId) : null); const s = settleFromRow(x.p, row); if (s) verdicts.set(x.sig, s); }
+  for (const x of pending) { const rows = await loadDays(env, daysAround(Number(x.p.eventDate)), memo); const row = rows.get(x.p.eventId) || (Number(x.p.eventDate) < now - 45 * 60e3 ? await srRow(x.p.eventId) : null); const s = settleFromRow(x.p, row); if (s) verdicts.set(x.sig, s); }
   if (verdicts.size) await update(env, "picks.json", { rows: {} }, (v) => { verdicts.forEach((s, sig) => { const r = v.rows[sig]; if (!r || r.status !== "pending") return; r.status = s.status; r.actual = s.actual; r.settled = Date.now(); r.note = s.note; r.by = "worker"; picks++; }); });
   const lg = await getJson(env, "ledger.json", { rows: {} });
-  const open = Object.values(lg.value.rows || {}).filter((x) => !x.result && Number(x.start) < now - 3 * 3600e3 && Number(x.start) > now - 14 * DAY);
+  const open = Object.values(lg.value.rows || {}).filter((x) => !x.result && Number(x.start) < now - 45 * 60e3 && Number(x.start) > now - 14 * DAY);
   const results = new Map();
   for (const x of open) { const rows = await loadDays(env, daysAround(Number(x.start)), memo); const r = ledgerResultOf(rows.get(x.eventId) || await srRow(x.eventId)); if (r) results.set(x.eventId, r); }
   if (results.size) await update(env, "ledger.json", { rows: {} }, (v) => { results.forEach((r, id) => { if (v.rows[id] && !v.rows[id].result) { v.rows[id].result = r; ledger++; } }); });
@@ -258,74 +258,73 @@ export async function rebuildDerived(env) {
   return { days: keys.length, matches: rows.length, cats: Object.keys(cats).length, players: Object.keys(ratings).length };
 }
 
-/* One cron pass (every 5 minutes) sends AT MOST ONE SportyBet request. Live runs on 17 Dec 2026 showed that
-   SportyBet refuses (bizCode 19411) the second request of a run, whether it came 10 s or 30 s after the
-   first, and about the third request in a row at 5-min spacing. So each run sends at most one request,
-   only when the gate's learned spacing allows it, and picks one job, in this order:
-     1. snapshot: a list page is due when a page is missing, or when the oldest page is older than
-        (pages + 1) x slot - slot is 5 min, or the gate's spacing rounded up to whole runs; this always
-        leaves one slot in each cycle for the jobs below
-     2. collect: one page of the last 8 h of results (history, ratings, Elo), a full window every hour
-     3. backfill: one page of older days (history, ratings, Elo), at most every 15 min
-   Settlement (stored finals, else Sportradar match_info) and the derived tables never ask SportyBet and run
-   whenever due. Live scores come from Sportradar too (/sporty/live?ids=). */
-const COLLECT_EVERY = 60 * 60e3, BACKFILL_EVERY = 15 * 60e3, SETTLE_EVERY = 10 * 60e3, COLLECT_HOURS = 8, RUN_MS = 5 * 60e3;
-/* slot = how often the gate currently lets a read through (5 min, or its learned spacing rounded up to
-   whole runs); the snapshot cycle stretches with it so the other jobs always get one slot per cycle */
+/* One cron pass (every 5 minutes). SportyBet is asked for ONE thing here: a line-snapshot page, at most one
+   request per run and only when the gate's spacing (10 min floor) allows it. Live runs on 17 Dec 2026 showed
+   SportyBet refusing (bizCode 19411) requests sent less than 10 min after another one.
+   Everything else uses Sportradar match_info (SportyBet event ids ARE Sportradar match ids):
+     - harvest: every match the snapshot listed is watched; from 1 h after its start its Sportradar final is
+       fetched (HARVEST_PER_PASS per run, each id at most every 15 min) and stored as history -> player history,
+       ratings, Elo and category stats. SportyBet's results list is no longer read.
+     - settlement of stored picks and ledger rows (stored final, else Sportradar), every 10 min
+   Each run stays under the free plan's 50 outgoing requests: 1 SportyBet + 15 harvest + 15 settlement. */
+const SETTLE_EVERY = 10 * 60e3, RUN_MS = 5 * 60e3, HARVEST_PER_PASS = 15, HARVEST_RECHECK = 15 * 60e3, WATCH_KEEP = 2 * DAY;
+/* slot = how often the gate currently lets a read through (5 min, or its spacing rounded up to whole runs) */
 export function snapshotDue(snap, now, slot) {
   if (!snap || !snap.pageAt || snap.partial) return true;
   const oldest = Math.min(...Object.values(snap.pageAt));
-  return now - oldest >= ((snap.nPages || 1) + 1) * (slot || RUN_MS) - 30e3; /* 30 s slack for cron start jitter */
+  return now - oldest >= (snap.nPages || 1) * (slot || RUN_MS) - 30e3; /* 30 s slack for cron start jitter */
 }
 export function slotOf(gapMs) { return Math.max(RUN_MS, Math.ceil((Number(gapMs) || 0) / RUN_MS) * RUN_MS); }
-function backfillStart(meta, now) { return meta.backfillCur ? Date.parse(meta.backfillCur + "T00:00:00Z") : Date.parse(utcDay(now - 2 * DAY) + "T00:00:00Z"); }
-export function pickJob(meta, snap, now, slot) {
-  if (snapshotDue(snap, now, slot)) return "snapshot";
-  if ((meta.collectPage || 1) > 1 || !meta.lastCollect || now - meta.lastCollect >= COLLECT_EVERY) return "collect";
-  if (backfillStart(meta, now) > now - BACKFILL_DAYS * DAY && (meta.backfillEmpty || 0) < 3 && (!meta.lastBackfill || now - meta.lastBackfill >= BACKFILL_EVERY)) return "backfill";
-  return null;
+export function pickJob(meta, snap, now, slot) { return snapshotDue(snap, now, slot) ? "snapshot" : null; }
+
+/* the watch list: every match the snapshot listed, until Sportradar has its final (or it is 2 days old) */
+export function watchAdd(watch, snap, now) {
+  let added = 0; (snap && snap.events || []).forEach((c) => { if (!c || !c.id || watch[c.id] || !(c.t > now - WATCH_KEEP)) return; watch[c.id] = { t: c.t, cat: c.cat, tn: c.tn, tid: c.tid, h: c.h, a: c.a, hid: c.hid || null, aid: c.aid || null }; added++; });
+  return added;
 }
+export function watchDue(watch, now, max) {
+  return Object.entries(watch).filter(([, w]) => w.t < now - 60 * 60e3 && !(w.c && now - w.c < HARVEST_RECHECK - 15e3)).sort((x, y) => x[1].t - y[1].t).slice(0, max);
+}
+/* a Sportradar row + what the snapshot knew -> the SportyBet tournament shape storeRows files */
+export function harvestTournament(w, id, row) {
+  return { id: w.tid, name: w.tn, categoryName: w.cat, events: [{ eventId: id, estimateStartTime: w.t, matchStatus: row.st, status: 3, setScore: row.ss, gameScore: (row.g || []).map((x) => x.join(":")),
+    homeTeamName: w.h, awayTeamName: w.a, homeTeamId: w.hid, awayTeamId: w.aid, sport: { category: { name: w.cat, tournament: { id: w.tid, name: w.tn } } } }] };
+}
+async function harvest(env, snap, now) {
+  const wj = await getJson(env, "watch.json", { m: {} }); const watch = (wj.value && wj.value.m) || {};
+  Object.keys(watch).forEach((id) => { if (!(watch[id].t > now - WATCH_KEEP)) delete watch[id]; });
+  const added = watchAdd(watch, snap, now), tours = []; let asked = 0, done = 0;
+  for (const [id, w] of watchDue(watch, now, HARVEST_PER_PASS)) {
+    asked++; w.c = now;
+    const row = srRowOf(await srMatch(id, 300), id);
+    if (row && (row.st === "Ended" || isTerminal(row))) { tours.push(harvestTournament(w, id, row)); delete watch[id]; done++; }
+  }
+  const st = tours.length ? await storeRows(env, tours) : { days: 0, stored: 0, newFinals: 0 };
+  await putJson(env, "watch.json", { at: now, m: watch });
+  return Object.assign({ watching: Object.keys(watch).length, added, asked, finals: done }, st);
+}
+
 export async function cronPass(env, ctx) {
   if (!hasStore(env)) return { ok: false, error: "no_store" };
   const meta = (await getJson(env, "meta.json", {})).value || {}; const now = Date.now(); const log = {};
   const snap = (await getJson(env, SNAPSHOT_KEY, null)).value;
   /* the gate decides the pace: while it is paused, or its next free slot is more than ~2 min away, the
-     run sends nothing (a request now would only be refused and lengthen SportyBet's timeout) */
+     run sends nothing to SportyBet (a request now would only be refused and lengthen SportyBet's timeout) */
   let gs = null; try { gs = await gateStatus(env); } catch (_e) { gs = null; }
   const waitUntil = gs ? Math.max(Number(gs.pausedUntil) || 0, Number(gs.nextAt) || 0) : 0;
   const job = waitUntil > now + 110e3 ? null : pickJob(meta, snap, now, slotOf(gs && gs.gapMs)); log.job = job;
   if (waitUntil > now + 110e3) log.wait = { until: waitUntil, gapMs: gs.gapMs, paused: (Number(gs.pausedUntil) || 0) > now };
+  let snapNow = snap;
   if (job === "snapshot") {
-    try { const r = await refreshSnapshot(env, meta, snap); log.snapshot = r; if (r.ok) meta.lastSnapshot = now; meta.lastSnapshotErr = r.ok ? (r.partial ? "partial" : null) : (r.error || "failed"); }
+    try { const r = await refreshSnapshot(env, meta, snap); log.snapshot = r; if (r.ok) { meta.lastSnapshot = now; snapNow = (await getJson(env, SNAPSHOT_KEY, null)).value || snap; } meta.lastSnapshotErr = r.ok ? (r.partial ? "partial" : null) : (r.error || "failed"); }
     catch (e) { log.snapshot = { error: String(e && e.message || e) }; meta.lastSnapshotErr = log.snapshot.error; }
   }
-  if (job === "collect") {
-    try {
-      if (!meta.collectWin || (meta.collectPage || 1) <= 1) { const w = Math.floor(now / RUN_MS) * RUN_MS; meta.collectWin = [w - COLLECT_HOURS * 3600e3, w + RUN_MS]; meta.collectPage = 1; }
-      const page = meta.collectPage;
-      const r = await resultsWindow(env, meta.collectWin[0], meta.collectWin[1], 1, { kind: "results", reuseMs: 60e3, maxWaitMs: 120e3, fromPage: page });
-      log.collect = Object.assign({ page, pages: r.pages, total: r.totalNum, error: r.error }, await storeRows(env, r.tournaments));
-      if (!r.error) { if (r.complete) { meta.lastCollect = now; meta.collectPage = 1; meta.collectWin = null; } else meta.collectPage = page + 1; }
-      meta.lastCollectErr = r.error || null;
-    } catch (e) { log.collect = { error: String(e && e.message || e) }; meta.lastCollectErr = log.collect.error; }
-  }
+  /* finals from Sportradar for the matches the snapshot listed (no SportyBet request) */
+  try { log.harvest = await harvest(env, snapNow, now); if (log.harvest.finals) meta.lastCollect = now; meta.lastCollectErr = null; } catch (e) { log.harvest = { error: String(e && e.message || e) }; meta.lastCollectErr = log.harvest.error; }
   /* settlement reads stored finals and Sportradar, never SportyBet: every 10 min, and right after new finals */
-  if (!meta.lastSettle || now - meta.lastSettle >= SETTLE_EVERY || (log.collect && log.collect.newFinals)) { try { log.settle = await settleStored(env); meta.lastSettle = now; } catch (e) { log.settle = { error: String(e && e.message || e) }; } }
-  if (job === "backfill") {
-    try {
-      /* walk back one UTC day at a time, one page per run, resuming at meta.backfillPage */
-      const dayStart = backfillStart(meta, now), from = meta.backfillPage || 1;
-      const r = await resultsWindow(env, dayStart, dayStart + DAY, 1, { kind: "backfill", reuseMs: 0, maxWaitMs: 120e3, fromPage: from });
-      const st = await storeRows(env, r.tournaments); meta.lastBackfill = now;
-      log.backfill = Object.assign({ day: utcDay(dayStart), page: from, pages: r.pages, total: r.totalNum, error: r.error }, st);
-      if (!r.error) {
-        if (r.complete) { meta.backfillDay = utcDay(dayStart); meta.backfillCur = utcDay(dayStart - DAY); meta.backfillPage = 1; meta.backfillEmpty = r.totalNum ? 0 : (meta.backfillEmpty || 0) + 1; }
-        else meta.backfillPage = from + r.pages;
-      }
-    } catch (e) { log.backfill = { error: String(e && e.message || e) }; }
-  }
+  if (!meta.lastSettle || now - meta.lastSettle >= SETTLE_EVERY || (log.harvest && log.harvest.newFinals)) { try { log.settle = await settleStored(env); meta.lastSettle = now; } catch (e) { log.settle = { error: String(e && e.message || e) }; } }
   /* derived tables every 2 h; sooner while they are still empty and this run stored the first finals */
-  const fresh = ((log.collect && log.collect.newFinals) || 0) + ((log.backfill && log.backfill.newFinals) || 0);
+  const fresh = (log.harvest && log.harvest.newFinals) || 0;
   if (!meta.derivedAt || now - meta.derivedAt > DERIVED_EVERY || (fresh && !(meta.derivedN > 0))) { try { log.derived = await rebuildDerived(env); meta.derivedAt = now; meta.derivedN = log.derived.matches || 0; } catch (e) { log.derived = { error: String(e && e.message || e) }; } }
   meta.lastPass = now; meta.lastLog = log; await putJson(env, "meta.json", meta);
   return { ok: true, log };

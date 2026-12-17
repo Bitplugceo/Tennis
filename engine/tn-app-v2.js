@@ -356,7 +356,12 @@ function tnV2LedgerRecord(lg, A, B, m, rows, inputs) {
 /* Settle ledger rows from a validated final (same source the tracker uses). */
 async function tnV2LedgerSettle() {
   const L = tnV2LedgerLoad(); let changed = false;
-  for (const rec of L.filter((x) => !x.result && Date.now() > x.start + 3 * 3600e3).slice(0, 15)) {
+  /* [TN-FAST-SETTLE] like the basketball engine: ask Sportradar as soon as a match can be over (45 min after the start),
+     every 5 min for the first 6 h, then every 30 min, and stop after 3 days. Sportradar shows "Ended" within ~1 min. */
+  const now = Date.now();
+  const due = (x) => !x.result && now > x.start + 45 * 60e3 && now < x.start + 3 * 86400e3 && !(x.checkedAt && now - x.checkedAt < (now - x.start > 6 * 3600e3 ? 30 : 5) * 60e3 - 15e3);
+  for (const rec of L.filter(due).slice(0, 15)) {
+    rec.checkedAt = now; changed = true;
     try { const f = await srFinal(rec.eventId); if (!f) continue; if (f.kind === "void") rec.result = { void: f.name }; else if (f.kind === "retired") rec.result = { retired: f.name }; else rec.result = { sets: f.r.sets, mtb: !!f.r.mtb, sa: f.r.sa, sb: f.r.sb }; changed = true; } catch (_e) {}
   }
   if (changed) tnV2LedgerSave(L);
@@ -396,7 +401,7 @@ function tnV2PickWindow() {
 if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeof TN_TEST_MODE !== "undefined" && TN_TEST_MODE)) {
   window.TN_V2_REPORT = () => tnV2LedgerReport();
   setTimeout(() => { tnV2LedgerSettle().catch(() => {}); }, 20000);
-  setInterval(() => { tnV2LedgerSettle().catch(() => {}); }, 10 * 60000);
+  setInterval(() => { tnV2LedgerSettle().catch(() => {}); }, 5 * 60000);
 }
 
 /* ======================================================================================================
@@ -491,7 +496,7 @@ function tnV2LearnInfo(key) {
 function tnV2LearnInfoClose() { const o = document.getElementById("tnLearnInfoOverlay"); if (o) { o.classList.remove("open"); o.setAttribute("aria-hidden", "true"); } }
 function tnV2LearningHtml() {
   const L = tnV2LedgerLoad(), now = Date.now();
-  const settled = L.filter((x) => x.result && x.result.sets), voided = L.filter((x) => x.result && !x.result.sets), waiting = L.filter((x) => !x.result && now > x.start + 3 * 3600e3), upcoming = L.filter((x) => !x.result && now <= x.start + 3 * 3600e3);
+  const settled = L.filter((x) => x.result && x.result.sets), voided = L.filter((x) => x.result && !x.result.sets), waiting = L.filter((x) => !x.result && now > x.start + 45 * 60e3), upcoming = L.filter((x) => !x.result && now <= x.start + 45 * 60e3);
   const W = tnV2PickWindow(), rep = tnV2LedgerReport(), sync = (typeof window !== "undefined" && window.__tnV2LedgerSync) || null;
   const priced = L.reduce((s, x) => s + (x.markets || []).filter((m) => m.o1 && m.o2).length, 0);
   const agg = {}; rep.forEach((r) => { const a = agg[r.window] = agg[r.window] || { n: 0, ll: 0 }; a.n += r.n; a.ll += r.logLoss * r.n; });
@@ -514,7 +519,7 @@ function tnV2LearningHtml() {
   const glance = `<div id="bbLearnGlance"><div class="bbg-h">At a glance</div><div class="bbg-g">
     <div class="bbg-t"><span>Predictions saved</span><b>${L.length}</b><i>${priced} market lines had both prices</i></div>
     <div class="bbg-t"><span>Settled</span><b>${settled.length}</b><i>graded from the official final · ${voided.length} void / retired kept apart</i></div>
-    <div class="bbg-t"><span>Waiting for results</span><b>${waiting.length} matches</b><i>checked every 10 min from 3 h after the start</i></div>
+    <div class="bbg-t"><span>Waiting for results</span><b>${waiting.length} matches</b><i>Sportradar final checked every 5 min from 45 min after the start</i></div>
     <div class="bbg-t"><span>Upcoming</span><b>${upcoming.length}</b><i>not started or still playing</i></div>
     <div class="bbg-t"><span>24/7 server settler</span><b>${settlerTxt[0]}</b><i>${settlerTxt[1]}</i></div>
     <div class="bbg-t"><span>History window in use</span><b>last ${W.window}</b><i>${tnV2Esc(W.why)}</i></div>
@@ -553,7 +558,7 @@ function tnV2ExportLedger() {
 }
 function tnV2LedgerHealth() {
   const L = tnV2LedgerLoad(), now = Date.now();
-  return { saved: L.length, settled: L.filter((x) => x.result).length, waiting: L.filter((x) => !x.result && now > x.start + 3 * 3600e3).length, window: tnV2PickWindow().window };
+  return { saved: L.length, settled: L.filter((x) => x.result).length, waiting: L.filter((x) => !x.result && now > x.start + 45 * 60e3).length, window: tnV2PickWindow().window };
 }
 
 /* ---------------- error page: copy everything / clear (as in the basketball app) ---------------- */

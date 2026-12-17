@@ -76,6 +76,8 @@ let sbMode = "ok", sbCalls = 0, gismoCalls = 0, books = [], bookReply = null; co
 /* Sportradar match_info replies in the real shape (see worker/sr.js): 22 in play, 23 ended 6-4 6-3, 24 ended but self-contradicting */
 const srm = (id, st, res, per) => ({ _id: id, status: { _id: st[0], name: st[1] }, result: res, periods: per, _dt: { uts: Math.floor((Date.now() - 3 * 3600e3) / 1000) }, teams: { home: { name: "Delta, D" }, away: { name: "Echo, E" } } });
 const SRM = { 22: srm(22, [9, "2nd set"], { home: 1, away: 0 }, { p1: { home: 6, away: 4 }, p2: { home: 2, away: 1 } }),
+  21: srm(21, [100, "Ended"], { home: 2, away: 1, winner: "home" }, { p1: { home: 6, away: 4 }, p2: { home: 3, away: 6 }, p3: { home: 6, away: 3 } }),
+  25: srm(25, [100, "Ended"], { home: 2, away: 0, winner: "home" }, { p1: { home: 6, away: 1 }, p2: { home: 6, away: 1 } }),
   23: srm(23, [100, "Ended"], { home: 2, away: 0, winner: "home" }, { p1: { home: 6, away: 4 }, p2: { home: 6, away: 3 } }),
   24: srm(24, [100, "Ended"], { home: 2, away: 1, winner: "home" }, { p1: { home: 6, away: 4 }, p2: { home: 6, away: 3 } }) };
 const byKind = {};
@@ -125,14 +127,24 @@ r = await call("/tn/picks?since=" + (now - 864e5)); ok("picks GET rows {sig,stat
 const rec = { eventId: "sr:match:21", start: now - 5 * 3600e3, at: now - 6 * 3600e3, markets: [{ k: "tg", line: 22.5, s1: 0.6 }], result: null };
 r = await post("/tn/ledger", { rows: [rec] }); ok("ledger POST", r.body.ok && r.body.stored === 1);
 
-/* ---- cron: ONE SportyBet request per run (snapshot first, then finals, then backfill) ---- */
-const sb0 = sbCalls; const cr = await cronPass(ENV, ctx);
-ok("run 1: the snapshot only, ONE request (a 100-row page), whole slate, complete", cr.log.job === "snapshot" && sbCalls === sb0 + 1 && listPages.join() === "100/1" && cr.log.snapshot.page === 1 && cr.log.snapshot.nPages === 1 && cr.log.snapshot.next === 1 && cr.log.snapshot.partial === false, JSON.stringify(cr.log));
+/* ---- cron: ONE SportyBet request (a snapshot page); finals and history from Sportradar ---- */
+/* the watch list as earlier runs would have left it: matches the snapshot listed, now started */
+{ const S = await import("../worker/store.js"); const w = (id, t, cat, tn, h, a) => ({ t, cat, tn, tid: "sr:tournament:9001", h, a, hid: "sr:competitor:" + id + "1", aid: "sr:competitor:" + id + "2" });
+  await S.putJson(ENV, "watch.json", { m: {
+    "sr:match:21": w(21, now - 5 * 3600e3, "Challenger", CH.tournament.name, "Alpha, Al", "Beta, Bo"),
+    "sr:match:22": w(22, now - 65 * 60e3, "Challenger", CH.tournament.name, "Gamma, G", "Delta, D"),
+    "sr:match:25": w(25, now - 5 * 3600e3, "ITF", "ITF M25 Test", "Itf, One", "Itf, Two"),
+    "sr:match:26": w(26, now - 20 * 60e3, "Challenger", CH.tournament.name, "Early, E", "Start, S"),
+    "sr:match:27": w(27, now - 3 * 86400e3, "Challenger", CH.tournament.name, "Old, O", "Gone, G") } }); }
+const sb0 = sbCalls, gz0 = gismoCalls; const cr = await cronPass(ENV, ctx);
+ok("run 1: ONE SportyBet request (a 100-row snapshot page), whole slate, complete", cr.log.job === "snapshot" && sbCalls === sb0 + 1 && listPages.join() === "100/1" && cr.log.snapshot.page === 1 && cr.log.snapshot.nPages === 1 && cr.log.snapshot.next === 1 && cr.log.snapshot.partial === false, JSON.stringify(cr.log));
 ok("cron built the snapshot from one list request", cr.ok && cr.log.snapshot.ok && cr.log.snapshot.n === 2 && cr.log.snapshot.pages === 1 && byKind.pcUpcomingEvents === 1, JSON.stringify(cr.log.snapshot));
-ok("run 1: no results request beside the snapshot", !cr.log.collect && !cr.log.backfill && !byKind.eventResultList, JSON.stringify(Object.keys(cr.log)));
+ok("SportyBet's results list is never read", !byKind.eventResultList);
+ok("harvest: the snapshot's matches are added to the watch list", cr.log.harvest.added === 2, JSON.stringify(cr.log.harvest));
+ok("harvest: asks Sportradar only for matches started over 1 h ago (21, 22, 25), drops 2-day-old ones", cr.log.harvest.asked === 3 && cr.log.harvest.finals === 2 && cr.log.harvest.watching === 4 && gismoCalls >= gz0 + 3, JSON.stringify(cr.log.harvest));
+ok("harvest stored one final (the ITF final is not allowed)", cr.log.harvest.newFinals === 1, JSON.stringify(cr.log.harvest));
 const cr2 = await cronPass(ENV, ctx);
-ok("run 2: snapshot fresh -> finals (collect) only, ONE request", cr2.log.job === "collect" && sbCalls === sb0 + 2 && byKind.eventResultList === 1 && byKind.pcUpcomingEvents === 1, JSON.stringify(cr2.log));
-ok("cron stored one final (the ITF final is dropped)", cr2.log.collect && cr2.log.collect.newFinals === 1, JSON.stringify(cr2.log.collect));
+ok("run 2: snapshot fresh -> no SportyBet request; the in-play match is not asked again within 15 min", cr2.log.job === null && sbCalls === sb0 + 1 && cr2.log.harvest.asked === 0, JSON.stringify(cr2.log));
 r = await call("/tn/picks"); const byS = Object.fromEntries(r.body.rows.map((x) => [x.sig, x]));
 ok("cron settled OVER 22.5 on 28 games -> win", byS["sig-1"].status === "win" && byS["sig-1"].actual === 28 && byS["sig-1"].settled > 0);
 ok("cron settled A -1.5 on +2 games -> win", byS["sig-2"].status === "win" && byS["sig-2"].actual === 2);
@@ -203,7 +215,8 @@ const lim = sbCalls;
 r = await post("/sporty/book", { selections: [leg("sr:match:77651972", "186", "4", "")] });
 ok("while paused: booking refused without touching SportyBet", r.status === 429 && sbCalls === lim && /paused/.test(r.body.reason));
 const c2 = await cronPass(ENV, ctx);
-ok("a booking pause does not stop the reads: the run's one request goes out, is refused, old snapshot kept", c2.log.job === "backfill" && sbCalls === lim + 1 && c2.log.backfill.error === "gate_limited" && (await call("/sporty/snapshot")).body.n === 2, JSON.stringify(c2.log));
+ok("a booking pause: the cron run still works (snapshot fresh, no SportyBet request), old snapshot kept", c2.log.job === null && sbCalls === lim && (await call("/sporty/snapshot")).body.n === 2, JSON.stringify(c2.log));
+{ const G = await import("../worker/gate.js"); const rr = await G.sbJson(ENV, "factsCenter/pcUpcomingEvents?x=1", { kind: "snapshot" }); ok("a refused read pauses the read lane", rr.error === "gate_limited"); }
 const lim2 = sbCalls; const c2b = await cronPass(ENV, ctx);
 ok("reads paused: the next run picks no job and sends nothing", sbCalls === lim2 && c2b.log.job === null && c2b.log.wait && c2b.log.wait.paused === true, JSON.stringify(c2b.log));
 r = await call("/sporty/live?ids=sr:match:22");
@@ -239,16 +252,19 @@ const k0 = Object.assign({}, byKind), sb1 = sbCalls; const c3 = await cronPass(E
 ok("next run with nothing due: no SportyBet request at all", c3.log.job === null && sbCalls === sb1, JSON.stringify(c3.log));
 const realNow = Date.now; Date.now = () => realNow() + 10 * 60e3;
 const c4 = await cronPass(ENV, ctx); Date.now = realNow; _resetLocalGate(); /* the gate stamped its next slot in the shifted clock */
-ok("10 min later: the snapshot only, one 100-row request", c4.log.job === "snapshot" && c4.log.snapshot.ok && sbCalls === sb1 + 1 && listPages.join() === "100/1,100/1" && byKind.eventResultList === k0.eventResultList, JSON.stringify(c4.log));
+ok("10 min later: the snapshot only, one 100-row request", c4.log.job === "snapshot" && c4.log.snapshot.ok && sbCalls === sb1 + 1 && listPages.filter((x) => x !== "null/null").join() === "100/1,100/1" && byKind.eventResultList === k0.eventResultList, JSON.stringify([c4.log.job, sbCalls - sb1, listPages, byKind]));
 { const B = await import("../worker/backend.js"), T = Date.UTC(2026, 11, 17, 17), M = 60e3;
-  const one = { pageAt: { 1: T }, nPages: 1, partial: false }, two = { pageAt: { 1: T, 2: T + 5 * M }, nPages: 2, partial: false };
+  const one = { pageAt: { 1: T }, nPages: 1, partial: false }, two = { pageAt: { 1: T, 2: T + 10 * M }, nPages: 2, partial: false };
   ok("schedule: no snapshot / partial snapshot -> snapshot", B.pickJob({}, null, T) === "snapshot" && B.pickJob({}, { pageAt: { 1: T }, nPages: 2, partial: true }, T + M) === "snapshot");
-  ok("schedule: 1 page -> refreshed every 10 min, the run between is free", B.pickJob({ lastCollect: T }, one, T + 5 * M) === "backfill" && B.pickJob({ lastCollect: T }, one, T + 10 * M) === "snapshot");
-  ok("schedule: 2 pages -> each refreshed every 15 min, one free run per cycle", B.pickJob({}, two, T + 10 * M) === "collect" && B.pickJob({}, two, T + 15 * M) === "snapshot");
-  ok("schedule: a collect window in progress continues before backfill", B.pickJob({ lastCollect: T, collectPage: 2 }, one, T + 5 * M) === "collect");
+  ok("schedule: 1 page at the 10-min floor -> refreshed every 10 min", B.pickJob({}, one, T + 5 * M, 10 * M) === null && B.pickJob({}, one, T + 10 * M, 10 * M) === "snapshot");
+  ok("schedule: 2 pages -> each page refreshed every 20 min", B.pickJob({}, two, T + 15 * M, 10 * M) === null && B.pickJob({}, two, T + 20 * M, 10 * M) === "snapshot");
   ok("slot: 5 min, or the gate's spacing rounded up to whole runs", B.slotOf(10e3) === 5 * M && B.slotOf(6 * M) === 10 * M && B.slotOf(15 * M) === 15 * M);
-  ok("schedule: a slower gate stretches the snapshot cycle (1 page, 10-min slot -> every 20 min)", B.pickJob({ lastCollect: T + 10 * M }, one, T + 15 * M, 10 * M) === "backfill" && B.pickJob({ lastCollect: T }, one, T + 20 * M, 10 * M) === "snapshot");
-  ok("schedule: backfill at most every 15 min", B.pickJob({ lastCollect: T + 4 * M, lastBackfill: T }, one, T + 5 * M) === null); }
+  const watch = {}; const snapX = { events: [{ id: "sr:match:1", t: T - 2 * 3600e3, cat: "Challenger", tn: "X", h: "A, A", a: "B, B" }, { id: "sr:match:2", t: T + 3600e3, cat: "WTA", tn: "Y", h: "C, C", a: "D, D" }] };
+  ok("watch: snapshot matches added once", B.watchAdd(watch, snapX, T) === 2 && B.watchAdd(watch, snapX, T) === 0);
+  ok("watch: only started > 1 h ago is due", B.watchDue(watch, T, 15).map((x) => x[0]).join() === "sr:match:1");
+  watch["sr:match:1"].c = T; ok("watch: re-asked no sooner than 15 min", B.watchDue(watch, T + 10 * M, 15).length === 0 && B.watchDue(watch, T + 15 * M, 15).length === 1);
+  const R = await import("../worker/results.js"); const tt = B.harvestTournament(watch["sr:match:1"], "sr:match:1", { st: "Ended", ss: "2:0", g: [[6, 3], [7, 6]] });
+  const row = R.compactEvent(tt.events[0], tt); ok("harvest row -> a stored final with category, tournament and sets", R.finalOf(row) && row.cat === "Challenger" && row.tn === "X" && row.h === "A, A" && R.finalOf(row).total === 22, JSON.stringify(row)); }
 
 /* PIN lock */
 const LENV = Object.assign({}, ENV, { TN_ENGINE_PIN: "4321" });
