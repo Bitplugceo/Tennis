@@ -236,7 +236,7 @@ function tnV2Explain(p, m) {
 }
 
 /* ---------------- SportyBet lines from the line snapshot [TN-SB-SNAP] ----------------
-   The worker's cron stores the whole tennis slate with all 9 SportyBet markets every 5 minutes; this reads THAT file
+   The worker's cron keeps the whole tennis slate with all 9 SportyBet markets (one list page per SportyBet request, at least 10 min apart); this reads THAT file
    (shared with fixtures, Auto Parlay and booking), so selecting or predicting a match never sends a request to SportyBet.
    The fixture and its lines come from the same snapshot by SportyBet event id, so the match is always the right one.
    An old snapshot still fills the lines (the age is shown): a moved line shows up in the booking code and is fixed by hand. */
@@ -524,7 +524,7 @@ function tnV2LearningHtml() {
     <p class="muted">Every prematch prediction from this device is saved with all four history windows, then graded from the official final. Nothing here changes a prediction except the window choice. Thresholds stay at their starting values until there is enough evidence to set them.</p>
     <div class="bar"><i style="width:${progress}%"></i></div>
     <div class="muted">Window learner · ${minN} of ${TN_V2.windowMinN} settled predictions per window (${progress}%)</div>
-    <div class="muted"><b>Worker</b> — settled 24/7 every 15 min from stored SportyBet finals · ${tnV2SyncText()}</div>
+    <div class="muted"><b>Worker</b> — settled 24/7 every 10 min from stored finals, else the Sportradar final · ${tnV2SyncText()}</div>
     <button type="button" onclick="Promise.all([tnV2LedgerSettle(), tnV2LedgerSync()]).then(()=>renderTracker())">Settle + sync now</button><button type="button" class="alt" onclick="tnV2ExportLedger()">Export ledger (.json)</button><button type="button" class="alt" onclick="copyText(tnV2LearningPageText())">Copy entire Learning page</button></section>`;
   const kpis = `<div class="grid">
     <div class="k">${info("settled", "Settled predictions tested")}<span class="k-label">Settled predictions tested</span><b>${settled.length}</b></div>

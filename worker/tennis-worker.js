@@ -136,6 +136,6 @@ export default {
       return json({ ok: false, error: "worker_exception", detail: String(e && e.message || e) }, 500);
     }
   },
-  /* every 15 minutes (wrangler.toml [triggers]) */
+  /* every 5 minutes (wrangler.toml [triggers]); each run sends at most one SportyBet request */
   async scheduled(event, env, ctx) { ctx.waitUntil(cronPass(env, ctx).catch((e) => console.log("tennis cron failed", String(e && e.message || e)))); },
 };

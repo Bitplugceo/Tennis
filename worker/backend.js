@@ -18,7 +18,7 @@
      /tn/history?name=&id=          {rows:[{id, t, lg, h, a, hid, aid, s, gender, bestOf}]} newest first
      /lock/v1/check?pin=            PIN gate (only when the TN_ENGINE_PIN secret is set)
 
-   Cron (every 5 min): rebuild the line snapshot; every 15 min store new finals and settle stored picks and ledger
+   Cron (every 5 min, at most one SportyBet request, 10 min apart): line snapshot pages, then finals; settles picks and ledger every 10 min from stored finals or Sportradar
    rows from validated finals; hourly backfill older finals; every 2 hours rebuild category stats + ratings + Elo.
    ITF, doubles and Simulated Reality are dropped everywhere (sb-lines.js leagueBlockReason). */
 import TNEngine from "../engine/tn-engine.js";
@@ -69,7 +69,7 @@ function rowToSporty(r) {
 }
 async function sportyRoute(sub, request, url, env, ctx, json) {
   const sb = (body, extra) => json(Object.assign({ bizCode: 10000, data: body }, extra || {}));
-  const noSnap = () => json({ bizCode: -1, error: "no_snapshot", message: "The line snapshot has not been built yet (the cron builds it every 5 minutes)." }, 503);
+  const noSnap = () => json({ bizCode: -1, error: "no_snapshot", message: "The line snapshot has not been built yet (the cron builds it page by page, one SportyBet request at least 10 minutes apart)." }, 503);
   if (sub === "snapshot") {
     const text = await loadSnapshotText(env); if (!text) return noSnap();
     return new Response(text, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
@@ -95,7 +95,7 @@ async function sportyRoute(sub, request, url, env, ctx, json) {
     const days = []; for (let t = Date.parse(utcDay(s) + "T00:00:00Z"); t <= e; t += DAY) days.push(utcDay(t));
     const rows = [...(await loadDays(env, days, new Map())).values()].filter((r) => r.t >= s && r.t <= e).sort((x, y) => x.t - y.t || (x.id < y.id ? -1 : 1));
     const slice = rows.slice((page - 1) * 100, page * 100);
-    return sb({ tournaments: [{ id: "stored", name: "stored finals", events: slice.map(rowToSporty) }], totalNum: rows.length }, { source: "stored finals (collected every 15 min)" });
+    return sb({ tournaments: [{ id: "stored", name: "stored finals", events: slice.map(rowToSporty) }], totalNum: rows.length }, { source: "stored finals (collected hourly)" });
   }
   if (sub === "live") {
     /* in-play scores for the tracked picks the page names (?ids=sr:match:1,sr:match:2), from Sportradar

@@ -231,6 +231,17 @@ const CB = {
   ok(r4.rep.length === 4 && r4.rep.every((r) => r.n === 220 && r.bookN === (r.window === 10 ? 220 : 0)), "report has one row per window with the bookmaker baseline on the default window");
   console.log("run time", res.ms.toFixed(0), "ms");
   console.log(res.rows.map((r) => r.join(" | ")).join("\n"));
+  /* Sportradar stats_team_lastx (REAL reply, 17 Dec 2026, trimmed): matches carry only ids; the join must
+     give them category, tournament, gender and surface, or the context filter keeps none (live bug: 0/10) */
+  const SRX = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "sr-lastx-389114.json"), "utf8")).doc[0].data;
+  const r8 = await page.evaluate((d) => {
+    const raw = d.matches.map(fromGismo).filter(Boolean);
+    const joined = tnGismoEnrich(d).map(fromGismo).filter(Boolean);
+    const target = tnHistoryTargetContext({ name: "Challenger - ATP Challenger Blumenau, Brazil Men Singles", cat: "Challenger" }, {});
+    return { raw: tnFilterRecentContext(raw, target).list.length, joined: tnFilterRecentContext(joined, target).list.length, lg: joined[0] && joined[0].lg, surface: joined[0] && joined[0].surface };
+  }, SRX);
+  ok(r8.raw === 0, "without the join no match passes the context filter (" + JSON.stringify(r8) + ")");
+  ok(r8.joined === 10 && r8.lg === "Challenger - ATP Challenger Blumenau, Brazil Men Singles" && r8.surface === "clay", "Sportradar join: 10 context matches with category, tournament and surface " + JSON.stringify(r8));
   await browser.close();
   console.log(`page tests: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
