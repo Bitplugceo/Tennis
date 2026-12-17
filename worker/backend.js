@@ -22,7 +22,7 @@
    rows from validated finals; hourly backfill older finals; every 2 hours rebuild category stats + ratings + Elo.
    ITF, doubles and Simulated Reality are dropped everywhere (sb-lines.js leagueBlockReason). */
 import TNEngine from "../engine/tn-engine.js";
-import { refreshSnapshot, loadSnapshot, loadSnapshotText, resultsWindow, liveOnly, bookSelections, cleanSelections, edgeGet, edgePut, SPORT } from "./sporty.js";
+import { refreshSnapshot, SNAPSHOT_KEY, loadSnapshot, loadSnapshotText, resultsWindow, liveOnly, bookSelections, cleanSelections, edgeGet, edgePut, SPORT } from "./sporty.js";
 import { leagueAllowed, sportyShape } from "./sb-lines.js";
 import { gateStatus, gateMode } from "./gate.js";
 import { getJson, putJson, update, list, hasStore } from "./store.js";
@@ -255,40 +255,64 @@ export async function rebuildDerived(env) {
   return { days: keys.length, matches: rows.length, cats: Object.keys(cats).length, players: Object.keys(ratings).length };
 }
 
-/* One cron pass (every 5 minutes). Each step is independent: a failure in one is recorded in meta and the next
-   still runs. SportyBet requests per pass: 2-3 for the snapshot, plus 1-8 every 15 min for results, plus up
-   to 5 once an hour for backfill. All of them go through the gate (10 s apart, paused on any rate-limit answer). */
-const COLLECT_EVERY = 14 * 60e3, BACKFILL_EVERY = 55 * 60e3, BACKFILL_PAGES = 5;
+/* One cron pass (every 5 minutes) sends AT MOST ONE SportyBet request. Live runs on 17 Dec 2026 showed that
+   SportyBet refuses (bizCode 19411) the second request of a run, whether it came 10 s or 30 s after the
+   first, while a single request every 5-15 min was answered. So each run picks one job, in this order:
+     1. snapshot: a list page is due when a page is missing, or when the oldest page is older than
+        (pages + 1) x 5 min - with 1 page that is every 10 min, with 2 pages every 15 min, always leaving
+        one run in each cycle for the jobs below
+     2. collect: one page of the last 8 h of results (finals for settlement), a full window every 15 min
+     3. backfill: one page of older days (history, ratings, Elo), at most every 15 min
+   Settlement and the derived tables use stored data only and run whenever due. */
+const COLLECT_EVERY = 15 * 60e3, BACKFILL_EVERY = 15 * 60e3, COLLECT_HOURS = 8, RUN_MS = 5 * 60e3;
+export function snapshotDue(snap, now) {
+  if (!snap || !snap.pageAt || snap.partial) return true;
+  const oldest = Math.min(...Object.values(snap.pageAt));
+  return now - oldest >= ((snap.nPages || 1) + 1) * RUN_MS - 30e3; /* 30 s slack for cron start jitter */
+}
+function backfillStart(meta, now) { return meta.backfillCur ? Date.parse(meta.backfillCur + "T00:00:00Z") : Date.parse(utcDay(now - 2 * DAY) + "T00:00:00Z"); }
+export function pickJob(meta, snap, now) {
+  if (snapshotDue(snap, now)) return "snapshot";
+  if ((meta.collectPage || 1) > 1 || !meta.lastCollect || now - meta.lastCollect >= COLLECT_EVERY) return "collect";
+  if (backfillStart(meta, now) > now - BACKFILL_DAYS * DAY && (meta.backfillEmpty || 0) < 3 && (!meta.lastBackfill || now - meta.lastBackfill >= BACKFILL_EVERY)) return "backfill";
+  return null;
+}
 export async function cronPass(env, ctx) {
   if (!hasStore(env)) return { ok: false, error: "no_store" };
   const meta = (await getJson(env, "meta.json", {})).value || {}; const now = Date.now(); const log = {};
-  try { const r = await refreshSnapshot(env, meta); log.snapshot = r; if (r.ok) meta.lastSnapshot = now; meta.lastSnapshotErr = r.ok ? (r.partial ? "partial" : null) : (r.error || "failed"); }
-  catch (e) { log.snapshot = { error: String(e && e.message || e) }; meta.lastSnapshotErr = log.snapshot.error; }
-  /* one snapshot page per run, then collect OR backfill (never both in the same run) */
-  let collected = false;
-  if (!meta.lastCollect || now - meta.lastCollect >= COLLECT_EVERY) {
-    collected = true;
-    try { const w = Math.floor(now / 300e3) * 300e3; const r = await resultsWindow(env, w - 12 * 3600e3, w + 300e3, 8, { kind: "results", reuseMs: 60e3, maxWaitMs: 120e3 }); log.collect = Object.assign({ pages: r.pages, error: r.error }, await storeRows(env, r.tournaments)); if (r.pages) meta.lastCollect = now; meta.lastCollectErr = r.error || null; }
-    catch (e) { log.collect = { error: String(e && e.message || e) }; meta.lastCollectErr = log.collect.error; }
+  const snap = (await getJson(env, SNAPSHOT_KEY, null)).value;
+  const job = pickJob(meta, snap, now); log.job = job;
+  if (job === "snapshot") {
+    try { const r = await refreshSnapshot(env, meta, snap); log.snapshot = r; if (r.ok) meta.lastSnapshot = now; meta.lastSnapshotErr = r.ok ? (r.partial ? "partial" : null) : (r.error || "failed"); }
+    catch (e) { log.snapshot = { error: String(e && e.message || e) }; meta.lastSnapshotErr = log.snapshot.error; }
+  }
+  if (job === "collect") {
+    try {
+      if (!meta.collectWin || (meta.collectPage || 1) <= 1) { const w = Math.floor(now / RUN_MS) * RUN_MS; meta.collectWin = [w - COLLECT_HOURS * 3600e3, w + RUN_MS]; meta.collectPage = 1; }
+      const page = meta.collectPage;
+      const r = await resultsWindow(env, meta.collectWin[0], meta.collectWin[1], 1, { kind: "results", reuseMs: 60e3, maxWaitMs: 120e3, fromPage: page });
+      log.collect = Object.assign({ page, pages: r.pages, total: r.totalNum, error: r.error }, await storeRows(env, r.tournaments));
+      if (!r.error) { if (r.complete) { meta.lastCollect = now; meta.collectPage = 1; meta.collectWin = null; } else meta.collectPage = page + 1; }
+      meta.lastCollectErr = r.error || null;
+    } catch (e) { log.collect = { error: String(e && e.message || e) }; meta.lastCollectErr = log.collect.error; }
     try { log.settle = await settleStored(env); meta.lastSettle = now; } catch (e) { log.settle = { error: String(e && e.message || e) }; }
   }
-  if (!collected && (!meta.lastBackfill || now - meta.lastBackfill >= BACKFILL_EVERY)) {
+  if (job === "backfill") {
     try {
-      /* walk back one UTC day at a time, BACKFILL_PAGES pages per pass, resuming at meta.backfillPage */
-      const dayStart = meta.backfillCur ? Date.parse(meta.backfillCur + "T00:00:00Z") : Date.parse(utcDay(now - 2 * DAY) + "T00:00:00Z");
-      if (dayStart > now - BACKFILL_DAYS * DAY && (meta.backfillEmpty || 0) < 3) {
-        const from = meta.backfillPage || 1;
-        const r = await resultsWindow(env, dayStart, dayStart + DAY, BACKFILL_PAGES, { kind: "backfill", reuseMs: 0, maxWaitMs: 120e3, fromPage: from });
-        const s = await storeRows(env, r.tournaments); meta.lastBackfill = now;
-        log.backfill = Object.assign({ day: utcDay(dayStart), fromPage: from, pages: r.pages, total: r.totalNum, error: r.error }, s);
-        if (!r.error) {
-          if (r.complete) { meta.backfillDay = utcDay(dayStart); meta.backfillCur = utcDay(dayStart - DAY); meta.backfillPage = 1; meta.backfillEmpty = r.totalNum ? 0 : (meta.backfillEmpty || 0) + 1; }
-          else meta.backfillPage = from + r.pages;
-        }
+      /* walk back one UTC day at a time, one page per run, resuming at meta.backfillPage */
+      const dayStart = backfillStart(meta, now), from = meta.backfillPage || 1;
+      const r = await resultsWindow(env, dayStart, dayStart + DAY, 1, { kind: "backfill", reuseMs: 0, maxWaitMs: 120e3, fromPage: from });
+      const st = await storeRows(env, r.tournaments); meta.lastBackfill = now;
+      log.backfill = Object.assign({ day: utcDay(dayStart), page: from, pages: r.pages, total: r.totalNum, error: r.error }, st);
+      if (!r.error) {
+        if (r.complete) { meta.backfillDay = utcDay(dayStart); meta.backfillCur = utcDay(dayStart - DAY); meta.backfillPage = 1; meta.backfillEmpty = r.totalNum ? 0 : (meta.backfillEmpty || 0) + 1; }
+        else meta.backfillPage = from + r.pages;
       }
     } catch (e) { log.backfill = { error: String(e && e.message || e) }; }
   }
-  if (!meta.derivedAt || now - meta.derivedAt > DERIVED_EVERY) { try { log.derived = await rebuildDerived(env); meta.derivedAt = now; } catch (e) { log.derived = { error: String(e && e.message || e) }; } }
+  /* derived tables every 2 h; sooner while they are still empty and this run stored the first finals */
+  const fresh = ((log.collect && log.collect.newFinals) || 0) + ((log.backfill && log.backfill.newFinals) || 0);
+  if (!meta.derivedAt || now - meta.derivedAt > DERIVED_EVERY || (fresh && !(meta.derivedN > 0))) { try { log.derived = await rebuildDerived(env); meta.derivedAt = now; meta.derivedN = log.derived.matches || 0; } catch (e) { log.derived = { error: String(e && e.message || e) }; } }
   meta.lastPass = now; meta.lastLog = log; await putJson(env, "meta.json", meta);
   return { ok: true, log };
 }
@@ -308,7 +332,7 @@ export async function backendRoute(request, url, env, ctx, json) {
     const meta = hasStore(env) ? (await getJson(env, "meta.json", {})).value || {} : {};
     const snap = await loadSnapshot(env); let gate = null; try { gate = await gateStatus(env); } catch (e) { gate = { error: String(e && e.message || e) }; }
     const snapInfo = snap ? { at: snap.at, ageMs: Date.now() - snap.at, n: snap.n, pages: snap.pages, totalNum: snap.totalNum, partial: !!snap.partial, nPages: snap.nPages || null, pageSize: snap.pageSize || null, next: snap.next || null, newestAt: snap.newestAt || null, skipped: snap.skipped, issues: (snap.issues || []).length } : null;
-    return json({ ok: true, store: hasStore(env), locked: !!pinOf(env), gateMode: gateMode(env), gate, snapshot: snapInfo, lastPass: meta.lastPass || null, lastSnapshot: meta.lastSnapshot || null, lastSnapshotErr: meta.lastSnapshotErr || null, lastCollect: meta.lastCollect || null, lastCollectErr: meta.lastCollectErr || null, lastSettle: meta.lastSettle || null, backfilledTo: meta.backfillDay || null, derivedAt: meta.derivedAt || null, lastLog: meta.lastLog || null });
+    return json({ ok: true, store: hasStore(env), locked: !!pinOf(env), gateMode: gateMode(env), gate, snapshot: snapInfo, lastPass: meta.lastPass || null, lastJob: (meta.lastLog && meta.lastLog.job) || null, listPageSize: meta.snapSize || null, collectPage: meta.collectPage || null, lastSnapshot: meta.lastSnapshot || null, lastSnapshotErr: meta.lastSnapshotErr || null, lastCollect: meta.lastCollect || null, lastCollectErr: meta.lastCollectErr || null, lastSettle: meta.lastSettle || null, backfilledTo: meta.backfillDay || null, derivedAt: meta.derivedAt || null, lastLog: meta.lastLog || null });
   }
   if (p === "/tn/cats") {
     const d = hasStore(env) ? await derived(env) : null; const cats = {};

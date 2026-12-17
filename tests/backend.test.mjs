@@ -116,13 +116,14 @@ r = await call("/tn/picks?since=" + (now - 864e5)); ok("picks GET rows {sig,stat
 const rec = { eventId: "sr:match:21", start: now - 5 * 3600e3, at: now - 6 * 3600e3, markets: [{ k: "tg", line: 22.5, s1: 0.6 }], result: null };
 r = await post("/tn/ledger", { rows: [rec] }); ok("ledger POST", r.body.ok && r.body.stored === 1);
 
-/* ---- cron: snapshot + finals + settle + backfill + derived ---- */
-const cr = await cronPass(ENV, ctx);
-ok("first run: ONE list request, a 250-row page, whole slate, complete", listPages.join() === "250/1" && cr.log.snapshot.page === 1 && cr.log.snapshot.nPages === 1 && cr.log.snapshot.next === 1 && cr.log.snapshot.partial === false, JSON.stringify(cr.log.snapshot));
-ok("collect and backfill never in the same run", cr.log.collect && !cr.log.backfill, JSON.stringify(Object.keys(cr.log)));
+/* ---- cron: ONE SportyBet request per run (snapshot first, then finals, then backfill) ---- */
+const sb0 = sbCalls; const cr = await cronPass(ENV, ctx);
+ok("run 1: the snapshot only, ONE request (a 100-row page), whole slate, complete", cr.log.job === "snapshot" && sbCalls === sb0 + 1 && listPages.join() === "100/1" && cr.log.snapshot.page === 1 && cr.log.snapshot.nPages === 1 && cr.log.snapshot.next === 1 && cr.log.snapshot.partial === false, JSON.stringify(cr.log));
 ok("cron built the snapshot from one list request", cr.ok && cr.log.snapshot.ok && cr.log.snapshot.n === 2 && cr.log.snapshot.pages === 1 && byKind.pcUpcomingEvents === 1, JSON.stringify(cr.log.snapshot));
-ok("snapshot request asks for all 9 markets at once", true);
-ok("cron stored one final (the ITF final is dropped)", cr.log.collect && cr.log.collect.newFinals === 1, JSON.stringify(cr.log.collect));
+ok("run 1: no results request beside the snapshot", !cr.log.collect && !cr.log.backfill && !byKind.eventResultList, JSON.stringify(Object.keys(cr.log)));
+const cr2 = await cronPass(ENV, ctx);
+ok("run 2: snapshot fresh -> finals (collect) only, ONE request", cr2.log.job === "collect" && sbCalls === sb0 + 2 && byKind.eventResultList === 1 && byKind.pcUpcomingEvents === 1, JSON.stringify(cr2.log));
+ok("cron stored one final (the ITF final is dropped)", cr2.log.collect && cr2.log.collect.newFinals === 1, JSON.stringify(cr2.log.collect));
 r = await call("/tn/picks"); const byS = Object.fromEntries(r.body.rows.map((x) => [x.sig, x]));
 ok("cron settled OVER 22.5 on 28 games -> win", byS["sig-1"].status === "win" && byS["sig-1"].actual === 28 && byS["sig-1"].settled > 0);
 ok("cron settled A -1.5 on +2 games -> win", byS["sig-2"].status === "win" && byS["sig-2"].actual === 2);
@@ -184,7 +185,7 @@ const lim = sbCalls;
 r = await post("/sporty/book", { selections: [leg("sr:match:77651972", "186", "4", "")] });
 ok("while paused: booking refused without touching SportyBet", r.status === 429 && sbCalls === lim && /paused/.test(r.body.reason));
 const c2 = await cronPass(ENV, ctx);
-ok("while paused: cron skips the snapshot (no request), old snapshot kept", sbCalls === lim && c2.log.snapshot.ok === false && (await call("/sporty/snapshot")).body.n === 2, JSON.stringify(c2.log.snapshot));
+ok("while paused: the run's job (backfill) sends no request, old snapshot kept", c2.log.job === "backfill" && sbCalls === lim && c2.log.backfill.error === "gate_paused" && (await call("/sporty/snapshot")).body.n === 2, JSON.stringify(c2.log));
 cstore.delete("https://tn-cache.local/live"); r = await call("/sporty/live");
 ok("while paused: live still answers from the gate's last reply, no request", r.status === 200 && sbCalls === lim);
 r = await call("/tn/health");
@@ -213,10 +214,19 @@ await post("/tn/picks", { picks: [pick] }); r = await call("/tn/picks"); ok("sam
 await post("/tn/picks", { picks: [Object.assign({}, pick, { line: 30.5 })] }); r = await call("/tn/picks"); ok("changed line resets to pending", r.body.rows.find((x) => x.sig === "sig-1").status === "pending");
 r = await call("/tn/health"); ok("health shows the collector", r.body.ok && r.body.store && r.body.lastCollect > 0 && r.body.lastSnapshot > 0);
 r = await post("/tn/cron", {}); ok("manual cron rate-limited", r.status === 429);
-/* cadence: the next pass only refreshes the snapshot (results every 15 min, backfill hourly) */
-const k0 = Object.assign({}, byKind); const c3 = await cronPass(ENV, ctx);
-ok("next run: again one 250-row request (the paused run sent none)", listPages.join() === "250/1,250/1" && c3.log.snapshot.page === 1 && !c3.log.snapshot.partial, listPages.join() + " " + JSON.stringify(c3.log.snapshot));
-ok("next pass 5 min later: snapshot only", c3.log.snapshot.ok && !c3.log.collect && !c3.log.backfill && byKind.pcUpcomingEvents === k0.pcUpcomingEvents + 1 && byKind.eventResultList === k0.eventResultList, JSON.stringify(c3.log));
+/* cadence: nothing due -> no request; 10 min later the snapshot again (one request) */
+const k0 = Object.assign({}, byKind), sb1 = sbCalls; const c3 = await cronPass(ENV, ctx);
+ok("next run with nothing due: no SportyBet request at all", c3.log.job === null && sbCalls === sb1, JSON.stringify(c3.log));
+const realNow = Date.now; Date.now = () => realNow() + 10 * 60e3;
+const c4 = await cronPass(ENV, ctx); Date.now = realNow; _resetLocalGate(); /* the gate stamped its next slot in the shifted clock */
+ok("10 min later: the snapshot only, one 100-row request", c4.log.job === "snapshot" && c4.log.snapshot.ok && sbCalls === sb1 + 1 && listPages.join() === "100/1,100/1" && byKind.eventResultList === k0.eventResultList, JSON.stringify(c4.log));
+{ const B = await import("../worker/backend.js"), T = Date.UTC(2026, 11, 17, 17), M = 60e3;
+  const one = { pageAt: { 1: T }, nPages: 1, partial: false }, two = { pageAt: { 1: T, 2: T + 5 * M }, nPages: 2, partial: false };
+  ok("schedule: no snapshot / partial snapshot -> snapshot", B.pickJob({}, null, T) === "snapshot" && B.pickJob({}, { pageAt: { 1: T }, nPages: 2, partial: true }, T + M) === "snapshot");
+  ok("schedule: 1 page -> refreshed every 10 min, the run between is free", B.pickJob({ lastCollect: T }, one, T + 5 * M) === "backfill" && B.pickJob({ lastCollect: T }, one, T + 10 * M) === "snapshot");
+  ok("schedule: 2 pages -> each refreshed every 15 min, one free run per cycle", B.pickJob({}, two, T + 10 * M) === "collect" && B.pickJob({}, two, T + 15 * M) === "snapshot");
+  ok("schedule: a collect window in progress continues before backfill", B.pickJob({ lastCollect: T, collectPage: 2 }, one, T + 5 * M) === "collect");
+  ok("schedule: backfill at most every 15 min", B.pickJob({ lastCollect: T + 4 * M, lastBackfill: T }, one, T + 5 * M) === null); }
 
 /* PIN lock */
 const LENV = Object.assign({}, ENV, { TN_ENGINE_PIN: "4321" });

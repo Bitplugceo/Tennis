@@ -12,6 +12,14 @@ The worker downloads the whole tennis slate from SportyBet **once every 5 minute
 
 The first live cron run read page 1 (183 matches listed, 18 kept after dropping 68 ITF, 11 doubles and 3 simulated). Page 2, sent 10 s later, got `{"bizCode":19411,"message":"Rate limit exceeded. Please try again later. Constantly refreshing will result in a longer timeout."}`. The next try read page 1 at 16:25 (clean) and page 2 at 16:30, five minutes later: page 2 was refused again. So the cron now sends **one** list request per run and asks for a **250-row page**, which holds the whole non-live slate (183–188 matches listed that day, ITF included) in a single request. If SportyBet serves fewer rows than asked (a page-size cap), page 1 shows the real size and the runs read the pages in turn, one per run, merged into the stored snapshot (`mergeSnapshotPage` in `worker/sb-lines.js`). If SportyBet refuses the 250-row page with an error that is not a rate limit, the next runs use 100-row pages.
 
+At 16:45 the 250-row page was answered with bizCode 19000 "Invalid" (SportyBet accepts at most 100 rows), and the results request sent 30 s later in the same run was refused with 19411. The worker switched itself back to 100-row pages. Taken together (refused: the second request of a run at 10 s and at 30 s, and a page sent 5 min after two answered requests; answered: single requests after 5-15 min of quiet), **each cron run now sends at most one SportyBet request**:
+
+1. **snapshot page** when a page is missing, or the oldest page is older than (pages + 1) × 5 min: 1 page → every 10 min, 2 pages → each page every 15 min
+2. otherwise **one page of finals** (last 8 h) for settlement, a full window every 15 min
+3. otherwise **one page of older days** (history, ratings, Elo), at most every 15 min
+
+That is at most 12 requests an hour (288 a day), plus Book presses and live scores. `/tn/health` shows `lastJob`, `listPageSize`, the gate's current spacing and the last refusal SportyBet sent.
+
 How pages are merged when there is more than one:
 
 - the page just read replaces what was stored from that page number; the other pages stay
@@ -31,9 +39,9 @@ Every SportyBet request goes through one gate (`worker/gate.js`, a Cloudflare Du
 
 | Job | When | Requests |
 |---|---|---|
-| Line snapshot (all 9 markets in one list request, 100 matches per page) | every 5 min (cron) | **1 per run** (288 a day): one 250-row page; if SportyBet caps the size, one page per run with the others kept from earlier runs |
-| Finals for settlement | every 15 min (cron) | 1–8 per run, usually 3–4 |
-| Older finals (backfill, 5 pages) | once an hour, never in the same run as the finals collection | up to 5 |
+| Line snapshot (all 9 markets in one list request, 100 matches per page) | every 5 min (cron) | 1 per run when due (see the order above); 100-row pages, the other pages kept from earlier runs |
+| Finals for settlement | a full 8 h window every 15 min (cron), one page per run | 1 per run that has no snapshot page due |
+| Older finals (backfill) | one page per free run, at most every 15 min | 1 |
 | Live scores (only while a tracked pick is in play) | at most once per 90 s for everyone | 1–2 |
 | Booking | when you press Book | 1 per booking code |
 

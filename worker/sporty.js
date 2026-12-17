@@ -14,20 +14,19 @@ export { tournamentsOf };
 
 /* ---------- the line snapshot: the whole tennis slate with all 9 markets, built by the cron only ---------- */
 export const SNAPSHOT_KEY = "sb/snapshot.json";
-export const SNAP_BIG_PAGE = 250;
-export async function refreshSnapshot(env, meta) {
-  /* one list request per run. SportyBet answered "Rate limit exceeded" to page 2 both times it was asked
-     (10 s and 5 min after page 1), so the run asks for ONE big page (250 rows) that holds the whole
-     non-live slate. If SportyBet caps the page size, the snapshot records the real size and the runs
-     read the pages in turn instead (see mergeSnapshotPage). meta.snapSize = 100 after a big page is refused. */
+export const SNAP_PAGE = 100; /* SportyBet's largest page: 250 was answered with bizCode 19000 "Invalid" (17 Dec 2026, 16:45 UTC) */
+export async function refreshSnapshot(env, meta, stored) {
+  /* ONE list request per call: SportyBet refused (bizCode 19411) a second request sent 10 s or 30 s after the
+     first. The cron calls this at most once per run; pages are read in turn across runs and merged by
+     mergeSnapshotPage. meta.snapSize can force a smaller page if SportyBet ever refuses this size. */
   const m = meta || {};
-  const prev = hasStore(env) ? (await getJson(env, SNAPSHOT_KEY, null)).value : null;
-  const size = m.snapSize || (prev && prev.pageSize) || SNAP_BIG_PAGE;
+  const prev = stored !== undefined ? stored : hasStore(env) ? (await getJson(env, SNAPSHOT_KEY, null)).value : null;
+  const size = m.snapSize || (prev && prev.pageSize) || SNAP_PAGE;
   const same = prev && (prev.pageSize || 100) === size, nPrev = same && prev.nPages ? prev.nPages : 1;
   const page = same && prev.next >= 1 && prev.next <= nPrev ? prev.next : 1;
   const r = await sbJson(env, "factsCenter/pcUpcomingEvents?sportId=" + encodeURIComponent(SPORT) + "&marketId=" + SB_MARKET_IDS.join(",") + "&pageSize=" + size + "&pageNum=" + page, { kind: "snapshot", reuseMs: 0, maxWaitMs: 120e3 });
   if (!r.body) {
-    if (size > 100 && /^sportybet_(bizcode|http)/.test(String(r.error || ""))) m.snapSize = 100; /* big page refused (not a rate limit): page through 100s */
+    if (size > 50 && /^sportybet_bizcode_19000/.test(String(r.error || ""))) m.snapSize = 50; /* page size refused as "Invalid" (not a rate limit): smaller pages */
     return { ok: false, page, pageSize: size, error: r.error, reason: r.reason, retryAt: r.retryAt };
   }
   const snap = mergeSnapshotPage(prev, r.body, page, r.at || Date.now(), size);
