@@ -35,3 +35,9 @@ export async function list(env, prefix) {
   do { const r = await env.BRAIN_BUCKET.list({ prefix: PREFIX + prefix, cursor }); (r.objects || []).forEach((o) => out.push(o.key.slice(PREFIX.length))); cursor = r.truncated ? r.cursor : undefined; } while (cursor);
   return out;
 }
+/* delete keys (each under PREFIX), at most 1000 per R2 call */
+export async function remove(env, keys) {
+  if (!hasStore(env) || !keys.length) return 0;
+  for (let i = 0; i < keys.length; i += 1000) await env.BRAIN_BUCKET.delete(keys.slice(i, i + 1000).map((k) => PREFIX + k));
+  return keys.length;
+}

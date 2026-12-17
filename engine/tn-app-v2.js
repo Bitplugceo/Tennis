@@ -340,7 +340,8 @@ function tnV2Grade(p, actual) {
 /* ---------------- prediction ledger: every prematch prediction, graded after the match ---------------- */
 const TN_V2_LEDGER_KEY = "TN_V2_LEDGER";
 function tnV2LedgerLoad() { try { return JSON.parse(localStorage.getItem(TN_V2_LEDGER_KEY) || "[]") || []; } catch (_e) { return []; } }
-function tnV2LedgerSave(a) { try { localStorage.setItem(TN_V2_LEDGER_KEY, JSON.stringify(a.slice(-3000))); } catch (_e) {} }
+/* the ledger keeps 180 days (the worker's LEDGER_KEEP_DAYS) and at most 3000 matches */
+function tnV2LedgerSave(a) { const cut = Date.now() - 180 * 864e5; try { localStorage.setItem(TN_V2_LEDGER_KEY, JSON.stringify(a.filter((x) => !(Number(x && x.start) > 0 && Number(x.start) < cut)).slice(-3000))); } catch (_e) {} }
 function tnV2LedgerRecord(lg, A, B, m, rows, inputs) {
   const f = AppState.fixture; if (TN_TEST_MODE || !f || !f.eventId || Number(f.start) <= Date.now()) return;
   const L = tnV2LedgerLoad(); const i = L.findIndex((x) => x.eventId === String(f.eventId));

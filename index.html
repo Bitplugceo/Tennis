@@ -6361,19 +6361,27 @@ function trackerLoad() { /* MERGE, never replace: memory + stored copy + backup 
     try { bak = tnParseSnap(localStorage.getItem(TN_TRACKER_BAK_KEY)); } catch (_e) {}
     if (rawMain && main === null) { try { localStorage.setItem(TN_TRACKER_CORRUPT_KEY, rawMain); } catch (_e) {} addIssue("Stored tracker copy was unreadable; kept a raw copy and restored from the backup / worker."); }
     g_tnPersist.source = main ? "stored copy" + (bak ? " + backup" : "") : bak ? "backup copy" : "empty (worker / IndexedDB restore)";
-    const r1 = tnMergeInto(main || []), r2 = tnMergeInto(bak || []); tnSyncFp();
-    const disk = new Map((main || []).map((p) => [p.signature, p])); let dirty = !main || (rawMain && main === null);
+    const r1 = tnMergeInto(main || []), r2 = tnMergeInto(bak || []); const pruned = tnPruneOldPicks(); tnSyncFp();
+    const disk = new Map((main || []).map((p) => [p.signature, p])); let dirty = !main || (rawMain && main === null) || pruned > 0;
     g_tracker.picks.forEach((p) => { const o = disk.get(p.signature); if (!o || tnFp(o) !== tnFp(p) || (Number(o.rev) || 0) !== (Number(p.rev) || 0)) dirty = true; });
     if (dirty && g_tracker.picks.length) trackerSave(); /* self-heal: persist the merged list (deleted + duplicate rows gone, missing rows back) */
     return { added: r1.added + r2.added, replaced: r1.replaced + r2.replaced };
   } catch (e) { engineDebug("trackerLoad failed — in-memory picks kept", { error: String((e && e.message) || e) }); /* NEVER fail open: the old code turned any error into an empty list */ }
   finally { g_tnLoadBusy = false; }
 }
+/* [TN-KEEP] Picks are not kept forever: a pick whose match is more than TN_PICKS_KEEP_DAYS old is dropped from this
+   device, the same rule the worker applies to its copy (PICKS_KEEP_DAYS in worker/backend.js), so neither side brings it back. */
+const TN_PICKS_KEEP_DAYS = 120;
+function tnPruneOldPicks() {
+  const cut = Date.now() - TN_PICKS_KEEP_DAYS * 864e5, n = g_tracker.picks.length;
+  g_tracker.picks = g_tracker.picks.filter((p) => { const t = Number(p && (p.eventDate || p.createdAt)); return !(t > 0 && t < cut); });
+  return n - g_tracker.picks.length;
+}
 function trackerSave() {
   g_tracker.picks.forEach(leanFix); trackerDebug("tracker save", { picks: g_tracker.picks.length, testMode: !!TN_TEST_MODE }); if (TN_TEST_MODE) return;
   tnStampRevs();
   try { tnTombReload(); const disk = tnParseSnap(localStorage.getItem(TRACKER_KEY)); if (disk) { const r = tnMergeInto(disk); if (r.added || r.replaced) engineDebug("save: merged newer stored picks (stale writer prevented)", r); } } catch (_e) {} /* merge-on-write: a stale tab can no longer overwrite newer data */
-  tnSyncFp();
+  tnPruneOldPicks(); tnSyncFp();
   const payload = JSON.stringify({ v: 2, savedAt: Date.now(), picks: g_tracker.picks });
   const write = () => { localStorage.setItem(TRACKER_KEY, payload); if (localStorage.getItem(TRACKER_KEY) !== payload) throw new Error("read-back mismatch (storage did not keep the write)"); };
   let localOk = false, err = "";
@@ -8113,7 +8121,8 @@ function tnV2Grade(p, actual) {
 /* ---------------- prediction ledger: every prematch prediction, graded after the match ---------------- */
 const TN_V2_LEDGER_KEY = "TN_V2_LEDGER";
 function tnV2LedgerLoad() { try { return JSON.parse(localStorage.getItem(TN_V2_LEDGER_KEY) || "[]") || []; } catch (_e) { return []; } }
-function tnV2LedgerSave(a) { try { localStorage.setItem(TN_V2_LEDGER_KEY, JSON.stringify(a.slice(-3000))); } catch (_e) {} }
+/* the ledger keeps 180 days (the worker's LEDGER_KEEP_DAYS) and at most 3000 matches */
+function tnV2LedgerSave(a) { const cut = Date.now() - 180 * 864e5; try { localStorage.setItem(TN_V2_LEDGER_KEY, JSON.stringify(a.filter((x) => !(Number(x && x.start) > 0 && Number(x.start) < cut)).slice(-3000))); } catch (_e) {} }
 function tnV2LedgerRecord(lg, A, B, m, rows, inputs) {
   const f = AppState.fixture; if (TN_TEST_MODE || !f || !f.eventId || Number(f.start) <= Date.now()) return;
   const L = tnV2LedgerLoad(); const i = L.findIndex((x) => x.eventId === String(f.eventId));

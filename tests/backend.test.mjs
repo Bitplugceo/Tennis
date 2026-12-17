@@ -110,6 +110,7 @@ const BUCKET = {
   async get(k) { const o = objs.get(k); return o ? { etag: o.etag, text: async () => o.body } : null; },
   async put(k, body, opts) { const cur = objs.get(k); if (opts && opts.onlyIf && opts.onlyIf.etagMatches && (!cur || cur.etag !== opts.onlyIf.etagMatches)) return null; const o = { body: String(body), etag: "e" + (++etagN) }; objs.set(k, o); return { etag: o.etag }; },
   async list(o) { return { objects: [...objs.keys()].filter((k) => k.startsWith(o.prefix)).map((key) => ({ key })), truncated: false }; },
+  async delete(ks) { [].concat(ks).forEach((k) => objs.delete(k)); },
 };
 const W = (await import("../worker/tennis-worker.js")).default;
 const { cronPass } = await import("../worker/backend.js");
@@ -298,6 +299,16 @@ r = await lcall("/sporty/book", { method: "POST", headers: { "Content-Type": "ap
 r = await lcall("/tn/picks"); ok("reads stay open", r.status === 200 && r.body.ok);
 r = await lcall("/lock/v1/check?token=" + tok); ok("token check", r.body.valid === true);
 r = await call("/tn/picks", { method: "GET" }, { CLOUDBET_API_KEY: "TESTKEY" }); ok("no R2 binding -> 503 no_store", r.status === 503 && r.body.error === "no_store");
+
+/* nothing grows forever: old finished-match files and long-inactive players are deleted */
+{ const B = await import("../worker/backend.js"), S = await import("../worker/store.js"), now = Date.UTC(2026, 11, 17, 12), D = 864e5;
+  const day = (n) => new Date(now - n * D).toISOString().slice(0, 10);
+  ok("keep: finals older than 130 days are picked for deletion", JSON.stringify(B.oldFinalsKeys(["finals/" + day(200) + ".json", "finals/" + day(131) + ".json", "finals/" + day(129) + ".json", "finals/" + day(1) + ".json", "derived.json"], now)) === JSON.stringify(["finals/" + day(200) + ".json", "finals/" + day(131) + ".json"]));
+  const p = { old: [{ t: now - 400 * D }, { t: now - 380 * D }], recent: [{ t: now - 400 * D }, { t: now - 3 * D }], empty: [] };
+  ok("keep: a player inactive for over a year is dropped", B.prunePlayers(p, now) === 2 && Object.keys(p).join() === "recent");
+  await S.putJson(ENV, "finals/" + day(300) + ".json", { day: day(300), rows: {} }); await S.putJson(ENV, "finals/" + day(2) + ".json", { day: day(2), rows: {} });
+  await B.rebuildDerived(ENV); const left = await S.list(ENV, "finals/" + day(300)); const kept = await S.list(ENV, "finals/" + day(2));
+  ok("keep: the 2-hourly rebuild deletes old finals files and keeps recent ones", left.length === 0 && kept.length === 1); }
 
 console.log(`backend tests: ${pass} passed, ${fail} failed`);
 if (fail) { failures.forEach((x) => console.log("  FAIL " + x)); process.exitCode = 1; }

@@ -27,11 +27,15 @@ import { refreshSnapshot, SNAPSHOT_KEY, loadSnapshot, loadSnapshotText, bookSele
 import { leagueAllowed, sportyShape } from "./sb-lines.js";
 import { gateStatus, gateMode } from "./gate.js";
 import { srMatch, srRowOf, srLiveEvent } from "./sr.js";
-import { getJson, putJson, update, list, hasStore } from "./store.js";
+import { getJson, putJson, update, list, hasStore, remove } from "./store.js";
 import { compactEvent, isTerminal, isEnded, isDoubles, isSimulated, finalOf, historyRow, settleFromRow, ledgerResultOf, catStats, fitRatings, normName, nameKey, shardOf, genderOf } from "./results.js";
 
 const GISMO = "https://stats.fn.sportradar.com/sportradar/en/Etc:UTC/gismo/";
 const DAY = 864e5;
+/* Nothing grows forever: finished-match files older than FINALS_KEEP_DAYS are deleted, a player whose newest stored match is older
+   than PLAYER_KEEP_DAYS is dropped, picks go after PICKS_KEEP_DAYS, the prediction ledger after LEDGER_KEEP_DAYS, fast-predict
+   stats at kickoff, the watch list after 2 days. */
+export const FINALS_KEEP_DAYS = 130, PLAYER_KEEP_DAYS = 365;
 const CATS_MIN_N = 150, HISTORY_KEEP = 30, PICKS_KEEP_DAYS = 120, LEDGER_KEEP_DAYS = 180, BACKFILL_DAYS = 120, DERIVED_EVERY = 2 * 3600e3;
 const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
 
@@ -224,6 +228,7 @@ async function storeRows(env, tournaments) {
     await update(env, "players/" + s + ".json", { p: {} }, (v) => {
       v.p = v.p || {};
       items.forEach(([k, hr]) => { const a = v.p[k] || []; if (a.some((x) => x.id === hr.id)) return; a.push(hr); a.sort((x, y) => y.t - x.t); v.p[k] = a.slice(0, HISTORY_KEEP); });
+      prunePlayers(v.p, Date.now());
     });
   }
   return { days: byDay.size, stored, newFinals: fresh.length };
@@ -256,9 +261,13 @@ export async function settleStored(env) {
   return { picks, ledger, pendingChecked: pending.length, ledgerChecked: open.length, sportradar: srUsed };
 }
 
+export function prunePlayers(p, now) { const cut = now - PLAYER_KEEP_DAYS * DAY; let n = 0; Object.keys(p).forEach((k) => { const a = p[k]; if (!Array.isArray(a) || !a.length || !(Math.max(...a.map((x) => Number(x && x.t) || 0)) >= cut)) { delete p[k]; n++; } }); return n; }
+export function oldFinalsKeys(keys, now) { const cut = utcDay(now - FINALS_KEEP_DAYS * DAY); return keys.filter((k) => { const m = /finals\/(\d{4}-\d{2}-\d{2})\.json$/.exec(k); return m && m[1] < cut; }); }
 const levelOf = (cat) => /^(atp|wta)$/i.test(cat) ? "main" : /challenger|125k/i.test(cat) ? "challenger" : "other";
 export async function rebuildDerived(env) {
-  const keys = (await list(env, "finals/")).filter((k) => /finals\/\d{4}-\d{2}-\d{2}\.json$/.test(k)).sort().slice(-BACKFILL_DAYS);
+  const all = (await list(env, "finals/")).filter((k) => /finals\/\d{4}-\d{2}-\d{2}\.json$/.test(k)).sort();
+  const old = oldFinalsKeys(all, Date.now()); await remove(env, old); /* sorted by day, so the old files are the first ones */
+  const keys = all.slice(old.length).slice(-BACKFILL_DAYS);
   const rows = [];
   for (const k of keys) { const { value } = await getJson(env, k, { rows: {} }); Object.values(value.rows || {}).forEach((r) => { if (leagueAllowed(r.cat, r.tn, r.h, r.a)) rows.push(r); }); }
   const catCut = Date.now() - 60 * DAY;

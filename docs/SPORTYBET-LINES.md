@@ -135,3 +135,16 @@ Typical total: well under 20,000 a day.
 - Game Handicap is hidden from the home-page Market Lines, like the winner and set-handicap boxes. It is still filled from
   the SportyBet snapshot, still predicted, still in the output table, and can still be picked and booked.
 - Visible boxes: Total Games | 1st Set Total Games, Player A Games | Player B Games.
+
+### Automatic predictions and storage limits (17 Dec 2026, night)
+
+- The hourly whole-slate run (`.github/workflows/shadow-run.yml`) had never been started by GitHub's schedule: only one
+  manual run (18:04 UTC). Each run now starts the next one about an hour after it began, like the basketball jobs; the
+  schedule stays as a backup and only one run is ever queued.
+- Nothing is stored forever:
+  - tracked picks: 120 days after the match, on the device and in the worker;
+  - prediction ledger: 180 days (device and worker), at most 3000 matches on the device;
+  - fast-predict stats: deleted at kickoff;
+  - finished-match files (`finals/`): deleted after 130 days (ratings use the last 120);
+  - player history: last 30 matches per player, and a player with no match in a year is dropped;
+  - match watch list: 2 days.

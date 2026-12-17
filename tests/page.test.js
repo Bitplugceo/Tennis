@@ -284,6 +284,11 @@ const CB = {
   }, SRX);
   ok(r8.raw === 0, "without the join no match passes the context filter (" + JSON.stringify(r8) + ")");
   ok(r8.joined === 10 && r8.lg === "Challenger - ATP Challenger Blumenau, Brazil Men Singles" && r8.surface === "clay", "Sportradar join: 10 context matches with category, tournament and surface " + JSON.stringify(r8));
+  /* picks are not kept forever: older than 120 days -> dropped (the worker drops its copy by the same rule) */
+  const kp = await page.evaluate(() => { const keep = g_tracker.picks; const D = 864e5, now = Date.now();
+    g_tracker.picks = [{ signature: "k1", eventDate: now - 121 * D }, { signature: "k2", eventDate: now - 119 * D }, { signature: "k3", createdAt: now - 200 * D }, { signature: "k4" }];
+    const n = tnPruneOldPicks(), left = g_tracker.picks.map((p) => p.signature).join(); g_tracker.picks = keep; return { n, left }; });
+  ok(kp.n === 2 && kp.left === "k2,k4", "tracker drops picks whose match is over 120 days old: " + JSON.stringify(kp));
   await browser.close();
   console.log(`page tests: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
