@@ -45,7 +45,7 @@ export function srRowOf(m, eventId) {
 
 /* -> the SportyBet live-row shape the page's tnParseLive reads (status 1 = in play, 3 = over), or null (not started / unknown) */
 /* "Not started" / "Start delayed" are BEFORE kickoff: never in play (a bare /started/ used to match "Not started" and showed LIVE 0:0) */
-export const SR_NOT_STARTED = /not started|start delayed|^delayed$|^scheduled$/i;
+export const SR_NOT_STARTED = /not started|about to start|start delayed|^delayed$|^scheduled$/i; /* "About to start" (id 22) seen live 17 Dec on a match moved 20:40 -> 21:10 */
 export const SR_IN_PLAY = /^(1st|2nd|3rd|4th|5th) set|^set \d|pause|interrupt|tiebreak|^started$|in progress|break/i;
 export function srLiveEvent(m, eventId) {
   if (!m || !m.status) return null;
@@ -55,5 +55,6 @@ export function srLiveEvent(m, eventId) {
   /* not started yet: status 0 with the CURRENT scheduled start, so the page follows a moved start time */
   if ((m.status._id === 0 || m.status._id === "0") || SR_NOT_STARTED.test(name)) { const t = Number(m._dt && m._dt.uts) * 1000; return Object.assign(base, { status: 0, setScore: "", gameScore: [], startTime: Number.isFinite(t) && t > 0 ? t : null }); }
   if (SR_IN_PLAY.test(name)) return Object.assign(base, { status: 1 });
+  { const t = Number(m._dt && m._dt.uts) * 1000; if (!sets.length && Number.isFinite(t) && t > Date.now()) return Object.assign(base, { status: 0, setScore: "", gameScore: [], startTime: t }); } /* any other pre-match status with a start still ahead */
   return null;
 }
