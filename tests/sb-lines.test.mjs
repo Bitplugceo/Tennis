@@ -83,23 +83,33 @@ ok("list: winner prices", fe.main.mw.s1.odds === 3.5 && fe.main.mw.s2.odds === 1
   const mk = (id, start) => Object.assign(JSON.parse(JSON.stringify(base.e)), { eventId: "sr:match:" + id, estimateStartTime: start, homeTeamName: "Home" + id + ", A", awayTeamName: "Away" + id + ", B",
     sport: Object.assign({}, base.e.sport, { category: Object.assign({}, base.e.sport && base.e.sport.category, { name: "Challenger", tournament: { id: "sr:tournament:1", name: "ATP Challenger X, Y Men Singles" } }) }) });
   const T0 = Date.UTC(2026, 11, 17, 16, 0), H = 3600e3;
-  const s1 = L.mergeSnapshotPage(null, page(150, [mk(1, T0 + H), mk(2, T0 + 2 * H)]), 1, T0);
-  ok("merge: first page -> partial, reads page 2 next", s1.n === 2 && s1.partial === true && s1.nPages === 2 && s1.next === 2 && s1.at === T0, JSON.stringify({ n: s1.n, p: s1.partial, np: s1.nPages, nx: s1.next }));
+  /* pages of 2 rows (size 2), 3 matches listed -> 2 pages */
+  const s1 = L.mergeSnapshotPage(null, page(3, [mk(1, T0 + H), mk(2, T0 + 2 * H)]), 1, T0, 2);
+  ok("merge: first page -> partial, reads page 2 next", s1.n === 2 && s1.partial === true && s1.nPages === 2 && s1.next === 2 && s1.at === T0 && s1.pageSize === 2, JSON.stringify({ n: s1.n, p: s1.partial, np: s1.nPages, nx: s1.next }));
   ok("merge: events remember their page", s1.events.every((c) => c.pg === 1));
-  const s2 = L.mergeSnapshotPage(s1, page(150, [mk(3, T0 + 3 * H), mk(2, T0 + 2 * H)]), 2, T0 + 5 * 60e3);
+  const s2 = L.mergeSnapshotPage(s1, page(3, [mk(3, T0 + 3 * H), mk(2, T0 + 2 * H)]), 2, T0 + 5 * 60e3, 2);
   ok("merge: second page keeps page 1, complete, wraps to page 1", s2.n === 3 && !s2.partial && s2.next === 1 && s2.pages === 2, JSON.stringify({ n: s2.n, p: s2.partial, nx: s2.next }));
   ok("merge: an event on two pages appears once (newest copy)", s2.events.filter((c) => c.id === "sr:match:2").length === 1 && s2.events.find((c) => c.id === "sr:match:2").pg === 2);
   ok("merge: `at` is the oldest page kept, newestAt the newest", s2.at === T0 && s2.newestAt === T0 + 5 * 60e3);
   ok("merge: sorted by start", s2.events.map((c) => c.id).join() === "sr:match:1,sr:match:2,sr:match:3");
-  const s3 = L.mergeSnapshotPage(s2, page(150, [mk(4, T0 + 4 * H)]), 1, T0 + 10 * 60e3);
-  ok("merge: re-reading page 1 replaces what page 1 had (match 1 gone)", !s3.events.some((c) => c.id === "sr:match:1") && s3.events.some((c) => c.id === "sr:match:4") && s3.events.some((c) => c.id === "sr:match:3"));
-  const s4 = L.mergeSnapshotPage(s3, page(150, [mk(5, T0 + 9 * H)]), 1, T0 + 2.5 * H);
-  ok("merge: started matches and pages older than 45 min are dropped", s4.n === 1 && s4.events[0].id === "sr:match:5" && s4.partial === true, JSON.stringify(s4.events.map((c) => c.id)));
-  const s5 = L.mergeSnapshotPage(s2, page(80, [mk(6, T0 + 6 * H)]), 1, T0 + 10 * 60e3);
-  ok("merge: slate shrinks to one page -> page 2 dropped, next is 1", s5.nPages === 1 && s5.next === 1 && !s5.partial && s5.n === 1);
+  const s3 = L.mergeSnapshotPage(s2, page(3, [mk(4, T0 + 4 * H), mk(8, T0 + 5 * H)]), 1, T0 + 10 * 60e3, 2);
+  ok("merge: re-reading page 1 replaces what page 1 had (match 1 gone)", !s3.events.some((c) => c.id === "sr:match:1") && s3.events.some((c) => c.id === "sr:match:4") && s3.events.some((c) => c.id === "sr:match:3"), JSON.stringify(s3.events.map((c) => c.id)));
+  const s4 = L.mergeSnapshotPage(s3, page(3, [mk(5, T0 + 9 * H), mk(9, T0 + 10 * H)]), 1, T0 + 2.5 * H, 2);
+  ok("merge: started matches and pages older than 45 min are dropped", s4.n === 2 && s4.events[0].id === "sr:match:5" && s4.partial === true, JSON.stringify(s4.events.map((c) => c.id)));
+  const s5 = L.mergeSnapshotPage(s2, page(2, [mk(6, T0 + 6 * H), mk(10, T0 + 7 * H)]), 1, T0 + 10 * 60e3, 2);
+  ok("merge: slate shrinks to one page -> page 2 dropped, next is 1", s5.nPages === 1 && s5.next === 1 && !s5.partial && s5.n === 2);
   ok("merge: skipped counts summed over kept pages", typeof s2.skipped.itf === "number");
+  /* one big page (250) holding the whole slate -> complete in one request */
+  const big = L.mergeSnapshotPage(null, page(3, [mk(11, T0 + H), mk(12, T0 + H), mk(13, T0 + H)]), 1, T0, 250);
+  ok("big page: whole slate in one request, complete, next is page 1 again", big.n === 3 && big.nPages === 1 && !big.partial && big.next === 1 && big.pageSize === 250);
+  /* SportyBet caps the page: 250 asked, 100 served of 188 -> real size 100, 2 pages */
+  const hundred = []; for (let i = 0; i < 100; i++) hundred.push(mk(1000 + i, T0 + H + i * 60e3));
+  const cap = L.mergeSnapshotPage(null, page(188, hundred), 1, T0, 250);
+  ok("big page capped at 100 -> page size 100, 2 pages, page 2 next", cap.pageSize === 100 && cap.nPages === 2 && cap.next === 2 && cap.partial && cap.n === 100, JSON.stringify({ ps: cap.pageSize, np: cap.nPages }));
+  const after = L.mergeSnapshotPage(big, page(188, hundred), 1, T0 + 5 * 60e3, 250);
+  ok("page size changed -> old pages dropped (they do not line up)", after.n === 100 && !after.events.some((c) => c.id === "sr:match:11"));
   const legacy = L.buildSnapshot([LIST], { pages: 1, totalNum: 200 });
-  const s6 = L.mergeSnapshotPage(legacy, page(150, [mk(7, T0 + H)]), 1, T0);
+  const s6 = L.mergeSnapshotPage(legacy, page(1, [mk(7, T0 + H)]), 1, T0, 250);
   ok("merge: an old-format snapshot is replaced, not mixed in", s6.n === 1 && s6.events[0].id === "sr:match:7");
 }
 

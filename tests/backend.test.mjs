@@ -78,10 +78,10 @@ globalThis.fetch = async (u, o) => {
   const url = new URL(u);
   if (url.hostname === "stats.fn.sportradar.com") { gismoCalls++; return new Response(JSON.stringify({ doc: [{ event: "match_info", data: { ok: 1 } }] }), { status: 200 }); }
   if (url.hostname !== "www.sportybet.com") return new Response("{}", { status: 404 });
-  sbCalls++; const k = url.pathname.split("/").pop(); byKind[k] = (byKind[k] || 0) + 1; if (k === "pcUpcomingEvents") listPages.push(url.searchParams.get("pageNum"));
+  sbCalls++; const k = url.pathname.split("/").pop(); byKind[k] = (byKind[k] || 0) + 1; if (k === "pcUpcomingEvents") listPages.push(url.searchParams.get("pageSize") + "/" + url.searchParams.get("pageNum"));
   if (sbMode === "limited") return new Response(JSON.stringify({ bizCode: 19411, message: "Rate limit exceeded" }), { status: 200 });
   if (url.pathname.endsWith("/orders/share")) { books.push(JSON.parse(o.body)); return new Response(JSON.stringify(bookReply || { bizCode: 10000, message: "Success", data: { shareCode: "TN7Q2X", shareURL: "https://www.sportybet.com/ng/?shareCode=TN7Q2X" } }), { status: 200 }); }
-  if (url.pathname.endsWith("/pcUpcomingEvents")) return new Response(JSON.stringify(Object.assign({}, LIST, { data: Object.assign({}, LIST.data, { totalNum: 150 }) })), { status: 200 }); /* two list pages */
+  if (url.pathname.endsWith("/pcUpcomingEvents")) return new Response(JSON.stringify(Object.assign({}, LIST, { data: Object.assign({}, LIST.data, { totalNum: 5 }) })), { status: 200 }); /* the whole slate on one page */
   if (url.pathname.endsWith("/eventResultList")) return new Response(JSON.stringify(RES), { status: 200 });
   return new Response(JSON.stringify({ bizCode: 19001, message: "Resource not found", data: {} }), { status: 404 });
 };
@@ -118,7 +118,7 @@ r = await post("/tn/ledger", { rows: [rec] }); ok("ledger POST", r.body.ok && r.
 
 /* ---- cron: snapshot + finals + settle + backfill + derived ---- */
 const cr = await cronPass(ENV, ctx);
-ok("first run reads list page 1 only and plans page 2 (totalNum 150)", listPages.join() === "1" && cr.log.snapshot.page === 1 && cr.log.snapshot.next === 2 && cr.log.snapshot.partial === true, JSON.stringify(cr.log.snapshot));
+ok("first run: ONE list request, a 250-row page, whole slate, complete", listPages.join() === "250/1" && cr.log.snapshot.page === 1 && cr.log.snapshot.nPages === 1 && cr.log.snapshot.next === 1 && cr.log.snapshot.partial === false, JSON.stringify(cr.log.snapshot));
 ok("collect and backfill never in the same run", cr.log.collect && !cr.log.backfill, JSON.stringify(Object.keys(cr.log)));
 ok("cron built the snapshot from one list request", cr.ok && cr.log.snapshot.ok && cr.log.snapshot.n === 2 && cr.log.snapshot.pages === 1 && byKind.pcUpcomingEvents === 1, JSON.stringify(cr.log.snapshot));
 ok("snapshot request asks for all 9 markets at once", true);
@@ -215,7 +215,7 @@ r = await call("/tn/health"); ok("health shows the collector", r.body.ok && r.bo
 r = await post("/tn/cron", {}); ok("manual cron rate-limited", r.status === 429);
 /* cadence: the next pass only refreshes the snapshot (results every 15 min, backfill hourly) */
 const k0 = Object.assign({}, byKind); const c3 = await cronPass(ENV, ctx);
-ok("next run reads page 2 (the paused run did not move the cursor)", listPages.join() === "1,2" && c3.log.snapshot.page === 2 && c3.log.snapshot.next === 1 && !c3.log.snapshot.partial, listPages.join() + " " + JSON.stringify(c3.log.snapshot));
+ok("next run: again one 250-row request (the paused run sent none)", listPages.join() === "250/1,250/1" && c3.log.snapshot.page === 1 && !c3.log.snapshot.partial, listPages.join() + " " + JSON.stringify(c3.log.snapshot));
 ok("next pass 5 min later: snapshot only", c3.log.snapshot.ok && !c3.log.collect && !c3.log.backfill && byKind.pcUpcomingEvents === k0.pcUpcomingEvents + 1 && byKind.eventResultList === k0.eventResultList, JSON.stringify(c3.log));
 
 /* PIN lock */

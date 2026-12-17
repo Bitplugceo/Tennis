@@ -5,7 +5,7 @@
      eventResultList?sportId=sr:sport:5&startTime=&endTime=&pageNum=&pageSize=100
         -> finals AND in-play rows (in-play: status 3, matchStatus "set N"); pcLiveEvents is 404 */
 import { sbJson, sbGate } from "./gate.js";
-import { SB_MARKET_IDS, mergeSnapshotPage } from "./sb-lines.js";
+import { SB_MARKET_IDS, mergeSnapshotPage, rawEventCount } from "./sb-lines.js";
 import { putJson, getJson, hasStore, PREFIX } from "./store.js";
 
 export const SPORT = "sr:sport:5";
@@ -14,18 +14,26 @@ export { tournamentsOf };
 
 /* ---------- the line snapshot: the whole tennis slate with all 9 markets, built by the cron only ---------- */
 export const SNAPSHOT_KEY = "sb/snapshot.json";
-export async function refreshSnapshot(env) {
-  /* one page per run (see mergeSnapshotPage): SportyBet answered page 2 with "Rate limit exceeded" when it
-     came 10 s after page 1, so pages are spread over consecutive cron runs instead */
+export const SNAP_BIG_PAGE = 250;
+export async function refreshSnapshot(env, meta) {
+  /* one list request per run. SportyBet answered "Rate limit exceeded" to page 2 both times it was asked
+     (10 s and 5 min after page 1), so the run asks for ONE big page (250 rows) that holds the whole
+     non-live slate. If SportyBet caps the page size, the snapshot records the real size and the runs
+     read the pages in turn instead (see mergeSnapshotPage). meta.snapSize = 100 after a big page is refused. */
+  const m = meta || {};
   const prev = hasStore(env) ? (await getJson(env, SNAPSHOT_KEY, null)).value : null;
-  const nPrev = prev && prev.nPages ? prev.nPages : 1;
-  const page = prev && prev.next >= 1 && prev.next <= nPrev ? prev.next : 1;
-  const r = await sbJson(env, "factsCenter/pcUpcomingEvents?sportId=" + encodeURIComponent(SPORT) + "&marketId=" + SB_MARKET_IDS.join(",") + "&pageSize=100&pageNum=" + page, { kind: "snapshot", reuseMs: 0, maxWaitMs: 120e3 });
-  if (!r.body) return { ok: false, page, error: r.error, reason: r.reason, retryAt: r.retryAt };
-  const snap = mergeSnapshotPage(prev, r.body, page, r.at || Date.now());
+  const size = m.snapSize || (prev && prev.pageSize) || SNAP_BIG_PAGE;
+  const same = prev && (prev.pageSize || 100) === size, nPrev = same && prev.nPages ? prev.nPages : 1;
+  const page = same && prev.next >= 1 && prev.next <= nPrev ? prev.next : 1;
+  const r = await sbJson(env, "factsCenter/pcUpcomingEvents?sportId=" + encodeURIComponent(SPORT) + "&marketId=" + SB_MARKET_IDS.join(",") + "&pageSize=" + size + "&pageNum=" + page, { kind: "snapshot", reuseMs: 0, maxWaitMs: 120e3 });
+  if (!r.body) {
+    if (size > 100 && /^sportybet_(bizcode|http)/.test(String(r.error || ""))) m.snapSize = 100; /* big page refused (not a rate limit): page through 100s */
+    return { ok: false, page, pageSize: size, error: r.error, reason: r.reason, retryAt: r.retryAt };
+  }
+  const snap = mergeSnapshotPage(prev, r.body, page, r.at || Date.now(), size);
   if (hasStore(env)) await putJson(env, SNAPSHOT_KEY, snap);
   await edgePutText("snapshot", JSON.stringify(snap), 300);
-  return { ok: true, page, n: snap.n, pages: snap.pages, nPages: snap.nPages, totalNum: snap.totalNum, next: snap.next, skipped: snap.skipped, issues: snap.issues.length, partial: snap.partial };
+  return { ok: true, page, pageSize: snap.pageSize, rows: rawEventCount(r.body), n: snap.n, pages: snap.pages, nPages: snap.nPages, totalNum: snap.totalNum, next: snap.next, skipped: snap.skipped, issues: snap.issues.length, partial: snap.partial };
 }
 
 /* Read the snapshot: edge copy (60 s) -> R2. Never calls SportyBet. loadSnapshotText skips JSON parsing

@@ -144,12 +144,19 @@ export function buildSnapshot(pages, meta) {
      - an event that is also on another page keeps the newest copy (pages shift as matches start)
      - events that have started, and pages not refreshed for PAGE_KEEP_MS, are dropped
      - `at` is the time of the OLDEST page kept (what the app's "lines are N min old" shows); `next` is the
-       page the next run reads (1, 2, ... wrapping at ceil(totalNum / 100)) */
+       page the next run reads (1, 2, ... wrapping at ceil(totalNum / pageSize)) */
 export const PAGE_KEEP_MS = 45 * 60e3;
-export function mergeSnapshotPage(prev, body, pageNum, at) {
-  const fresh = buildSnapshot([body], {}), d = body && body.data;
-  const totalNum = Number(d && d.totalNum) || 0, nPages = Math.max(1, Math.ceil(totalNum / 100));
-  const old = prev && prev.v === 2 && prev.pageAt ? prev : null;
+export function rawEventCount(body) {
+  const d = body && body.data; const tours = Array.isArray(d) ? d : (d && Array.isArray(d.tournaments) ? d.tournaments : []);
+  return tours.reduce((n, t) => n + ((t && t.events) || []).length, 0);
+}
+export function mergeSnapshotPage(prev, body, pageNum, at, size) {
+  const fresh = buildSnapshot([body], {}), d = body && body.data, asked = size || 100, raw = rawEventCount(body);
+  const totalNum = Number(d && d.totalNum) || 0;
+  /* SportyBet may serve fewer rows than asked (a page-size cap): page 1 shows the real page size */
+  const pageSize = pageNum === 1 && raw > 0 && raw < asked && raw < totalNum ? raw : asked;
+  const nPages = Math.max(1, Math.ceil(totalNum / pageSize));
+  const old = prev && prev.v === 2 && prev.pageAt && (prev.pageSize || 100) === pageSize ? prev : null; /* other page size: pages do not line up */
   const pageAt = {}, skippedBy = {};
   if (old) Object.keys(old.pageAt).forEach((p) => { if (+p !== pageNum && +p <= nPages && at - old.pageAt[p] <= PAGE_KEEP_MS) { pageAt[p] = old.pageAt[p]; if (old.skippedBy && old.skippedBy[p]) skippedBy[p] = old.skippedBy[p]; } });
   pageAt[pageNum] = at; skippedBy[pageNum] = fresh.skipped;
@@ -162,7 +169,7 @@ export function mergeSnapshotPage(prev, body, pageNum, at) {
   const skipped = {}; Object.values(skippedBy).forEach((o) => Object.entries(o || {}).forEach(([k, v]) => { skipped[k] = (skipped[k] || 0) + v; }));
   const times = Object.values(pageAt), have = Object.keys(pageAt).length;
   return { ok: true, v: 2, at: Math.min(...times), newestAt: Math.max(...times), n: events.length, skipped, skippedBy, issues, events,
-    pages: have, nPages, totalNum, pageAt, partial: have < nPages, partialReason: have < nPages ? "pages " + have + " of " + nPages + " read so far (one page per 5-minute run)" : null,
+    pages: have, nPages, pageSize, totalNum, pageAt, partial: have < nPages, partialReason: have < nPages ? "pages " + have + " of " + nPages + " read so far (one page per 5-minute run)" : null,
     next: pageNum >= nPages ? 1 : pageNum + 1 };
 }
 

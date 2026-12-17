@@ -10,7 +10,9 @@ The worker downloads the whole tennis slate from SportyBet **once every 5 minute
 
 ### Why one snapshot page per run (17 Dec 2026, first live runs)
 
-The first live cron run read page 1 (183 matches listed, 18 kept after dropping 68 ITF, 11 doubles and 3 simulated). Page 2, sent 10 s later, got `{"bizCode":19411,"message":"Rate limit exceeded. Please try again later. Constantly refreshing will result in a longer timeout."}`. Since then the cron reads **one** list page per run and merges it into the stored snapshot (`mergeSnapshotPage` in `worker/sb-lines.js`):
+The first live cron run read page 1 (183 matches listed, 18 kept after dropping 68 ITF, 11 doubles and 3 simulated). Page 2, sent 10 s later, got `{"bizCode":19411,"message":"Rate limit exceeded. Please try again later. Constantly refreshing will result in a longer timeout."}`. The next try read page 1 at 16:25 (clean) and page 2 at 16:30, five minutes later: page 2 was refused again. So the cron now sends **one** list request per run and asks for a **250-row page**, which holds the whole non-live slate (183–188 matches listed that day, ITF included) in a single request. If SportyBet serves fewer rows than asked (a page-size cap), page 1 shows the real size and the runs read the pages in turn, one per run, merged into the stored snapshot (`mergeSnapshotPage` in `worker/sb-lines.js`). If SportyBet refuses the 250-row page with an error that is not a rate limit, the next runs use 100-row pages.
+
+How pages are merged when there is more than one:
 
 - the page just read replaces what was stored from that page number; the other pages stay
 - a match on two pages (pages shift as matches start) is kept once, newest copy
@@ -29,7 +31,7 @@ Every SportyBet request goes through one gate (`worker/gate.js`, a Cloudflare Du
 
 | Job | When | Requests |
 |---|---|---|
-| Line snapshot (all 9 markets in one list request, 100 matches per page) | every 5 min (cron) | **1 per run** (288 a day): one page per run, the other pages kept from earlier runs |
+| Line snapshot (all 9 markets in one list request, 100 matches per page) | every 5 min (cron) | **1 per run** (288 a day): one 250-row page; if SportyBet caps the size, one page per run with the others kept from earlier runs |
 | Finals for settlement | every 15 min (cron) | 1–8 per run, usually 3–4 |
 | Older finals (backfill, 5 pages) | once an hour, never in the same run as the finals collection | up to 5 |
 | Live scores (only while a tracked pick is in play) | at most once per 90 s for everyone | 1–2 |
