@@ -66,7 +66,7 @@ export class SbGate {
     if (limitedAnswer(status, text)) {
       this.s.pauseMs = Math.min(PAUSE_MAX_MS, this.s.pauseMs ? this.s.pauseMs * 2 : PAUSE_MIN_MS);
       this.s.pausedUntil = at + this.s.pauseMs; this.s.limited++; this.s.lastLimitAt = at;
-      this.s.last = { at, path: req.path, kind: req.kind, status, limited: true };
+      this.s.last = { at, path: req.path.slice(0, 120), kind: req.kind, status, limited: true, sample: String(text || "").replace(/\s+/g, " ").slice(0, 240) }; /* what SportyBet actually said (no secrets in it) */
       await this.save();
       return { gate: "limited", status, text: text.slice(0, 300), retryAt: this.s.pausedUntil, reason: "SportyBet rate limit; every SportyBet call paused for " + Math.round(this.s.pauseMs / 60000) + " min" };
     }

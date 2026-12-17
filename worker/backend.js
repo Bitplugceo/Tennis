@@ -305,7 +305,7 @@ export async function backendRoute(request, url, env, ctx, json) {
     const meta = hasStore(env) ? (await getJson(env, "meta.json", {})).value || {} : {};
     const snap = await loadSnapshot(env); let gate = null; try { gate = await gateStatus(env); } catch (e) { gate = { error: String(e && e.message || e) }; }
     const snapInfo = snap ? { at: snap.at, ageMs: Date.now() - snap.at, n: snap.n, pages: snap.pages, totalNum: snap.totalNum, partial: !!snap.partial, skipped: snap.skipped, issues: (snap.issues || []).length } : null;
-    return json({ ok: true, store: hasStore(env), locked: !!pinOf(env), gateMode: gateMode(env), gate, snapshot: snapInfo, lastSnapshot: meta.lastSnapshot || null, lastSnapshotErr: meta.lastSnapshotErr || null, lastCollect: meta.lastCollect || null, lastCollectErr: meta.lastCollectErr || null, lastSettle: meta.lastSettle || null, backfilledTo: meta.backfillDay || null, derivedAt: meta.derivedAt || null, lastLog: meta.lastLog || null });
+    return json({ ok: true, store: hasStore(env), locked: !!pinOf(env), gateMode: gateMode(env), gate, snapshot: snapInfo, lastPass: meta.lastPass || null, lastSnapshot: meta.lastSnapshot || null, lastSnapshotErr: meta.lastSnapshotErr || null, lastCollect: meta.lastCollect || null, lastCollectErr: meta.lastCollectErr || null, lastSettle: meta.lastSettle || null, backfilledTo: meta.backfillDay || null, derivedAt: meta.derivedAt || null, lastLog: meta.lastLog || null });
   }
   if (p === "/tn/cats") {
     const d = hasStore(env) ? await derived(env) : null; const cats = {};

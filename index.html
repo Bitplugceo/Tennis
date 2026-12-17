@@ -3994,7 +3994,7 @@ const TN_LOCK_REGISTRY = Object.freeze([
       id="headerErrorBtn"
       title="Show fetch/input issues"
       aria-label="Show fetch and input issues"
-      onclick="if(typeof openEngineErrorPage==='function')openEngineErrorPage();"
+      onclick="if(typeof openEngineErrorDebug==='function')openEngineErrorDebug();else if(typeof openEngineErrorPage==='function')openEngineErrorPage();"
     >
       ⚠️
     </button>
@@ -5035,13 +5035,14 @@ function renderLeagueOptions() {
   const sel = document.getElementById("leagueSelect"); if (!sel) return; const keep = sel.value;
   const list = Object.values(TN_LEAGUES).filter((l) => g_leagueDay && g_leagueDay.has(l.key)).sort((a, b) => a.name.localeCompare(b.name));
   const groups = {}; list.forEach((l) => { const L = l.name.charAt(0).toUpperCase(); (groups[L] = groups[L] || []).push(l); });
-  sel.innerHTML = '<option value="">- Select League -</option>' + Object.keys(groups).sort().map((L) => `<optgroup label="── ${L} ──────────────────">` + groups[L].map((l) => `<option value="${l.key}">${escapeHtml(l.name)}</option>`).join("") + "</optgroup>").join("");
+  const note = !list.length ? '<option value="" disabled>' + escapeHtml(window.__tnLeagueNote || "No leagues with matches on this day") + "</option>" : "";
+  sel.innerHTML = '<option value="">- Select League -</option>' + note + Object.keys(groups).sort().map((L) => `<optgroup label="── ${L} ──────────────────">` + groups[L].map((l) => `<option value="${l.key}">${escapeHtml(l.name)}</option>`).join("") + "</optgroup>").join("");
   if (keep && TN_LEAGUES[keep]) sel.value = keep;
 }
 /* SECTION — input normalization, league identity and match parsing. */
 /* >> TN-JS-0129 | function refreshLeagues | 1 line */
 /* ===== [TN-AUDIT-SECTION 00566] JS | AREA=INPUT-NORMALIZATION | CALC=NO | function refreshLeagues ===== */
-async function refreshLeagues() { try { const snap = await tnSbSnapshot(); g_leagueDay = tnSbDayLeagues(snap, g_fixtureDay); renderLeagueOptions(); engineDebug("League list refreshed from the SportyBet line snapshot", { leagues: g_leagueDay.size, day: g_fixtureDay }); } catch (e) { reportSoftFailure("league-list", e); } }
+async function refreshLeagues() { try { const snap = await tnSbSnapshot(); g_leagueDay = tnSbDayLeagues(snap, g_fixtureDay); window.__tnLeagueNote = ""; renderLeagueOptions(); engineDebug("League list refreshed from the SportyBet line snapshot", { leagues: g_leagueDay.size, day: g_fixtureDay }); } catch (e) { reportSoftFailure("league-list", e); window.__tnLeagueNote = "No leagues yet: SportyBet line snapshot not available (" + String(e && e.message || e).slice(0, 90) + ")"; renderLeagueOptions(); } }
 
 /* >> TN-BLK-010 | network: cached JSON fetch and SportyBet worker access */
 /* SECTION — core runtime, shared helpers and model math. */
@@ -6669,8 +6670,8 @@ function renderEngineErrorPage() {
     "</div>";
 }
 /* >> TN-JS-0291 | assign window.openEngineErrorPage | 1 line */
-/* ===== [TN-AUDIT-SECTION 00717] JS | AREA=UI-AND-INTERACTION | CALC=NO | expression: window.openEngineErrorPage = function () { const ov = document.getElemen ===== */
-window.openEngineErrorPage = function () { const ov = document.getElementById("engineErrorOverlay"); if (!ov) return; renderEngineErrorPage(); ov.style.display = "flex"; document.body.classList.add("engine-error-page-open"); };
+/* ===== [TN-AUDIT-SECTION 00717] JS | AREA=UI-AND-INTERACTION | CALC=NO | expression: window.openEngineErrorPage ===== */
+window.openEngineErrorPage = function () { window.openEngineErrorDebug(); }; /* basketball: the warning button opens the debug log directly (no summary overlay) */
 /* >> TN-JS-0292 | assign window.closeEngineErrorPage | 1 line */
 /* ===== [TN-AUDIT-SECTION 00718] JS | AREA=UI-AND-INTERACTION | CALC=NO | expression: window.closeEngineErrorPage = function () { const ov = document.getEleme ===== */
 window.closeEngineErrorPage = function () { const ov = document.getElementById("engineErrorOverlay"); if (ov) ov.style.display = "none"; document.body.classList.remove("engine-error-page-open"); };
@@ -6684,7 +6685,7 @@ window.openEngineErrorDebug = function () { window.closeEngineErrorPage(); AFDB.
 /* ---------------- AFDB: auto-fetch debug console (same panel as the original shell) ---------------- */
 /* ===== [TN-AUDIT-SECTION 00720] JS | AREA=CORE-RUNTIME | CALC=NO | const AFDB ===== */
 const AFDB = (function () {
-  const LOG_LIMIT = 600; let _log = []; let _isOpen = false; let _currentLogLevel = "ERROR";
+  const LOG_LIMIT = 600; let _log = []; let _isOpen = false; let _currentLogLevel = "ALL";
   const LEVELS = { BOOT:{color:"#7aa6ff"}, NET:{color:"#4ea9ff"}, FETCH:{color:"#49d45f"}, FILL:{color:"#2aff9e"}, PICK:{color:"#d4af37"}, H2H:{color:"#c678dd"}, SUCCESS:{color:"#49d45f"}, WARN:{color:"#ffcf73"}, ERROR:{color:"#ff5c61"}, INFO:{color:"#aaa"}, ENGINE:{color:"#d4af37"}, TRACKER:{color:"#4ea9ff"}, VERDICT:{color:"#49d45f"} };
   const ICONS = { BOOT:"⚙️", NET:"🌐", FETCH:"📡", FILL:"✏️", PICK:"📌", H2H:"🔄", SUCCESS:"✅", WARN:"⚠️", ERROR:"❌", INFO:"ℹ️", ENGINE:"⚙️", TRACKER:"📊", VERDICT:"🏆" };
   const esc = (v) => escapeHtml(v == null ? "" : String(v));
@@ -6737,7 +6738,7 @@ const AFDB = (function () {
       '<div><b style="color:#ffcf73;">TN-TRACK-05</b> — The existing live-row click display/action is intentionally left unchanged in this pass, per instruction. This does not claim the Basketball live-click defect is fixed.</div>' +
       '</div></details>';
     const emptyMsg = _currentLogLevel === "ERROR" ? "No suspects arrested. The code is clean." : "No log entries yet. Run a fetch.";
-    panel.innerHTML = '<div style="background:#080808;border-bottom:1px solid #222;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;flex-shrink:0;"><div style="color:#d4af37;font-size:14px;font-weight:900;letter-spacing:1px;">🔬 AUTO-FETCH DEBUG BRAIN (TENNIS)</div><div style="display:flex;gap:8px;flex-wrap:wrap;">' + headerBtns + '</div></div>' + driftHtml + knownIssues +
+    panel.innerHTML = '<div style="background:#080808;border-bottom:1px solid #222;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;flex-shrink:0;"><div style="color:#d4af37;font-size:14px;font-weight:900;letter-spacing:1px;">🔬 AUTO-FETCH DEBUG BRAIN (TENNIS)</div><div style="display:flex;gap:8px;flex-wrap:wrap;">' + headerBtns + '</div></div>' + /* basketball shows no drift / notes panels here */
       '<div style="display:flex;flex-direction:column;flex:1;overflow-y:auto;background:#0a0a0a;"><div style="flex:1;"><div style="padding:10px 12px;background:#111;color:#d4af37;font-size:11px;font-weight:900;text-transform:uppercase;position:sticky;top:0;z-index:10;border-bottom:1px solid #222;display:flex;justify-content:space-between;align-items:center;"><span>📡 FETCH &amp; ENGINE LOGS</span><button onclick="AFDB.toggleFilter()" style="background:none;border:none;color:#4ea9ff;font-size:14px;font-weight:bold;cursor:pointer;">🎯 LEVEL: ' + esc(_currentLogLevel) + '</button></div><div style="padding-bottom:15px;">' + (logRows || '<div style="color:#555;font-size:12px;text-align:center;padding:30px;font-weight:bold;">' + emptyMsg + '</div>') + '</div></div></div>';
   }
   function open() { _isOpen = true; const ov = document.getElementById("afdbOverlay"); if (ov) { ov.style.display = "flex"; _render(); } }
@@ -8447,6 +8448,7 @@ if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeo
         if (L !== last) { var h = document.createElement("div"); h.className = "tnh"; h.textContent = L; h.id = "tnLL_" + L; list.appendChild(h); have[L] = 1; last = L; }
         var d = document.createElement("div"); d.className = "tno" + (o.value === sel.value ? " sel" : ""); d.textContent = t; d.dataset.v = o.value; list.appendChild(d);
       });
+      if (!list.children.length) { var nn = document.createElement("div"); nn.className = "tno"; nn.style.cssText = "color:#777;cursor:default;white-space:normal"; nn.textContent = q ? "No league matches your search" : (window.__tnLeagueNote || "No leagues with matches on this day. Try Tomorrow."); list.appendChild(nn); } /* never an unexplained blank list */
       offs = {};
       az.innerHTML = "";
       "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").forEach(function (L) { var b = document.createElement("b"); b.textContent = L; b.dataset.l = L; if (!have[L]) b.className = "off"; az.appendChild(b); });
@@ -8466,7 +8468,7 @@ if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeo
     search.addEventListener("input", function () { render(search.value); measure(); });
     /* >> TN-JS-0342 | IIFE > call list.addEventListener() | 5 lines */
     list.addEventListener("click", function (e) {
-      var d = e.target.closest ? e.target.closest(".tno") : null; if (!d) return;
+      var d = e.target.closest ? e.target.closest(".tno") : null; if (!d || d.dataset.v == null) return; /* the note row is not a league */
       if (sel.value !== d.dataset.v) { sel.value = d.dataset.v; sel.dispatchEvent(new Event("input", { bubbles: true })); sel.dispatchEvent(new Event("change", { bubbles: true })); }
       label(); close();
     });
