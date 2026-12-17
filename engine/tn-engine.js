@@ -286,22 +286,6 @@
     res.edge = { s1: e1, s2: e2, best: e1.ev >= e2.ev ? e1 : e2 };
     return res;
   }
-  /* Winner & Total Games (joint): the four combinations read from the SAME final-scoreline distribution,
-     so the dependence between who wins and how many games are played is kept (no product of marginals).
-     T == L is a push. Probabilities are unconditional and sum to 1 with push. */
-  function winnerTotal(dist, L) {
-    const r = { AO: 0, AU: 0, BO: 0, BU: 0, push: 0 }; let tot = 0;
-    if (!isNum(L)) return null;
-    dist.final.forEach((p, key) => { const [sA, sB, gA, gB] = key.split(",").map(Number); const T = gA + gB; tot += p;
-      if (Math.abs(T - L) < 1e-9) { r.push += p; return; } r[(sA > sB ? "A" : "B") + (T > L ? "O" : "U")] += p; });
-    if (!(tot > 0)) return null; Object.keys(r).forEach((k) => { r[k] /= tot; }); return r;
-  }
-  /* Grade Winner & Total: side "A+OVER" etc. Wrong winner = loss; right winner and T == line = push. */
-  function gradeWinnerTotal(side, line, sets, mtbGames) {
-    const s = summarizeSets(sets, mtbGames), T = s.gA + s.gB, [w, t] = String(side).split("+");
-    if ((s.sA > s.sB) !== (w === "A")) return "loss";
-    if (Math.abs(T - line) < 1e-9) return "push"; return (T > line) === (t === "OVER") ? "win" : "loss";
-  }
   /* Grade one settled market against a final score. Returns "win" | "loss" | "push". */
   function gradeMarket(key, side, line, sets, mtbGames) {
     const s = summarizeSets(sets, mtbGames);
@@ -426,7 +410,7 @@
   }
 
   const API = {
-    VERSION, FORMATS, MARKETS, ELO_DEFAULTS, getFormat, winnerTotal, gradeWinnerTotal,
+    VERSION, FORMATS, MARKETS, ELO_DEFAULTS, getFormat,
     holdProb, holdFrom, pointFromHold, tiebreakProb, tbServerIsFirst, setOutcomes, matchDistribution, mixDistributions,
     rng32, simulateMatch, summarizeSets,
     marginals, meanOf, sdOf, medianOf, ouProbs, hcpProbs, validOdds, noVig, evaluateMarket, gradeMarket,

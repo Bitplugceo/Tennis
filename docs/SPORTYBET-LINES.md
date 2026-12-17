@@ -119,3 +119,11 @@ Worker requests a day (free plan: 100,000), estimated:
 | Picking a match: stats + lines (1 with fast predict) | ~6 |
 
 Typical total: well under 20,000 a day.
+
+## Owner orders, 17 Dec 2026 (evening)
+
+- **No winner picks.** Match Winner and 1st Set Winner are not shown, tracked or sent to Auto Parlay. They are still evaluated and logged in the prediction ledger for the learner. Winner & Total was added and then removed the same evening; picks tracked in between still settle (signed total, wrong winner = loss).
+- **Winner-only matches are never shown.** A match whose SportyBet lines are winner lines only (77 of 94 in the live snapshot at 21:00 UTC, almost all UTR) is left out of the fixtures, the league dropdown, Auto Parlay and the shadow run (`tnSbPlayable`). It appears as soon as a later snapshot carries any other line.
+- **Total sets:** SportyBet has no Total Sets market. The real 24-market reply (sr:match:77651972) offers 186-191, 192/193 (player to win a set), 202-204 and 1055 (winner & total), and nothing for total sets. The row stays projection only.
+- **Moved start times:** `/sporty/live` answers status 0 with Sportradar's current start for "Not started", "About to start", "Start delayed" and any other pre-match status with a start still ahead. Tracked picks follow it; the page keeps a match whose listed start passed (up to 60 min) and asks Sportradar before Run/Track.
+- **Booking:** each Auto Parlay game books its locked pick, else its strongest qualified pick with an exact SportyBet selection (confirmed on the phone: code ZPPUSE, 4 legs).

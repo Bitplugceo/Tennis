@@ -21,13 +21,15 @@ const CB = {
   /* the snapshot the worker would serve: built by the worker's own code from the real event reply */
   const L = await import(path.join(__dirname, "..", "worker", "sb-lines.js"));
   const raw = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "sb-event-77651972.json"), "utf8")); const ev = raw.data || raw;
-  const today = Object.assign({}, ev, { estimateStartTime: Date.now() + 3 * 3600e3 });
-  const d = new Date(); const tomorrowNoon = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12).getTime();
+  const d = new Date(), endToday = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+  const today = Object.assign({}, ev, { estimateStartTime: Date.now() + Math.min(3 * 3600e3, (endToday - Date.now()) / 2) }); /* stays today late in the evening */ const tomorrowNoon = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12).getTime();
   const tomorrow = Object.assign(JSON.parse(JSON.stringify(ev)), { eventId: "sr:match:500", estimateStartTime: tomorrowNoon, homeTeamName: "Gamma, Gus", awayTeamName: "Delta, Dan" });
   tomorrow.sport.category = { id: "sr:category:3", name: "ATP", tournament: { id: "sr:tournament:3085", name: "ATP Shanghai, China Men Singles" } };
   const SNAP = L.buildSnapshot([{ bizCode: 10000, data: { totalNum: 2, tournaments: [{ events: [today, tomorrow] }] } }], { pages: 1, totalNum: 2 });
   SNAP.at = Date.now() - 2 * 60000;
   /* a blocked league that slipped into the file must still never reach the page */
+  /* a match with winner lines only (77 of 94 live on 17 Dec, mostly UTR) is never listed */
+  SNAP.events.push(Object.assign({}, SNAP.events[0], { id: "sr:match:901", h: "Winneronly, Ann", a: "Winneronly, Bea", L: SNAP.events[0].L.filter((l) => l[0] === "mw" || l[0] === "fw"), M: {} }));
   SNAP.events.push(Object.assign({}, SNAP.events[0], { id: "sr:match:900", cat: "ITF", tn: "ITF M15 Antalya", tid: "sr:tournament:9", h: "Itf, One", a: "Itf, Two" }));
   globalThis.__books = []; let bookReply = null;
   const browser = await chromium.launch(); const page = await browser.newPage();
@@ -97,15 +99,15 @@ const CB = {
   ok(/^SportyBet/.test(res.filled.src), "source label shows SportyBet: " + res.filled.src);
   ok(/snapshot 2 min old/.test(res.status) && /Total Games 22.5, Game Handicap 3.5/.test(res.status) && !/Match winner|odds|price/i.test(res.status), "status shows snapshot age and only the six visible lines: " + res.status);
   ok(res.meta.gh.sb.marketId === "187" && res.meta.gh.sb.specifier === "hcp=3.5" && res.meta.gh.sb.o1 === "1714" && res.meta.gh.sb.o2 === "1715", "selection ids kept for booking");
-  ok(res.rows.length === 10 && res.rows[0].join("|") === "Pick|Projection|Edge|Model Grade|Prediction" && !res.rows.some((r) => /^(Match Winner|1st Set Winner)$/.test(r[0])), "basketball table: 5 columns, 9 markets (no plain winner rows), no notes row, got " + res.rows.length + " " + res.rows[0].join("|"));
+  ok(res.rows.length === 9 && res.rows[0].join("|") === "Pick|Projection|Edge|Model Grade|Prediction" && !res.rows.some((r) => /^(Match Winner|1st Set Winner|Winner & Total)$/.test(r[0])), "basketball table: 5 columns, 8 markets (no winner or Winner & Total rows), no notes row, got " + res.rows.length + " " + res.rows[0].join("|"));
   const by = Object.fromEntries(res.rows.slice(1, 11).map((r) => [r[0], r]));
   ok(by["Player A Games"] === undefined && Object.keys(by).some((k) => /Fernandez Games/.test(k)), "player names in market labels");
   const tsRow = res.rows.find((r) => /Total Sets/.test(r[0]));
   ok(tsRow && /^\d+\.\d$/.test(tsRow[1]) && tsRow[2] === "NaN" && tsRow[3] === "NaN" && /NO PLAY/.test(tsRow[4]), "total sets without a SportyBet line: projection only: " + (tsRow || []).join(" | "));
-  const wt = res.rows[1]; ok(wt[0] === "Winner & Total" && /^(Fernandez|Ambrogi) · \d+\.\d$/.test(wt[1]) && /^[+-]\d+\.\d$/.test(wt[2]) && /^(Fernandez|Ambrogi) & (OVER|UNDER) 22\.5/.test(wt[4]) && /winner \d+\.\d%/.test(wt[4]), "Winner & Total: favoured player joined with the Total Games line, model only: " + wt.join(" | "));
+  ok(res.rows[1][0] === "Total Games", "first row is Total Games: " + res.rows[1].join(" | "));
   ok(!res.picks.some((p) => p.marketKey === "mw" || p.marketKey === "fw"), "no plain winner pick is published or tracked");
-  ok(res.picks.every((p) => p.pick === "NO PLAY" || p.marketKey === "wt" || p.marketPrice > 1), "every priced pick carries a real price (Winner & Total is model only)");
-  const played = res.picks.filter((p) => p.pick !== "NO PLAY" && p.marketKey !== "wt");
+  ok(res.picks.every((p) => p.pick === "NO PLAY" || p.marketPrice > 1), "every pick carries a real price");
+  const played = res.picks.filter((p) => p.pick !== "NO PLAY");
   ok(played.every((p) => p.sportyBook && p.sportyBook.eventId === "sr:match:77651972" && p.sportyBook.marketId === res.meta[p.marketKey].sb.marketId && p.sportyBook.outcomeId === ((p.side === "OVER" || p.side === "A") ? res.meta[p.marketKey].sb.o1 : res.meta[p.marketKey].sb.o2)), "every pick carries its exact SportyBet selection: " + JSON.stringify(played.map((p) => [p.marketKey, p.side, p.sportyBook])));
   ok(res.ms < 2000, "run time " + res.ms.toFixed(0) + " ms");
 
