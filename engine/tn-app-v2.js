@@ -229,8 +229,9 @@ function tnV2Explain(p, m) {
   const meta = p.meta;
   const lines = [p.reason,
     meta ? `Line source: ${meta.source}${meta.cbKey ? " (" + meta.cbKey + (meta.verified ? "" : ", mapping unverified") + ")" : ""}${meta.at ? ", " + fmtDT(meta.at) : ""}.` : "Line source: none.",
-    `Forward-test windows (P side 1): ` + TN_V2.windows.map((w) => { const x = (m.byWindow[w].probs.find((q) => q.k === p.marketKey) || {}); return `last ${w}: ${x.s1 === null || x.s1 === undefined ? "–" : tnV2Pct(x.s1)}`; }).join(", ") + "."];
-  lines.forEach((t) => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
+    `Forward-test windows (P side 1): ` + TN_V2.windows.map((w) => { const x = (m.byWindow[w].probs.find((q) => q.k === p.marketKey) || {}); return `last ${w}: ${x.s1 === null || x.s1 === undefined ? "–" : tnV2Pct(x.s1)}`; }).join(", ") + ".",
+    tnV2EloText()];
+  lines.filter(Boolean).forEach((t) => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
   const b = document.createElement("div"); b.className = "why-pick-body"; b.appendChild(ul); d.appendChild(b); return d;
 }
 
@@ -450,7 +451,7 @@ function tnV2LearningHtml() {
   const byWin = TN_V2.windows.map((w) => `<tr><td>Last ${w}${w === W.window ? " (in use)" : ""}</td><td class="num">${agg[w] ? agg[w].n : 0}</td><td class="rate">${agg[w] && agg[w].n ? (agg[w].ll / agg[w].n).toFixed(4) : "—"}</td></tr>`).join("");
   const calRows = []; settled.forEach((rec) => { const sets = rec.result.sets.map((s, i) => [s[0], s[1], rec.result.mtb && i === rec.result.sets.length - 1 ? "mtb" : ""]); ((rec.windows || {})[W.window] || []).forEach((q) => { const mk = (rec.markets || []).find((x) => x.k === q.k); if (!mk || q.s1 === null) return; let g; try { g = TNEngine.gradeMarket(q.k, TN_V2_AB.has(q.k) ? "A" : "OVER", mk.line, sets); } catch (_e) { return; } if (g === "push") return; calRows.push([q.s1 / Math.max(1e-9, 1 - (q.push || 0)), g === "win" ? 1 : 0]); }); });
   const settings = [["Pick needs edge of at least", (TN_V2.minEdge * 100).toFixed(0) + " points over the bookmaker's fair %"], ["Pick needs expected value of at least", (TN_V2.minEV * 100).toFixed(0) + "%"], ["Low confidence below", TN_V2.lowConfMatches + " eligible matches per player"], ["Match-day strength variation", String(TN_V2.tau)], ["Category prior", TN_V2.priorN + " matches"], ["Window switch needs", TN_V2.windowMinN + " settled predictions per window"]].map(([a, b]) => `<tr><td>${a}</td><td class="rate">${b}</td></tr>`).join("");
-  return `<div class="tracker-analytics-shell"><div class="tracker-analytics-topbar"><div class="tracker-analytics-heading" style="flex:1;"><div class="tracker-analytics-kicker">Learning &amp; backtest</div><div class="tracker-analytics-title">Forward test of engine ${tnV2Esc(TN_V2.build)}</div><div class="tracker-analytics-subtitle">Runs automatically while the app is open. Settling happens on this device; there is no 24/7 server settler for tennis yet.</div></div><div class="tracker-analytics-actions"><button type="button" onclick="tnV2ExportLedger()">⬇️ Export ledger</button><button type="button" onclick="tnV2LedgerSettle().then(()=>renderTracker())">🔄 Settle now</button></div></div>
+  return `<div class="tracker-analytics-shell"><div class="tracker-analytics-topbar"><div class="tracker-analytics-heading" style="flex:1;"><div class="tracker-analytics-kicker">Learning &amp; backtest</div><div class="tracker-analytics-title">Forward test of engine ${tnV2Esc(TN_V2.build)}</div><div class="tracker-analytics-subtitle">Recorded on every prematch run. Settled on this device and 24/7 by the worker (every 15 min, from stored SportyBet finals). ${tnV2SyncText()}</div></div><div class="tracker-analytics-actions"><button type="button" onclick="tnV2ExportLedger()">⬇️ Export ledger</button><button type="button" onclick="Promise.all([tnV2LedgerSettle(), tnV2LedgerSync()]).then(()=>renderTracker())">🔄 Settle + sync now</button></div></div>
     <div class="tracker-report-subtitle" style="font-weight:900">At a glance</div>${glance}
     ${_card("Model vs bookmaker, by market", "Log loss on settled predictions (lower is better). The bookmaker column uses its fair % with the margin removed", _table('<th>Market</th><th class="num">Settled</th><th class="num">Model</th><th class="num">Bookmaker (n)</th><th class="num">Brier</th><th class="rate">Verdict</th>', byMk, "No settled predictions yet.", 6))}
     <div class="tracker-analytics-grid two">${_card("History windows", "Compared on the same matches; the lowest log loss wins once every window has enough", _table('<th>Window</th><th class="num">Settled</th><th class="rate">Log loss</th>', byWin, "", 3))}${_card("Settings in use", "Starting values: set them from this page's evidence, not by feel", _table('<th>Setting</th><th class="rate">Value</th>', settings, "", 2))}</div>
@@ -476,4 +477,97 @@ function tnV2ClearErrors() { g_issues.length = 0; try { setEngineAlert(false); }
 if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeof TN_TEST_MODE !== "undefined" && TN_TEST_MODE)) {
   setTimeout(() => { tnV2ClosingSweep().catch(() => {}); }, 30000);
   setInterval(() => { tnV2ClosingSweep().catch(() => {}); }, 5 * 60000);
+}
+
+
+/* ================= [TN-V2-BACKEND] worker-backed extras ================= */
+/* Elo from the worker's stored finals: shown as a cross-check only. It does not move the price until a
+   backtest shows it helps (the ledger's forward test is where that evidence will come from). */
+function tnV2EloText() {
+  const E = AppState.elo; if (!E || !E.A || !E.B) return "";
+  const [rA, nA] = E.A, [rB, nB] = E.B; if (nA < 10 || nB < 10) return `Elo cross-check: not enough stored matches yet (${nA} / ${nB}; needs 10 each).`;
+  const p = TNEngine.eloExpected(rA, rB);
+  return `Elo cross-check (stored finals, not used in the price): ${Math.round(rA)} v ${Math.round(rB)} → Player A wins ${tnV2Pct(p)} (${nA} / ${nB} matches).`;
+}
+function tnV2SyncText() {
+  const x = window.__tnV2LedgerSync; if (!x) return "Worker sync: not run yet.";
+  return "Worker sync " + fmtDT(x.at) + ": " + (x.err ? "error (" + tnV2Esc(x.err) + ")" : `${x.pushed} sent, ${x.results} results and ${x.pulled} new rows received`) + ".";
+}
+/* Settled-status text under a tracked pick: margins carry a sign, totals say what they count. */
+function tnV2ActualText(p) {
+  const a = Number(p.actual), k = p.marketKey; if (!Number.isFinite(a)) return "";
+  if (k === "ts") return a + " sets";
+  if (k === "mw" || k === "sh") return (a > 0 ? "+" : "") + a + " sets (A)";
+  if (k === "gh" || k === "fh" || k === "fw") return (a > 0 ? "+" : "") + a + " games (A)";
+  return a + " games";
+}
+/* Tracked Picks: All / My picks / Auto (whole-slate run) */
+function tnV2SrcFilterHtml(all) {
+  const src = window.__tnTrkSrc || "all", nAuto = all.filter((p) => p.auto).length;
+  const b = (k, t) => `<button type="button" data-tn-src="${k}" class="${src === k ? "on" : ""}">${t}</button>`;
+  return `<span class="tn-src-filter">${b("all", "ALL")}${b("my", "MY PICKS")}${b("auto", "AUTO" + (nAuto ? " " + nAuto : ""))}</span>`;
+}
+if (typeof document !== "undefined") document.addEventListener("click", (e) => { const t = e.target && e.target.closest && e.target.closest("[data-tn-src]"); if (!t) return; window.__tnTrkSrc = t.getAttribute("data-tn-src"); try { renderTracker(); } catch (_e) {} });
+
+/* Prediction ledger sync: rows go to the worker (which settles them 24/7 from stored finals); settled
+   results and rows recorded on other devices or by the whole-slate run come back. */
+let g_tnV2LedgerSyncBusy = false;
+async function tnV2LedgerSync() {
+  if (TN_TEST_MODE || g_tnV2LedgerSyncBusy) return { skipped: true }; g_tnV2LedgerSyncBusy = true;
+  const out = { pushed: 0, pulled: 0, results: 0, err: "" };
+  try {
+    const L = tnV2LedgerLoad(); const todo = L.filter((x) => !x.synced).slice(0, 200);
+    if (todo.length) {
+      const r = await fetch(TN_V2.cbUrl + "/tn/ledger", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rows: todo }) });
+      const j = await r.json().catch(() => null);
+      if (r.ok && j && j.ok) { const ids = new Set(todo.map((x) => x.eventId)); const L2 = tnV2LedgerLoad(); L2.forEach((x) => { if (ids.has(x.eventId)) x.synced = true; }); tnV2LedgerSave(L2); out.pushed = todo.length; }
+      else out.err = "push: " + (j && (j.error || j.message) || "HTTP " + r.status);
+    }
+    const r2 = await fetch(TN_V2.cbUrl + "/tn/ledger?since=" + (Date.now() - 45 * 864e5), { cache: "no-store" }); const j2 = await r2.json().catch(() => null);
+    if (j2 && j2.ok && Array.isArray(j2.rows)) {
+      const L3 = tnV2LedgerLoad(); const byId = new Map(L3.map((x) => [x.eventId, x])); let changed = false;
+      j2.rows.forEach((w) => { if (!w || !w.eventId) return; const mine = byId.get(w.eventId);
+        if (!mine) { L3.push(Object.assign({}, w, { synced: true })); out.pulled++; changed = true; }
+        else if (!mine.result && w.result) { mine.result = w.result; out.results++; changed = true; } });
+      if (changed) { L3.sort((a, b) => a.start - b.start); tnV2LedgerSave(L3); }
+    } else if (!out.err) out.err = "pull: " + (j2 && (j2.error || j2.message) || "HTTP " + r2.status);
+  } catch (e) { out.err = String(e && e.message || e); }
+  finally { g_tnV2LedgerSyncBusy = false; }
+  window.__tnV2LedgerSync = Object.assign({ at: Date.now() }, out);
+  return out;
+}
+
+/* PIN gate. Only active when the worker has a TN_ENGINE_PIN secret: the token then rides on every write
+   (picks, ledger) as X-TN-Lock. The page itself is public on GitHub Pages, so the gate protects the shared
+   data on the worker, not the code. */
+const TN_LOCK_KEY = "TN_LOCK_TOKEN";
+function tnV2LockToken() { try { return localStorage.getItem(TN_LOCK_KEY) || ""; } catch (_e) { return ""; } }
+if (typeof window !== "undefined" && typeof window.fetch === "function" && !window.__tnLockFetch) {
+  window.__tnLockFetch = true; const base = window.fetch.bind(window);
+  window.fetch = (input, init) => {
+    try { const url = typeof input === "string" ? input : input && input.url; const m = String(init && init.method || (input && input.method) || "GET").toUpperCase();
+      const tok = tnV2LockToken();
+      if (tok && typeof input === "string" && m === "POST" && String(url || "").indexOf(TN_V2.cbUrl) === 0) { const h = new Headers(init && init.headers || {}); h.set("X-TN-Lock", tok); init = Object.assign({}, init, { headers: h }); } } catch (_e) {}
+    return base(input, init);
+  };
+}
+async function tnV2LockCheck() {
+  if (TN_TEST_MODE) return;
+  let j = null; try { const r = await fetch(TN_V2.cbUrl + "/lock/v1/check" + (tnV2LockToken() ? "?token=" + encodeURIComponent(tnV2LockToken()) : ""), { cache: "no-store" }); j = await r.json(); } catch (_e) { return; /* worker unreachable: never lock the user out of the page */ }
+  if (!j || !j.locked || j.valid) return;
+  if (document.getElementById("tnLockGate")) return;
+  const g = document.createElement("div"); g.id = "tnLockGate";
+  g.innerHTML = '<div class="box"><div style="font-weight:900;font-size:16px">🔒 TENNIS ENGINE</div><div style="font-size:12px;opacity:.75;margin-top:6px">Enter your PIN to sync picks and the ledger.</div><input id="tnLockPin" type="password" inputmode="numeric" autocomplete="off"><button id="tnLockGo" type="button">UNLOCK</button><div id="tnLockMsg" style="font-size:11px;margin-top:8px;color:#ff8a80"></div></div>';
+  document.body.appendChild(g);
+  const go = async () => { const pin = document.getElementById("tnLockPin").value.trim(); const msg = document.getElementById("tnLockMsg"); if (!pin) return; msg.textContent = "Checking…";
+    try { const r = await fetch(TN_V2.cbUrl + "/lock/v1/check?pin=" + encodeURIComponent(pin), { cache: "no-store" }); const k = await r.json(); if (k && k.token) { localStorage.setItem(TN_LOCK_KEY, k.token); g.remove(); } else msg.textContent = "Wrong PIN."; } catch (e) { msg.textContent = "Could not reach the worker: " + (e && e.message || e); } };
+  document.getElementById("tnLockGo").addEventListener("click", go); document.getElementById("tnLockPin").addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+}
+
+if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeof TN_TEST_MODE !== "undefined" && TN_TEST_MODE)) {
+  setTimeout(() => { tnV2LockCheck().catch(() => {}); }, 500);
+  setTimeout(() => { tnV2LedgerSync().catch(() => {}); }, 25000);
+  setInterval(() => { tnV2LedgerSync().catch(() => {}); }, 10 * 60000);
+  /* home-screen app: the service worker only caches the page shell; worker API calls always go to the network */
+  if ("serviceWorker" in navigator && /^https:/.test(location.protocol)) { try { navigator.serviceWorker.register("sw.js").catch(() => {}); } catch (_e) {} }
 }

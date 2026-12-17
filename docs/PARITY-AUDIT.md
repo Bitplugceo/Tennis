@@ -31,7 +31,7 @@ Checked 17 Dec 2026 against the basketball repo at commit `725bd74`. Both apps w
 
 | Feature | Basketball | Tennis before today | Tennis now |
 |---|---|---|---|
-| Lines and prices | Cloudbet | SportyBet | **Cloudbet** (new worker, not yet deployed) |
+| Lines and prices | Cloudbet | SportyBet | **Cloudbet** (worker built; deploy blocked by the Cloudflare token) |
 | Markets | full game, halves, quarters, team totals | 4 | **10** |
 | Engine Report record and tables | yes | yes, but "Win rate NaN", a fixed "break-even at 1.85", text about GOD gates, edge buckets in games | **Fixed**: dashes for missing values, edge buckets as model % minus fair %, wording for v2 |
 | Profit / ROI at real prices | partly (reference prices) | no | **Yes**: by market, grade and expected value |
@@ -43,24 +43,27 @@ Checked 17 Dec 2026 against the basketball repo at commit `725bd74`. Both apps w
 | 429 cool-down for the Workers | yes | no | **Added** (15 s doubling to 180 s, shared by every worker call) |
 | Auto Parlay min grade C | yes | B / A only | **Added C** (EV 2–4%); B stays the default |
 | Build id on picks | current | "tn-engine-v1.1-basketball-learning" | `tn-engine-v2.0.0-cloudbet-20261217` |
-| All / My picks / Auto filter | yes | no | not yet: needs the whole-slate server run (below) |
-| Whole-slate shadow run + auto picks | GitHub Actions + R2 | no | not yet |
-| 24/7 server settler | Worker cron | unknown (old worker code is not in the repo) | not yet: settling needs the app open |
-| PIN checked by the server | yes | local lock only | not yet |
-| Home-screen app (manifest + service worker) | yes | no | not yet |
+| All / My picks / Auto filter | yes | no | **Added**: ALL / MY PICKS / AUTO buttons on Tracked Picks, AUTO badge on rows |
+| Whole-slate shadow run + auto picks | GitHub Actions + R2 | no | **Added**: `tools/shadow-run.js` + `shadow-run.yml` (every 3 h; starts once on `main`) |
+| 24/7 server settler | Worker cron | the old worker is gone (error 1042) | **Added**: worker cron every 15 min settles picks and the ledger from stored finals |
+| PIN checked by the server | yes | no | **Added**: `TN_ENGINE_PIN` secret; writes need the token; the page shows a PIN gate only when it is set |
+| Home-screen app (manifest + service worker) | yes | no | **Added**: `manifest.webmanifest`, `sw.js` (page shell only, network first), icons |
 | Live bet page | yes | no | not planned: the tennis model is prematch only |
 | Reverse Intelligence (SportyBet codes) | yes | no | not planned: lines are Cloudbet now |
 | Injuries / pace audit | yes | — | not relevant. The tennis equivalents (retirements, fatigue) are features in `tn-engine.js`, still to be connected |
+| Data backend (fixtures, live, results, history, ratings, picks) | worker | old `tennis-engine` worker, now gone | **Rebuilt** in `thebetceo-tennis` (`worker/backend.js`), same routes and shapes |
+| Elo | — | no | **Added** from stored finals, shown as a cross-check only (not in the price until backtested) |
 
 ## 4. What is still missing, most useful first
 
-1. **Deploy the Cloudbet worker and confirm the tennis market names.** Until then, Cloudbet lines cannot make picks.
-2. **24/7 server settler and prediction store:** a cron on the tennis worker plus KV or R2 storage, so results settle and the ledger fills while the phone is closed. The tennis ledger currently lives only on the device that made the prediction.
-3. **Whole-slate shadow run** (GitHub Actions + headless page, as in basketball). Every upcoming match would be predicted automatically, giving the forward test hundreds of matches a week instead of only the ones tapped by hand. The **All / My picks / Auto** filter comes with it.
-4. **Bulk history for Elo, serve/return and backtest** (the data-source decision is still open).
-5. **PIN checked by the worker** and **home-screen install**: copy the basketball pattern once the worker is deployed.
+1. **A valid Cloudflare token**, so the worker deploys. Every item above that runs on the worker (backend, cron, PIN, Cloudbet lines) is built and tested but not live until then. The deploy workflow now checks the token first and says exactly what is wrong with it.
+2. **Confirm the Cloudbet tennis market names** with `/tn-cb/keys` after the deploy, and add the verified pairs to `VERIFIED_KEYS`. Until then Cloudbet lines fill the inputs but cannot make picks.
+3. **Merge to `main`** (your decision): GitHub Pages serves `main`, and GitHub only runs the scheduled whole-slate run from `main`.
+4. **Bulk history**: the worker backfills SportyBet finals one day per cron pass, up to 120 days back (if SportyBet keeps that far). Ratings, category stats and Elo fill as that store grows; category stats are only published once a category has 150 matches.
+5. **Booking codes** (`/sporty/book`) are not rebuilt: the page falls back to the basketball worker for them, as before.
 
 ## 5. How this was checked
 
-- `tests/page.test.js` (33 checks) loads the real page. The new checks cover: the pick fields saved for money and closing-line value; capture of a closing price from a mocked Cloudbet quote; profit and ROI at the real price; the new report, Learning and Health pages showing no retired text; the old learner no longer installed; grade C; Copy all errors; and the 429 pause.
+- `tests/backend.test.mjs` (66 checks): score validation, market actuals and grading, category stats, ratings, every rebuilt route against mocked SportyBet/R2, rate-limit fallback, cron settlement, PIN lock.
+- `tests/page.test.js` (42 checks; 33 before the backend work) loads the real page. The new checks cover: the pick fields saved for money and closing-line value; capture of a closing price from a mocked Cloudbet quote; profit and ROI at the real price; the new report, Learning and Health pages showing no retired text; the old learner no longer installed; grade C; Copy all errors; and the 429 pause.
 - Engine tests 173/173 and worker tests 54/54 still pass.

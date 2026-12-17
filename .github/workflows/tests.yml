@@ -1,7 +1,7 @@
 name: Tennis engine tests
 on:
   push:
-    paths: ["engine/**", "worker/**", "tests/**", "tools/**", "index.html"]
+    paths: ["engine/**", "worker/**", "tests/**", "tools/**", "index.html", "sw.js", "manifest.webmanifest"]
   pull_request:
   workflow_dispatch:
 jobs:
@@ -16,7 +16,9 @@ jobs:
       - name: Engine tests
         run: node tests/engine.test.js
       - name: Worker tests
-        run: node tests/worker.test.mjs
+        run: |
+          node tests/worker.test.mjs
+          node tests/backend.test.mjs
       - name: Page test (headless Chromium)
         run: |
           npm i --no-save playwright@1

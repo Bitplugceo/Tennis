@@ -23,6 +23,9 @@ const CB = {
     if (u.includes("/tn-cb/match")) return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(CB) });
     if (u.includes("/tn-cb/event")) return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, quoteFetchedAt: Date.now(), all: [{ tnKey: "gh", line: -1.5, s1: { odds: 1.9 }, s2: { odds: 1.9 } }] }) });
     if (u.includes("/rate-limited")) return r.fulfill({ status: 429, contentType: "application/json", body: "{}" });
+    if (u.includes("/lock/v1/check")) { const q = new URL(u).searchParams; return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(q.get("pin") === "1234" ? { ok: true, locked: true, valid: true, token: "a".repeat(64) } : q.get("token") === "a".repeat(64) ? { ok: true, locked: true, valid: true } : { ok: true, locked: true, need: "pin" }) }); }
+    if (u.includes("/tn/ledger")) { const req = r.request(); if (req.method() === "POST") { globalThis.__ledgerPosts = (globalThis.__ledgerPosts || []).concat([{ lock: req.headers()["x-tn-lock"] || "", n: JSON.parse(req.postData()).rows.length }]); return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, stored: 1 }) }); }
+      return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, rows: [{ eventId: "led-1", start: Date.now() - 5 * 3600e3, at: 1, markets: [], result: { sets: [[6, 2], [6, 4]], mtb: false, sa: 2, sb: 0, by: "worker" } }, { eventId: "led-2", start: Date.now() - 4 * 3600e3, at: 1, markets: [], result: null, auto: true }] }) }); }
     return r.abort(); });
   await page.goto("file://" + path.join(__dirname, "..", "index.html"));
   await page.waitForTimeout(2500);
@@ -112,6 +115,43 @@ const CB = {
   ok(r5.god === "undefined", "Tennis GOD learner no longer installed");
   ok(r5.gradeC && r5.copyBtn, "Auto Parlay grade C and Copy all errors present");
   ok(/HTTP 429/.test(r5.e429), "a worker 429 pauses the next worker call: " + r5.e429);
+
+  /* worker backend wiring: A/B settlement from worker rows, AUTO filter, margin text, Elo cross-check, ledger sync, PIN gate */
+  const r6 = await page.evaluate(async () => {
+    const mk = (o) => Object.assign({ signature: "t|" + Math.random(), eventId: "sr:match:77", eventDate: Date.now() - 4 * 3600e3, createdAt: Date.now(), resultStatus: "pending", actual: NaN, homeTeam: "Alpha, A", awayTeam: "Beta, B", league: "Test", market: "Game handicap", pick: "A -1.5" }, o);
+    const a = mk({ marketKey: "gh", side: "A", line: -1.5 }), b = mk({ marketKey: "gh", side: "A", line: -1.5 }), c = mk({ marketKey: "mw", side: "B", line: null }), d = mk({ marketKey: "tg", side: "OVER", line: 22.5 });
+    const ap = [tnApplyWorkerRow(a, { status: "win", actual: 3 }, 1), tnApplyWorkerRow(b, { status: "loss", actual: 1 }, 1), tnApplyWorkerRow(c, { status: "loss", actual: 1 }, 1), tnApplyWorkerRow(d, { status: "pending", actual: null })];
+    const st = [a.resultStatus, a.actual, b.resultStatus, c.resultStatus, d.resultStatus];
+    const txt = [tnV2ActualText(a), tnV2ActualText(Object.assign({}, c, { actual: -2 })), tnV2ActualText({ marketKey: "tg", actual: 21 })];
+    AppState.elo = { A: [1600, 30], B: [1500, 25] }; const elo = tnV2EloText(); AppState.elo = { A: [1600, 3], B: [1500, 25] }; const eloFew = tnV2EloText(); AppState.elo = null;
+    const auto = mk({ marketKey: "tg", side: "OVER", line: 20.5, auto: true, signature: "auto|sr:match:78|tg", eventDate: Date.now() + 3600e3, eventId: "sr:match:78" });
+    g_tracker.picks.unshift(auto);
+    document.getElementById("trackerToggleBtn").click(); setTrackerModalView("picks"); await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)));
+    const allRows = document.querySelectorAll("#trackedPicksBody tr").length;
+    document.querySelector('[data-tn-src="auto"]').click(); await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)));
+    const autoRows = document.querySelectorAll("#trackedPicksBody tr").length, badge = !!document.querySelector("#trackedPicksBody .tn-auto-badge");
+    document.querySelector('[data-tn-src="my"]').click(); await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)));
+    const myBadge = !!document.querySelector("#trackedPicksBody .tn-auto-badge"); window.__tnTrkSrc = "all";
+    document.getElementById("trackerCloseBtn").click(); g_tracker.picks = g_tracker.picks.filter((p) => p !== auto);
+    /* PIN gate: locked worker -> gate shown -> right PIN stores the token -> writes carry it */
+    localStorage.removeItem("TN_LOCK_TOKEN"); await tnV2LockCheck(); const gate = !!document.getElementById("tnLockGate");
+    document.getElementById("tnLockPin").value = "1234"; document.getElementById("tnLockGo").click(); await new Promise((r) => setTimeout(r, 300));
+    const unlocked = !document.getElementById("tnLockGate") && localStorage.getItem("TN_LOCK_TOKEN") === "a".repeat(64);
+    /* ledger sync: local row pushed, worker result merged, a worker-only (AUTO) row added */
+    const L0 = [{ eventId: "led-1", start: Date.now() - 5 * 3600e3, at: 2, markets: [], result: null }]; localStorage.setItem("TN_V2_LEDGER", JSON.stringify(L0));
+    const sync = await tnV2LedgerSync(); const L1 = tnV2LedgerLoad(); localStorage.removeItem("TN_V2_LEDGER"); localStorage.removeItem("TN_LOCK_TOKEN");
+    return { ap, st, txt, elo, eloFew, allRows, autoRows, badge, myBadge, gate, unlocked, sync, L1: L1.map((x) => [x.eventId, !!x.result, !!x.synced]) };
+  });
+  const posts = globalThis.__ledgerPosts || [];
+  ok(JSON.stringify(r6.ap) === "[true,true,true,false]" && JSON.stringify(r6.st) === JSON.stringify(["win", 3, "loss", "loss", "pending"]), "worker rows settle A/B markets with the local line and side: " + JSON.stringify(r6));
+  ok(r6.txt[0] === "+3 games (A)" && r6.txt[1] === "-2 sets (A)" && r6.txt[2] === "21 games", "settled score text: " + JSON.stringify(r6.txt));
+  ok(/64\.0%/.test(r6.elo) && /not used in the price/.test(r6.elo) && /not enough stored matches/.test(r6.eloFew), "Elo cross-check text: " + r6.elo);
+  ok(r6.autoRows === 1 && r6.badge && !r6.myBadge && r6.allRows >= 1, "All / My picks / Auto filter and AUTO badge: " + JSON.stringify([r6.allRows, r6.autoRows, r6.badge, r6.myBadge]));
+  ok(r6.gate && r6.unlocked, "PIN gate shows when the worker is locked and stores the token");
+  ok(r6.sync.pushed === 1 && r6.sync.results === 1 && r6.sync.pulled === 1 && !r6.sync.err, "ledger sync pushes, merges results, adds worker rows: " + JSON.stringify(r6.sync));
+  ok(posts.length === 1 && posts[0].lock === "a".repeat(64), "ledger write carries the PIN token: " + JSON.stringify(posts));
+  ok(JSON.stringify(r6.L1) === JSON.stringify([["led-1", true, true], ["led-2", false, true]]), "local ledger after sync: " + JSON.stringify(r6.L1));
+  ok(errors.length === 0, "page errors after backend wiring checks: " + errors.join(" | "));
 
   /* window learner on a synthetic settled ledger (test data only; the key is cleared afterwards) */
   const r4 = await page.evaluate(() => {

@@ -1,0 +1,34 @@
+name: Tennis whole-slate run
+
+# Opens the page headless every 3 hours, runs every upcoming fixture of the day the way a user would, and
+# syncs the prediction ledger + AUTO picks to the worker (which settles them 24/7).
+# GitHub only runs scheduled workflows from the default branch, so this starts once it is on main.
+on:
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      max:
+        description: "Most fixtures to run"
+        default: "40"
+
+concurrency: { group: tennis-shadow-run, cancel-in-progress: false }
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright Chromium
+        run: |
+          npm init -y >/dev/null
+          npm i --no-save playwright@1
+          npx playwright install --with-deps chromium
+      - name: Run the slate
+        env:
+          SHADOW_MAX: ${{ github.event.inputs.max || '40' }}
+        run: node tools/shadow-run.js

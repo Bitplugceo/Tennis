@@ -1,0 +1,65 @@
+/* Whole-slate shadow run: opens the real page headless, loads today's upcoming fixtures from the worker,
+   and for each one does exactly what a user does (select fixture -> stats + Cloudbet lines -> Run).
+   Every prediction lands in the prediction ledger; any pick the page would make is tracked as AUTO
+   (its own signature prefix, so it never overwrites a pick you made yourself). Both are synced to the worker,
+   which settles them 24/7. Nothing is invented: a fixture with no history or no lines is simply skipped
+   by the page's own rules.
+
+     node tools/shadow-run.js                 run against the live worker
+     SHADOW_MAX=10 node tools/shadow-run.js   limit the number of fixtures
+     SHADOW_DRY=1 node tools/shadow-run.js    run, but do not sync anything to the worker
+   Used by .github/workflows/shadow-run.yml (scheduled). */
+"use strict";
+const http = require("http"), fs = require("fs"), path = require("path");
+const { chromium } = require("playwright");
+const ROOT = path.join(__dirname, ".."), MAX = Number(process.env.SHADOW_MAX) || 40, DRY = !!process.env.SHADOW_DRY;
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png" };
+
+function serve() {
+  return new Promise((resolve) => {
+    const srv = http.createServer((req, res) => {
+      const rel = decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/^\/+/, "") || "index.html";
+      const file = path.join(ROOT, rel); if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { "Content-Type": TYPES[path.extname(file)] || "application/octet-stream" }); fs.createReadStream(file).pipe(res);
+    }).listen(0, "127.0.0.1", () => resolve(srv));
+  });
+}
+
+(async () => {
+  const srv = await serve(); const port = srv.address().port;
+  const browser = await chromium.launch(); const page = await browser.newPage();
+  const errors = []; page.on("pageerror", (e) => errors.push(String(e && e.message || e)));
+  await page.addInitScript(() => { window.TN_SHADOW = true; /* picks made here are AUTO picks with "auto|" signatures */ });
+  await page.goto(`http://127.0.0.1:${port}/index.html`); await page.waitForTimeout(4000);
+  const slate = await page.evaluate(async (max) => {
+    window.__shadowStart = Date.now(); await refreshLeagues(); const ls = document.getElementById("leagueSelect"); if (ls) ls.value = "";
+    const r = await loadFixtures(0);
+    const list = (AppState.fixtures || []).filter((f) => Number(f.start) > Date.now() + 30 * 60e3).slice(0, max);
+    return { status: r || "", n: (AppState.fixtures || []).length, list: list.map((f) => ({ eventId: f.eventId, home: f.home, away: f.away, start: f.start })) };
+  }, MAX);
+  console.log(`fixtures today: ${slate.n}; running ${slate.list.length}`);
+  const out = [];
+  for (const f of slate.list) {
+    const r = await page.evaluate(async (id) => {
+      const sel = document.getElementById("fixtureSelect"); sel.value = id; await onFixtureSelect();
+      try { await window.__bbFixtureFetchP; } catch (_e) {}
+      if (!AppState.fixture || String(AppState.fixture.eventId) !== String(id)) return { id, skipped: "fixture not selected" };
+      try { runEngine(); } catch (e) { return { id, error: String(e && e.message || e) }; }
+      const picks = (window.__lastRunFinalPicks || []).filter((p) => p.pick && p.pick !== "NO PLAY");
+      return { id, lines: !!AppState.cloudbet, cloudbetId: AppState.cloudbet && AppState.cloudbet.id || null, picks: picks.map((p) => p.market + " " + p.pick + " " + p.line) };
+    }, f.eventId).catch((e) => ({ id: f.eventId, error: String(e && e.message || e) }));
+    out.push(Object.assign({ match: f.home + " v " + f.away }, r));
+    console.log(JSON.stringify(out[out.length - 1]));
+  }
+  let sync = { skipped: true };
+  if (!DRY) sync = await page.evaluate(async () => {
+    let rounds = 0; while (rounds++ < 10 && g_tracker.picks.some((p) => !p.synced && p.eventId)) { const before = g_tracker.picks.filter((p) => !p.synced).length; await syncPicksToWorker(); if (g_tracker.picks.filter((p) => !p.synced).length >= before) break; }
+    const led = await tnV2LedgerSync();
+    return { picksUnsynced: g_tracker.picks.filter((p) => !p.synced).length, picks: g_tracker.picks.length, ledger: led, ledgerRows: tnV2LedgerLoad().length };
+  });
+  const summary = { at: new Date().toISOString(), fixtures: slate.n, ran: out.length, withLines: out.filter((x) => x.lines).length, picks: out.reduce((s, x) => s + (x.picks ? x.picks.length : 0), 0), errors: out.filter((x) => x.error).length, pageErrors: errors.slice(0, 10), sync };
+  console.log("SUMMARY " + JSON.stringify(summary));
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "## Tennis whole-slate run\n\n```json\n" + JSON.stringify(summary, null, 1) + "\n```\n\n" + out.map((x) => `- ${x.match}: ${x.error ? "error " + x.error : x.skipped ? "skipped (" + x.skipped + ")" : (x.lines ? "Cloudbet lines" : "no lines") + (x.picks && x.picks.length ? "; AUTO picks: " + x.picks.join(", ") : "; no pick")}`).join("\n") + "\n");
+  await browser.close(); srv.close();
+  if (!slate.list.length && /error|fail/i.test(String(slate.status))) process.exitCode = 1;
+})().catch((e) => { console.error(e); process.exit(1); });

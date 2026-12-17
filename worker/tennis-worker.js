@@ -1,7 +1,7 @@
-/* thebetceo-tennis — Cloudbet line and price feed for the tennis engine.
-   SportyBet is no longer used for lines. Fixtures, player history and settlement still come from the
-   SportyBet/Sportradar routes of the existing tennis-engine worker; this worker only matches a fixture
-   to its Cloudbet event and returns that event's tennis lines and prices.
+/* thebetceo-tennis — the tennis engine's backend.
+   Lines and prices: Cloudbet (SportyBet is no longer used for lines).
+   Fixtures, live scores, results, stored finals, player history, ratings, picks and the prediction ledger:
+   backend.js (replaces the old tennis-engine worker, which no longer exists). A cron settles picks 24/7.
 
    Routes (GET, JSON, CORS *):
      /health                                   build, whether the Cloudbet key is configured
@@ -10,13 +10,16 @@
      /tn-cb/event?id=<cloudbet id>&home=&away= lines for a known Cloudbet event
      /tn-cb/fixtures?date=YYYY-MM-DD           Cloudbet tennis fixtures for one UTC day
      /tn-cb/keys?date=YYYY-MM-DD&limit=12      diagnostic: every tennis market key seen and how it was classified
-   Secrets: CLOUDBET_API_KEY (same secret the basketball worker uses). */
+   + every route listed in backend.js (/sporty/*, /sr/gismo/*, /tn/*, /lock/v1/check)
+   Secrets: CLOUDBET_API_KEY (same secret the basketball worker uses); optional TN_ENGINE_PIN.
+   Bindings: BRAIN_BUCKET (R2 bucket thebetceobrain, keys under tennis/v2/). */
 import { mapEvent, orient, pickMain, matchFixture } from "./cloudbet-map.js";
+import { backendRoute, cronPass } from "./backend.js";
 
-const BUILD = "tn-cloudbet-v1.0.0";
+const BUILD = "tn-backend-v2.0.0";
 const CB_BASE = "https://sports-api.cloudbet.com/pub/v2/odds";
 const FRESH = { fixtures: 5 * 60e3, event: 60e3 };
-const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, OPTIONS", "Access-Control-Allow-Headers": "Content-Type" };
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, X-TN-Lock" };
 
 function json(body, status, extra) { return new Response(JSON.stringify(body), { status: status || 200, headers: Object.assign({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, CORS, extra || {}) }); }
 const utcDate = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -114,12 +117,14 @@ async function keysRoute(url, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
-    if (request.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
+    if (request.method !== "GET" && request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
     try {
-      if (url.pathname === "/health") return json({ ok: true, build: BUILD, cloudbetKey: !!String(env && env.CLOUDBET_API_KEY || "").trim() });
+      const b = await backendRoute(request, url, env, ctx, json); if (b) return b;
+      if (request.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
+      if (url.pathname === "/health") return json({ ok: true, build: BUILD, cloudbetKey: !!String(env && env.CLOUDBET_API_KEY || "").trim(), store: !!(env && env.BRAIN_BUCKET), locked: !!String(env && env.TN_ENGINE_PIN || "").trim() });
       if (url.pathname === "/tn-cb/match") return await matchRoute(url, env);
       if (url.pathname === "/tn-cb/event") return await eventRoute(url, env);
       if (url.pathname === "/tn-cb/fixtures") return await fixturesRoute(url, env);
@@ -129,4 +134,6 @@ export default {
       return json({ ok: false, error: "worker_exception", detail: String(e && e.message || e) }, 500);
     }
   },
+  /* every 15 minutes (wrangler.toml [triggers]) */
+  async scheduled(event, env, ctx) { ctx.waitUntil(cronPass(env, ctx).catch((e) => console.log("tennis cron failed", String(e && e.message || e)))); },
 };

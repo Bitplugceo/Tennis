@@ -23,7 +23,9 @@ Date: 17 Dec 2026. Branding, layout, fixtures, history fetch, tracker and Auto P
 - `engine/tn-engine.js`: the model (scoring, markets, pricing, grading, strength tools, calibration). Runs in Node and in the page.
 - `engine/tn-app-v2.js`: connects the model to the page (inputs, run, results table, Cloudbet fetch, settlement, ledger).
 - `tools/build.js`: copies both files into `index.html`. `node tools/build.js --check` fails if the page is out of date.
-- `worker/`: the Cloudflare worker that reads Cloudbet (`thebetceo-tennis`, a new name so the old `tennis-engine` worker is never overwritten).
+- `worker/`: the Cloudflare worker `thebetceo-tennis`. `cloudbet-map.js` + `tennis-worker.js` read Cloudbet lines. `backend.js`, `sporty.js`, `results.js` and `store.js` rebuild what the old, deleted `tennis-engine` worker served: SportyBet fixtures, live scores and results, a Sportradar pass-through, stored finals in R2 (`thebetceobrain`, keys under `tennis/v2/`), player history, ratings, Elo, category stats, picks and ledger sync, a PIN gate, and a cron every 15 minutes that settles picks and the ledger.
+- `tools/shadow-run.js` + `.github/workflows/shadow-run.yml`: the whole-slate run (headless page, every 3 hours, AUTO picks).
+- `manifest.webmanifest`, `sw.js`, `icons/`: home-screen install.
 - `legacy/index-v1.html`: the untouched original page.
 - `.github/workflows/deploy-tennis-worker.yml` deploys the worker. `.github/workflows/tests.yml` runs all tests.
 
@@ -33,24 +35,27 @@ Date: 17 Dec 2026. Branding, layout, fixtures, history fetch, tracker and Auto P
 |---|---|---|
 | `node tests/engine.test.js` | 173 passed, 0 failed | Game, tiebreak, set and match probabilities against brute-force recursion and simulation. Every format. Symmetry when players swap. Every distribution sums to 1. All 10 markets, including pushes and handicap signs. No-vig and EV. Grading, including the match-tiebreak game count. Elo rules. Shrinkage. Missing statistics stay missing (never zero). Calibration to real category averages |
 | `node tests/worker.test.mjs` | 54 passed, 0 failed | Cloudbet market mapping, set-scoped markets never mistaken for match markets, re-orientation when Cloudbet lists the players the other way round, name matching, doubles excluded, every route with mocked Cloudbet replies, missing-key reply |
-| `node tests/page.test.js` | 33 passed, 0 failed | Headless Chromium loads `index.html` with no page errors. It fetches lines from a mocked worker reply, runs all 10 markets and checks that no default price appears. It checks that unverified Cloudbet markets make no picks, that a typed line and price can make a pick, and that the pick is tracked and settled from a final score (including a match-tiebreak decider). It also checks the window learner on a synthetic ledger |
+| `node tests/backend.test.mjs` | 66 passed, 0 failed | Final-score validation (illegal sets, mismatched set scores and retirements are never settled), market actuals and grading identical to the page, category stats, ratings ordering, gender pools, every rebuilt route against mocked SportyBet and R2, stale copy on a SportyBet rate limit, cron settlement of picks and ledger, re-run resets, PIN lock |
+| `node tests/page.test.js` | 42 passed, 0 failed | Headless Chromium loads `index.html` with no page errors. It fetches lines from a mocked worker reply, runs all 10 markets and checks that no default price appears. It checks that unverified Cloudbet markets make no picks, that a typed line and price can make a pick, and that the pick is tracked and settled from a final score (including a match-tiebreak decider). It also checks the window learner on a synthetic ledger, A/B settlement from worker rows, the ALL / MY PICKS / AUTO filter, ledger sync, the PIN gate and the Elo cross-check text |
 
 Speed (this machine): one best-of-3 match with strength uncertainty takes about 6 ms, best of 5 about 30 ms, advantage final set about 56 ms. A full run, with all 10 markets and all 4 windows, takes 250–280 ms. That includes the one-time category calibration, about 330 ms, which is then cached.
 
 ## 4. Not verified, or not done yet
 
-1. **The Cloudbet worker has not been deployed or tested against a real Cloudbet reply.** No API key was available here. Every test used mocked replies built from Cloudbet's published format.
+1. **The worker has not been deployed yet.** The deploy failed with "Invalid access token [code: 9109]": the `CLOUDFLARE_API_TOKEN` repo secret is not a valid Cloudflare API token. Nothing on the worker (Cloudbet lines, backend, cron) has run against a real reply yet; every test used mocked replies. SportyBet's upcoming and results endpoints were tested from here against real replies on 17 Dec; `pcLiveEvents` returns 404, so live scores come from the results list.
 2. **The Cloudbet tennis market keys are unverified.** Markets are recognised by structure. Until a real key is confirmed and added to `VERIFIED_KEYS` in `worker/cloudbet-map.js`, Cloudbet lines show projections and edges but **never make a pick**. After the first deploy, open `/tn-cb/keys` to see the real keys.
-3. **Strength is still the old route:** game share (last N) or the old worker's opponent-adjusted ratings, plus H2H. The Elo pools (men and women apart), the serve/return model, the form/fatigue/layoff/age features and the logistic blend are built and tested in `tn-engine.js`, but not connected. They need several years of match-by-match history, and that data source has not been chosen.
+3. **Strength is still the old route:** game share (last N) or the worker's opponent-adjusted ratings (now rebuilt from stored SportyBet finals), plus H2H. Elo from the same finals is shown next to each pick as a cross-check only. The Elo pools (men and women apart), the serve/return model, the form/fatigue/layoff/age features and the logistic blend are built and tested in `tn-engine.js`, but not connected. They need several years of match-by-match history, and that data source has not been chosen.
 4. **No backtest has been run,** for the same reason. All pick thresholds are starting values: edge ≥ 3 points, EV ≥ 2%, match-day variation 0.35, low confidence under 10 matches, category prior 300. They should be set by backtest or by the forward ledger.
 5. **Retirements on winner/handicap markets are voided locally.** Cloudbet's own retirement rule has not been checked.
 6. **Surface is not in the model yet.** The history fetch already restricts to the same tour category and format, and to the same surface where it is known.
 7. **The "ITF" category mixes men and women** in the current 30-day category table. The page splits it only when the table carries "ITF M" and "ITF W" rows.
 8. **Auto Parlay "Book on SportyBet" no longer receives selections,** because lines are no longer SportyBet's. The line/odds change check now reads Cloudbet.
-9. **Old feeds:** `tennis-engine` returned Cloudflare error 1042 and `thebetceo-engine` returned 1027 (daily request limit). Sportradar refused this server (403). Fixtures, history and results still depend on those feeds.
+9. **Old feeds:** `tennis-engine` returns Cloudflare error 1042 on every route (the worker is gone); the page now points at `thebetceo-tennis` instead. `thebetceo-engine` returned 1027 (daily request limit). Sportradar refused this server (403); the page still falls back to it directly.
+10. **History starts small.** The worker stores finals from its first run and backfills one older day per cron pass (up to 120 days, if SportyBet keeps that far). Ratings need 5 matches per player before the page uses them; category stats are published only at 150 matches per category, so the built-in table is used until then.
+11. **Cloudflare plan limits.** If the account is on the free plan (10 ms CPU per run), the 2-hourly ratings rebuild may hit the limit once the store holds months of finals. `/tn/health` shows the last cron log, including any error.
 
 ## 5. Needed from you
 
-- Repo secrets `CLOUDFLARE_API_TOKEN` and `CLOUDBET_API_KEY`. The deploy workflow then publishes the worker and stores the key.
-- Check the Cloudflare account: why `tennis-engine` gives 1042, and the 1027 request limit.
+- A valid `CLOUDFLARE_API_TOKEN` repo secret (the current one is rejected by Cloudflare). `CLOUDBET_API_KEY` is set. Optional: a `TN_ENGINE_PIN` secret turns the PIN gate on.
+- Your go-ahead to merge to `main` (GitHub Pages and the scheduled whole-slate run use `main`).
 - A decision on the multi-year history source for Elo and the backtest.

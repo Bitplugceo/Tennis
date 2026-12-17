@@ -1,6 +1,16 @@
 # Cloudbet line feed for the tennis engine. Deployed by .github/workflows/deploy-tennis-worker.yml.
-# A new name on purpose: it must not overwrite the existing tennis-engine worker (history, ratings, picks).
+# A new name on purpose: it never overwrites another worker. It now also serves the routes of the old tennis-engine worker (gone).
 name = "thebetceo-tennis"
 main = "tennis-worker.js"
 compatibility_date = "2026-12-05"
 workers_dev = true
+
+# Stored finals, player history, ratings, picks and the prediction ledger (same bucket as the basketball and
+# ice-hockey workers; every tennis key lives under tennis/v2/).
+[[r2_buckets]]
+binding = "BRAIN_BUCKET"
+bucket_name = "thebetceobrain"
+
+# Collect finals, settle picks + ledger, backfill one older day, rebuild ratings every 2 h.
+[triggers]
+crons = ["*/15 * * * *"]
