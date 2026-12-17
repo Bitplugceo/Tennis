@@ -3952,7 +3952,7 @@ const TN_LOCK_REGISTRY = Object.freeze([
 #tnLockGate input{width:100%;font-size:20px;padding:8px;margin:12px 0;text-align:center;letter-spacing:6px;box-sizing:border-box}
 #tnLockGate button{width:100%;padding:10px;font-weight:900;background:#2e7d32;color:#fff;border:none;cursor:pointer}
 </style>
-<style id="tn-bb-labels">.last5-label-note{font-size:10px;color:#777;font-weight:600;margin-left:3px;white-space:nowrap;}.l10-count-short{color:#e02020;}.tn-odds-pair{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px}.tn-odds-pair input{font-size:12px}.tn-mk-src{font-size:9px;color:#888;margin-top:2px;overflow-wrap:anywhere}.tn-mk-src:empty{display:none}</style>
+<style id="tn-bb-labels">.last5-label-note{font-size:10px;color:#777;font-weight:600;margin-left:3px;white-space:nowrap;}.l10-count-short{color:#e02020;}.tn-odds-pair{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px}.tn-odds-pair input{font-size:12px}.tn-mk-src{font-size:9px;color:#888;margin-top:2px;overflow-wrap:anywhere}.tn-mk-src:empty{display:none}#marketCoreGrid .tn-odds-pair,#marketCoreGrid .tn-mk-src,#mwMarketCell,#fwMarketCell,#shMarketCell,#fhMarketCell{display:none!important}</style>
 </head>
 
 <!-- ===== [TN-AUDIT-SECTION 00467] HTML | AREA=PAGE-STRUCTURE-UI | CALC=NO | document body / page shell ===== -->
@@ -4126,10 +4126,6 @@ const TN_LOCK_REGISTRY = Object.freeze([
 <!-- ===== [TN-AUDIT-SECTION 00478] HTML | AREA=ERROR-AND-DIAGNOSTICS-UI | CALC=NO | div series validation alert ===== -->
     <!-- >> TN-HTML-0060 | <div #last10SeriesAlert> -->
     <div id="last10SeriesAlert" role="alert"></div>
-    <details id="tnFetchNotes" class="tn-fetch-notes" style="display:none">
-      <summary>📋 Fetch notes <span id="tnFetchNotesCount">0 notes</span></summary>
-      <ul id="tnFetchNotesList"></ul>
-    </details>
 
   </div>
 
@@ -4146,11 +4142,14 @@ const TN_LOCK_REGISTRY = Object.freeze([
     <h3>Market Lines <span class="autofill-indicator" id="mAutoTag">✅ Auto-filled</span></h3>
 <!-- ===== [TN-AUDIT-SECTION 00480] HTML | AREA=HOME-PREDICTION-UI | CALC=NO | div market line status ===== -->
     <div id="marketAutoStatus" style="font-size: 10px; min-height: 12px; margin: -4px 0 6px"></div>
-    <!-- TN-V2: every market is a line box with its two decimal prices under it (basketball market-lines layout).
-         Nothing is filled unless the SportyBet snapshot or the user supplies it. -->
+    <!-- TN-V2 (owner order 17 Dec 2026, basketball layout): six line boxes only, no prices shown:
+         Total Games | 1st Set Total Games, Player A Games | Player B Games, Total Sets | Game Handicap.
+         Match winner, 1st set winner, set handicap and 1st set handicap stay hidden here (still filled from the
+         SportyBet snapshot, still predicted in the output table); the price boxes stay in the page, hidden,
+         so the snapshot's prices still drive the edges. Nothing is filled unless the snapshot or the user supplies it. -->
     <div
       id="marketCoreGrid"
-      style="display: grid; grid-template-columns: 1fr 1fr; grid-template-areas: &quot;mw fw&quot; &quot;tg gh&quot; &quot;pa pb&quot; &quot;ts sh&quot; &quot;ft fh&quot;; gap: 8px; margin-top: 0"
+      style="display: grid; grid-template-columns: 1fr 1fr; grid-template-areas: &quot;tg ft&quot; &quot;pa pb&quot; &quot;ts gh&quot;; gap: 8px; margin-top: 0"
     >
       <div id="mwMarketCell" style="grid-area:mw">
         <label id="mwMarketLabel">Match Winner</label>
@@ -8003,7 +8002,7 @@ async function tnV2FetchLines() {
   let snap = null, err = "";
   try { snap = await tnSbSnapshot(); } catch (e) { err = String(e && e.message || e); }
   if (AppState.fixture !== f) return;
-  if (!snap) { marketStatus("SportyBet lines unavailable (" + err + "). Type the lines and prices you have; edges only appear for priced lines.", true); return; }
+  if (!snap) { marketStatus("SportyBet lines unavailable (" + err + "). Type the lines you have: a typed line gets a projection, edges need SportyBet prices.", true); return; }
   let c = tnSbEvent(snap, f.eventId);
   if (!c && Date.now() - g_sbSnapAt > 60000) { try { snap = await tnSbSnapshot(true); } catch (_e) {} if (AppState.fixture !== f) return; c = tnSbEvent(snap, f.eventId); }
   if (!c) { marketStatus("This match is not in the SportyBet line snapshot (it has started, or SportyBet took it off). Type lines manually if you have them.", true); return; }
@@ -8025,7 +8024,10 @@ async function tnV2FetchLines() {
   });
   setTag("mAutoTag", filled.length > 0);
   const ageText = age === null ? "" : age > 15 ? " (snapshot " + age + " min old: lines may have moved, check the booking code)" : " (snapshot " + age + " min old)";
-  marketStatus((filled.length ? "SportyBet lines loaded" + ageText + ": " + filled.join("; ") + "." : "SportyBet lists this match without any of the engine's markets.") + (susp.length ? " Suspended (no price): " + susp.join(", ") + "." : "") + (missing.length ? " Not offered: " + missing.join(", ") + "." : "") + " Total sets: SportyBet does not offer it, projection only.", !filled.length);
+  /* the six visible line boxes only (owner order 17 Dec 2026); the hidden markets are still filled and predicted */
+  const SHOWN = new Set(["tg", "ft", "pa", "pb", "gh"]), lab = (m) => ({ tg: "Total Games", ft: "1st Set Total Games", pa: "Player A Games", pb: "Player B Games", gh: "Game Handicap" })[m.k];
+  const shown = TN_V2_MARKETS.filter((m) => SHOWN.has(m.k)), got = shown.filter((m) => main[m.k]), gone = shown.filter((m) => !main[m.k]);
+  marketStatus((filled.length ? "SportyBet lines loaded" + ageText + (got.length ? ": " + got.map((m) => lab(m) + " " + main[m.k].line).join(", ") : "") + "." : "SportyBet lists this match without any of the engine's markets.") + (gone.length ? " Not offered: " + gone.map(lab).join(", ") + "." : "") + (susp.length ? " Suspended: " + susp.length + "." : ""), !filled.length);
 }
 
 /* ---------------- Cloudbet lines (kept as a backup reader; not wired: SportyBet is the line source) ---------------- */

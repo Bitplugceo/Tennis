@@ -247,7 +247,7 @@ async function tnV2FetchLines() {
   let snap = null, err = "";
   try { snap = await tnSbSnapshot(); } catch (e) { err = String(e && e.message || e); }
   if (AppState.fixture !== f) return;
-  if (!snap) { marketStatus("SportyBet lines unavailable (" + err + "). Type the lines and prices you have; edges only appear for priced lines.", true); return; }
+  if (!snap) { marketStatus("SportyBet lines unavailable (" + err + "). Type the lines you have: a typed line gets a projection, edges need SportyBet prices.", true); return; }
   let c = tnSbEvent(snap, f.eventId);
   if (!c && Date.now() - g_sbSnapAt > 60000) { try { snap = await tnSbSnapshot(true); } catch (_e) {} if (AppState.fixture !== f) return; c = tnSbEvent(snap, f.eventId); }
   if (!c) { marketStatus("This match is not in the SportyBet line snapshot (it has started, or SportyBet took it off). Type lines manually if you have them.", true); return; }
@@ -269,7 +269,10 @@ async function tnV2FetchLines() {
   });
   setTag("mAutoTag", filled.length > 0);
   const ageText = age === null ? "" : age > 15 ? " (snapshot " + age + " min old: lines may have moved, check the booking code)" : " (snapshot " + age + " min old)";
-  marketStatus((filled.length ? "SportyBet lines loaded" + ageText + ": " + filled.join("; ") + "." : "SportyBet lists this match without any of the engine's markets.") + (susp.length ? " Suspended (no price): " + susp.join(", ") + "." : "") + (missing.length ? " Not offered: " + missing.join(", ") + "." : "") + " Total sets: SportyBet does not offer it, projection only.", !filled.length);
+  /* the six visible line boxes only (owner order 17 Dec 2026); the hidden markets are still filled and predicted */
+  const SHOWN = new Set(["tg", "ft", "pa", "pb", "gh"]), lab = (m) => ({ tg: "Total Games", ft: "1st Set Total Games", pa: "Player A Games", pb: "Player B Games", gh: "Game Handicap" })[m.k];
+  const shown = TN_V2_MARKETS.filter((m) => SHOWN.has(m.k)), got = shown.filter((m) => main[m.k]), gone = shown.filter((m) => !main[m.k]);
+  marketStatus((filled.length ? "SportyBet lines loaded" + ageText + (got.length ? ": " + got.map((m) => lab(m) + " " + main[m.k].line).join(", ") : "") + "." : "SportyBet lists this match without any of the engine's markets.") + (gone.length ? " Not offered: " + gone.map(lab).join(", ") + "." : "") + (susp.length ? " Suspended: " + susp.length + "." : ""), !filled.length);
 }
 
 /* ---------------- Cloudbet lines (kept as a backup reader; not wired: SportyBet is the line source) ---------------- */

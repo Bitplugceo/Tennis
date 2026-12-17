@@ -51,6 +51,7 @@ const CB = {
   ok(errors.length === 0, "page errors on load: " + errors.join(" | "));
   ok(await page.evaluate(() => typeof TNEngine === "object" && typeof tnV2RunEngine === "function" && runEngine.toString().includes("tnV2RunEngine")), "engine v2 wired");
   ok(await page.evaluate(() => document.querySelectorAll("#marketCoreGrid input").length === 28), "28 market inputs (8 lines + 20 prices)");
+  ok(await page.evaluate(() => { const g = document.getElementById("marketCoreGrid"); const shown = (el) => { for (let n = el; n && n !== g; n = n.parentElement) if (getComputedStyle(n).display === "none") return false; return true; }; const vis = Array.from(g.querySelectorAll("input")).filter(shown); return vis.map((i) => i.id).join() === "tgMarket,ghMarket,paMarket,pbMarket,tsMarket,ftMarket" && getComputedStyle(g).gridTemplateAreas.replace(/\s+/g, " ") === '"tg ft" "pa pb" "ts gh"' && !document.getElementById("tnFetchNotes"); }), "market lines: six line boxes, no prices, basketball order; no fetch notes box");
 
   /* league dropdown: only leagues with matches on the chosen day; ITF never */
   const lgs = await page.evaluate(async () => {
@@ -93,7 +94,7 @@ const CB = {
   ok(errors.length === 0, "page errors during run: " + errors.join(" | "));
   ok(JSON.stringify(res.filled).includes('"tg":"22.5","gh":"3.5","sh":"1.5","pa":"9.5","pb":"12.5","ft":"9.5","fh":"1.5","mwO1":"3.5","mwO2":"1.27","fwO1":"2.9","tgO1":"2","ghO2":"1.65","tsO2":"","ts":""'), "all 9 SportyBet markets filled from the snapshot (total sets left empty): " + JSON.stringify(res.filled));
   ok(/^SportyBet/.test(res.filled.src), "source label shows SportyBet: " + res.filled.src);
-  ok(/snapshot 2 min old/.test(res.status) && /Total sets: SportyBet does not offer it/.test(res.status), "status shows snapshot age and the missing market: " + res.status);
+  ok(/snapshot 2 min old/.test(res.status) && /Total Games 22.5, Game Handicap 3.5/.test(res.status) && !/Match winner|odds|price/i.test(res.status), "status shows snapshot age and only the six visible lines: " + res.status);
   ok(res.meta.gh.sb.marketId === "187" && res.meta.gh.sb.specifier === "hcp=3.5" && res.meta.gh.sb.o1 === "1714" && res.meta.gh.sb.o2 === "1715", "selection ids kept for booking");
   ok(res.rows.length === 12, "header + 10 markets + notes rows, got " + res.rows.length);
   const by = Object.fromEntries(res.rows.slice(1, 11).map((r) => [r[0], r]));
