@@ -20,19 +20,18 @@ Real usage is read from Cloudflare's own analytics: run the **Cloudflare usage (
 |---|---|---|
 | Worker's own 5-minute job (snapshot, finals, settling) | 12 an hour | 288 |
 | Hourly whole-slate run | ~14 fixed + 4 per match, at most 40 matches a run | 24 × 175 = **4,200** (hard ceiling) |
-| One open page, a picked match live | ~195 an hour (live scores every 28 s) | 4,700 if left open all day |
-| One open page, nothing live | ~70 an hour (live check every 90 s) | 1,700 |
-| Hidden page / closed app | 0 | 0 |
+| One open page with tracked picks near or in play | ~300 an hour (live scores and settling every 28 s, as before; owner order 17 Dec 2026) | 7,200 if left open all day |
+| Closed app | 0 | 0 |
 | Predicting a match by hand | ~5 (1 with fast predict) | 100 matches = 500 |
 | Booking on SportyBet | 1–2 | small |
 
 Measured background before anyone used the page: 36–39 requests an hour.
 
-**Worst realistic day:** 288 + 4,200 + three devices open all day with live matches (3 × 4,700) + 100 predictions
-≈ **19,000 of 100,000**. Even ten devices open all day stay under 52,000.
+**Worst realistic day:** 288 + 4,200 + three devices open all day with live matches (3 × 7,200) + 100 predictions
+≈ **26,000 of 100,000**. Ten devices open all day ≈ 77,000. Using 70–90k is fine; the aim is only never to reach 100k.
 
 Guard: before each hourly run the job reads the account's real count for the day from Cloudflare analytics and skips
-the run once 50,000 is reached, so the automatic work can never be what pushes the day over.
+the run once 85,000 is reached, so the automatic work can never be what pushes the day over.
 
 ## Durable Objects
 

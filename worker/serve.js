@@ -50,17 +50,38 @@ async function fetchDetails(id) {
   } catch (e) { return { error: String(e && e.message || e) }; }
 }
 
+/* The court of an upcoming match: Sportradar match_info data.tournament.ground (checked 17 Dec 2026 on match_info/77653320:
+   { name: "Hardcourt outdoor", main: "Hardcourt" }). Kept with the serve rows of the match day under "g:<id>",
+   so each match is asked once. null when Sportradar does not say. */
+export function groundOfInfo(data) {
+  const g = data && data.tournament && data.tournament.ground;
+  return g && typeof g.name === "string" && g.name ? { g: g.name, main: String(g.main || "") } : null;
+}
+async function fetchGround(id) {
+  try {
+    const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 12000);
+    const r = await fetch(GISMO + "match_info/" + id, { headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0", Referer: "https://www.sportybet.com/" }, signal: ctl.signal });
+    clearTimeout(to); if (!r.ok) return null;
+    const j = await r.json(); const d = j && j.doc && j.doc[0];
+    return d && d.event !== "exception" ? groundOfInfo(d.data) : null;
+  } catch (_e) { return null; }
+}
+
 /* ids: [{ id: "77653320", t: ms }]. Reads the stored days, fetches at most maxFetch missing matches from Sportradar
    (the free plan allows 50 outgoing requests per request), stores what it fetched. */
 export async function serveStats(env, ids, opt) {
-  const o = Object.assign({ maxFetch: 30, now: Date.now() }, opt || {}), out = {}, byDay = new Map();
-  ids.forEach((x) => { const k = "serve/" + dayOf(x.t) + ".json"; if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(x); });
-  const missing = [];
+  const o = Object.assign({ maxFetch: 30, now: Date.now(), fixture: null }, opt || {}), out = {}, byDay = new Map();
+  const keyOf = (t) => "serve/" + dayOf(t) + ".json";
+  ids.forEach((x) => { const k = keyOf(x.t); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(x); });
+  const fx = o.fixture, fk = fx ? keyOf(fx.t) : null; if (fk && !byDay.has(fk)) byDay.set(fk, []);
+  const missing = []; let ground = null, groundKnown = false;
   for (const [k, list] of byDay) {
     const { value } = await getJson(env, k, { rows: {} }); const rows = (value && value.rows) || {};
     list.forEach((x) => { if (rows[x.id]) out[x.id] = rows[x.id]; else missing.push(Object.assign({ k }, x)); });
+    if (k === fk && rows["g:" + fx.id]) { ground = rows["g:" + fx.id]; groundKnown = true; }
   }
   let fetched = 0; const save = new Map();
+  if (fx && !groundKnown) { fetched++; ground = await fetchGround(fx.id); if (ground) { save.set(fk, {}); save.get(fk)["g:" + fx.id] = ground; } }
   for (const x of missing) {
     if (fetched >= o.maxFetch) { out[x.id] = { later: 1 }; continue; }
     if (!(x.t < o.now - 3 * 3600e3)) { out[x.id] = { later: 1 }; continue; } /* not finished long enough ago */
@@ -71,5 +92,5 @@ export async function serveStats(env, ids, opt) {
     out[x.id] = r; if (!save.has(x.k)) save.set(x.k, {}); save.get(x.k)[x.id] = r;
   }
   for (const [k, rows] of save) await update(env, k, { rows: {} }, (v) => { v.rows = Object.assign(v.rows || {}, rows); });
-  return { rows: out, fetched, stored: [...save.values()].reduce((s, r) => s + Object.keys(r).length, 0) };
+  return { rows: out, ground, fetched, stored: [...save.values()].reduce((s, r) => s + Object.keys(r).length, 0) };
 }

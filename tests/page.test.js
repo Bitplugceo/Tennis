@@ -262,15 +262,29 @@ const CB = {
   ok(await page.evaluate(() => actualOf("wt", { sa: 2, sb: 0, total: 22, sets: [[7, 5], [6, 4]] }) === 22 && gradeActual({ marketKey: "wt", side: "A+OVER", line: 21.5 }, 22) === "win" && gradeActual({ marketKey: "wt", side: "B+UNDER", line: 21.5 }, 22) === "loss" && gradeActual({ marketKey: "wt", side: "A+OVER", line: 22 }, 22) === "push"), "Winner & Total settles on the page like on the worker");
   ok(errors.length === 0, "page errors after moved-start checks: " + errors.join(" | "));
 
-  /* window learner on a synthetic settled ledger (test data only; the key is cleared afterwards) */
+  /* model learner on a synthetic settled ledger (test data only; the key is cleared afterwards): game share "10" vs serve & return "s10" */
   const r4 = await page.evaluate(() => {
-    const L = []; for (let i = 0; i < 220; i++) { const aWins = i % 10 < 7;
+    const mk = (sG, sS, n) => { const L = []; for (let i = 0; i < n; i++) { const aWins = i % 10 < 7;
       L.push({ eventId: "t" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "mw", line: null, fair1: 0.6 }],
-        windows: { 5: [{ k: "mw", s1: 0.55, push: 0 }], 10: [{ k: "mw", s1: 0.69, push: 0 }], 15: [{ k: "mw", s1: 0.8, push: 0 }], 20: [{ k: "mw", s1: 0.9, push: 0 }] } }); }
-    localStorage.setItem("TN_V2_LEDGER", JSON.stringify(L)); const w = tnV2PickWindow(), rep = tnV2LedgerReport(); localStorage.removeItem("TN_V2_LEDGER"); return { w, rep };
+        windows: { 10: [{ k: "mw", s1: sG, push: 0 }], s10: [{ k: "mw", s1: sS, push: 0 }] } }); } return L; };
+    const run = (L) => { localStorage.setItem("TN_V2_LEDGER", JSON.stringify(L)); const w = tnV2PickWindow(), rep = tnV2LedgerReport(); localStorage.removeItem("TN_V2_LEDGER"); return { w, rep }; };
+    return { better: run(mk(0.55, 0.69, 220)), worse: run(mk(0.69, 0.9, 220)), few: run(mk(0.55, 0.69, 150)) };
   });
-  ok(r4.w.window === 10, "learner picks the best-calibrated window (10 at 0.69 vs a 70% truth): " + JSON.stringify(r4.w));
-  ok(r4.rep.length === 4 && r4.rep.every((r) => r.n === 220 && r.bookN === (r.window === 10 ? 220 : 0)), "report has one row per window with the bookmaker baseline on the default window");
+  ok(r4.better.w.window === 10 && r4.better.w.serve === true && r4.better.w.paired.n === 220, "learner switches to serve & return when it is better calibrated on the same matches: " + JSON.stringify(r4.better.w));
+  ok(r4.worse.w.serve === false && r4.few.w.serve === false && /150 of 200/.test(r4.few.w.why), "learner keeps game share when serve & return is worse or has too few: " + r4.worse.w.why + " | " + r4.few.w.why);
+  ok(r4.better.rep.length === 2 && r4.better.rep.some((r) => r.window === "s10" && r.bookN === 0) && r4.better.rep.some((r) => r.window === 10 && r.bookN === 220), "report has a row per model with the bookmaker baseline on game share");
+  /* serve & return model from stored Sportradar serve statistics (real 17 Dec 2026 figures of match 77653320, both sides) */
+  const sv = await page.evaluate(() => { const keepH = AppState.hist, keepS = AppState.serve;
+    const row = (id, home) => ({ home, m: { id: "sr:match:" + id } });
+    AppState.hist = { A: [1, 2, 3, 4].map((i) => row(i, true)), B: [5, 6, 7].map((i) => row(i, false)).concat([{ m: { id: "sr:match:8" } }]) };
+    const st = { h: [49, 78, 52, 108, 53, 78, 37, 53, 12, 25, 9, 12], a: [56, 108, 29, 78, 58, 108, 39, 58, 17, 50, 7, 13] };
+    AppState.serve = { rows: Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((i) => [String(i), st])), ground: { g: "Hardcourt outdoor", main: "Hardcourt" } };
+    const cal = { c: 1.2 }; const m = tnV2ServeModel(cal);
+    AppState.serve = { rows: { 1: st, 2: st, 5: st } }; const few = tnV2ServeModel(cal);
+    AppState.hist = keepH; AppState.serve = keepS; return { m, few }; });
+  /* A (home side) won 49/78 on serve and 52/108 on return in each of 4 matches; B (away side) 56/108 and 29/78 in each of 3, so A is stronger; the untagged 4th row is skipped */
+  ok(sv.m && sv.m.n[0] === 4 && sv.m.n[1] === 3 && sv.m.pA > sv.m.pB && sv.m.rates.sA > sv.m.rates.sB && sv.m.rates.rA > sv.m.rates.rB && Number.isFinite(sv.m.c) && sv.m.d > 0, "serve & return model reads each player's own side of the stored statistics: " + JSON.stringify(sv.m));
+  ok(sv.few === null, "serve & return model needs 3 matches with statistics per player");
   console.log("run time", res.ms.toFixed(0), "ms");
   console.log(res.rows.map((r) => r.join(" | ")).join("\n"));
   /* Sportradar stats_team_lastx (REAL reply, 17 Dec 2026, trimmed): matches carry only ids; the join must

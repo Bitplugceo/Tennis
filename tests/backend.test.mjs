@@ -92,6 +92,7 @@ globalThis.fetch = async (u, o) => {
   if (url.hostname === "stats.fn.sportradar.com") {
     gismoCalls++; const mi = url.pathname.match(/match_info\/(\d+)$/);
     if (mi && SRM[mi[1]]) return new Response(JSON.stringify({ doc: [{ event: "match_info", data: { match: SRM[mi[1]] } }] }), { status: 200 });
+    if (/match_info\/88800001$/.test(url.pathname)) { globalThis.__miGround = (globalThis.__miGround || 0) + 1; return new Response(JSON.stringify({ doc: [{ event: "match_info", data: { match: { _id: 88800001 }, tournament: { ground: { _doc: "ground", _id: "8", name: "Hardcourt outdoor", mainid: "2", main: "Hardcourt" } } } }] }), { status: 200 }); }
     if (/match_detailsextended\/77653320$/.test(url.pathname)) { globalThis.__mdeCalls = (globalThis.__mdeCalls || 0) + 1; return new Response(readFileSync(new URL("./fixtures/sr-match-detailsextended-77653320.json", import.meta.url), "utf8"), { status: 200 }); }
     return new Response(JSON.stringify({ doc: [{ event: "match_info", data: { ok: 1 } }] }), { status: 200 });
   }
@@ -335,7 +336,11 @@ r = await call("/tn/picks", { method: "GET" }, { CLOUDBET_API_KEY: "TESTKEY" });
   let r = await call("/tn/serve?ids=77653320@" + t); const first = globalThis.__mdeCalls;
   let r2 = await call("/tn/serve?ids=sr:match:77653320@" + t);
   ok("serve: fetched once from Sportradar, then served from storage", r.body.ok && r.body.rows["77653320"].h[0] === 49 && first === 1 && globalThis.__mdeCalls === 1 && r2.body.rows["77653320"].a[0] === 56, JSON.stringify(r.body).slice(0, 200));
-  r = await call("/tn/serve?ids=77653320@" + Date.now()); ok("serve: a match that may not be finished is not fetched", r.body.rows["77653320"].later === 1); }
+  r = await call("/tn/serve?ids=77653320@" + Date.now()); ok("serve: a match that may not be finished is not fetched", r.body.rows["77653320"].later === 1);
+  globalThis.__miGround = 0; const ft = Date.now() + 3600e3;
+  r = await call("/tn/serve?ids=77653320@" + t + "&fixture=sr:match:88800001@" + ft); r2 = await call("/tn/serve?fixture=88800001@" + ft);
+  ok("serve: the court of the upcoming match is read once from Sportradar match_info and kept", r.body.ground && r.body.ground.g === "Hardcourt outdoor" && r2.body.ground.main === "Hardcourt" && globalThis.__miGround === 1, JSON.stringify(r2.body));
+  r = await call("/tn/serve?ids=bad"); ok("serve: no usable ids is a 400", r.status === 400); }
 
 console.log(`backend tests: ${pass} passed, ${fail} failed`);
 if (fail) { failures.forEach((x) => console.log("  FAIL " + x)); process.exitCode = 1; }

@@ -396,8 +396,10 @@ export async function backendRoute(request, url, env, ctx, json) {
     /* serve / return statistics of finished matches: ids=<sportradar match id>@<start ms>,... (at most 40) */
     if (!hasStore(env)) return json({ ok: false, error: "no_store" }, 503);
     const ids = String(url.searchParams.get("ids") || "").split(",").map((x) => { const [id, t] = x.split("@"); return { id: String(id || "").replace(/^sr:match:/, ""), t: Number(t) }; }).filter((x) => /^\d{1,12}$/.test(x.id) && x.t > 0).slice(0, 40);
-    if (!ids.length) return json({ ok: false, error: "ids_required" }, 400);
-    return json(Object.assign({ ok: true }, await serveStats(env, ids)));
+    /* fixture=<id>@<start ms>: also the court of the upcoming match (Sportradar ground, asked once per match) */
+    const fq = String(url.searchParams.get("fixture") || "").split("@"), fixture = /^(sr:match:)?\d{1,12}$/.test(fq[0] || "") && Number(fq[1]) > 0 ? { id: fq[0].replace(/^sr:match:/, ""), t: Number(fq[1]) } : null;
+    if (!ids.length && !fixture) return json({ ok: false, error: "ids_required" }, 400);
+    return json(Object.assign({ ok: true }, await serveStats(env, ids, { fixture })));
   }
   if (p === "/tn/health") {
     const meta = hasStore(env) ? (await getJson(env, "meta.json", {})).value || {} : {};

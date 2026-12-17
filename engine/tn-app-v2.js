@@ -5,9 +5,11 @@
 const TN_V2 = Object.freeze({
   build: "tn-engine-v2.1.0-sportybet-20261217", /* keep equal to TN_BUILD in index.html: tracked picks are stamped with it */
   cbUrl: TN_WORKER_URL,     /* one worker address for the whole page: change it only in TN_WORKER_URL (index.html) */
-  window: 10,               /* history window used until the forward test can choose: 5/10/15/20 are all logged for every prediction */
-  windowMinN: 200,          /* settled, non-push market predictions each window needs before the ledger may switch windows */
-  windows: [5, 10, 15, 20],
+  window: 10,               /* last 10 eligible matches per player (owner order 17 Dec 2026: "let's use last 10") */
+  windowMinN: 200,          /* paired settled, non-push market predictions the serve & return model needs before it may replace game share */
+  windows: [10],
+  serveMinMatches: 3,       /* matches with Sportradar serve statistics each player needs (in the last 10) for the serve & return model */
+  serveK: 300,              /* serve / return point rates shrink toward the category average with this many pseudo-points */
   priorN: 300,              /* category averages shrink toward their gender pool with this many pseudo-matches */
   n0: 4, k1: 1.0, opp: 0.85, h2hK: 8, ratingMinN: 5, /* strength constants carried over from v1: starting values */
   tau: 0.35,                /* match-day strength variation in hold-logit units: starting value, tune by backtest */
@@ -97,6 +99,29 @@ function tnV2Strength(win) {
   return { d, seD, src, a, b, rA, rB, h2hTerm, h2hN };
 }
 
+/* [TN-SERVE] candidate strength model: serve and return points won in the last 10 (Sportradar match_detailsextended,
+   stored by the worker). Each player's serve-point rate is shrunk toward the category average, then corrected by the
+   opponent's return rate (TNEngine.serveReturnPoints); the two point rates give the two hold probabilities, so it moves
+   the totals (how often both hold) as well as the gap. It is logged next to game share for every prediction and only
+   replaces game share once the forward test shows a lower log loss on the same settled predictions. */
+function tnV2ServeSide(list, S) {
+  let sw = 0, sp = 0, rw = 0, rp = 0, n = 0;
+  (list || []).slice(0, TN_V2.window).forEach((v) => {
+    if (typeof v.home !== "boolean") return; const id = String((v.m && v.m.id) || "").replace(/^sr:match:/, ""), r = S && S.rows && S.rows[id];
+    const x = r && (v.home ? r.h : r.a); if (!x || ![x[0], x[1], x[2], x[3]].every((y) => Number.isFinite(y)) || !(x[1] > 0 && x[3] > 0)) return;
+    sw += x[0]; sp += x[1]; rw += x[2]; rp += x[3]; n++;
+  });
+  return n ? { serveWon: sw, servePlayed: sp, returnWon: rw, returnPlayed: rp, n } : null;
+}
+function tnV2ServeModel(cal) {
+  const H = AppState.hist || {}, S = AppState.serve; if (!S || !S.rows) return null;
+  const a = tnV2ServeSide(H.A, S), b = tnV2ServeSide(H.B, S); if (!a || !b || a.n < TN_V2.serveMinMatches || b.n < TN_V2.serveMinMatches) return null;
+  let sr; try { sr = TNEngine.serveReturnPoints(a, b, TNEngine.pointFromHold(TNEngine.util.sigm(cal.c)), TN_V2.serveK); } catch (_e) { return null; } if (!sr) return null;
+  const lA = logit(TNEngine.holdProb(sr.pA)), lB = logit(TNEngine.holdProb(sr.pB));
+  if (![lA, lB].every(Number.isFinite)) return null;
+  return { c: (lA + lB) / 2, d: (lA - lB) / 2, n: [a.n, b.n], pA: sr.pA, pB: sr.pB, rates: sr.rates };
+}
+
 /* ---------------- one exact distribution -> every market ---------------- */
 function tnV2Distribution(cal, d, sigR, format) {
   const parts = format.mix.map((x) => ({ d: TNEngine.gapDistribution(cal.c, d, sigR, x.fmt, null), w: x.w }));
@@ -171,14 +196,19 @@ function tnV2RunEngine() {
   const bo = isFiniteVal(AppState.bo) ? Number(AppState.bo) : defaultBo(lg);
   const C = tnV2Category(lg), cal = tnV2Calibrate(C), format = tnV2Format(lg, bo, C);
   const W = tnV2PickWindow(), st = tnV2Strength(W.window), sigR = Math.sqrt(st.seD * st.seD + TN_V2.tau * TN_V2.tau);
-  const D = tnV2Distribution(cal, st.d, sigR, format), M = TNEngine.marginals(D);
+  const sv = tnV2ServeModel(cal), useServe = !!(W.serve && sv);
+  if (useServe) st.src = `serve & return points, last ${TN_V2.window} (${sv.n[0]} / ${sv.n[1]} matches with statistics)`;
+  const D = useServe ? tnV2Distribution(Object.assign({}, cal, { c: sv.c }), sv.d, sigR, format) : tnV2Distribution(cal, st.d, sigR, format), M = TNEngine.marginals(D);
   const conf = tnV2Confidence(st, C, format), inputs = tnV2ReadInputs();
   const rows = tnV2Evaluate(M, inputs, conf), shown = tnV2ShownRows(rows);
-  const pts = TNEngine.pointsFromGap(cal.c, st.d);
-  /* every history window, for the forward test (overlapping windows are logged, never pooled as evidence) */
+  const pts = useServe ? { pA: sv.pA, pB: sv.pB } : TNEngine.pointsFromGap(cal.c, st.d);
+  /* game share (key "10") and, when both players have serve statistics, the serve & return model (key "s10"): both are
+     logged for every prediction and compared on the same settled matches */
   const byWindow = {};
+  const probsOf = (Dx) => tnV2Evaluate(TNEngine.marginals(Dx), inputs, conf).map((r) => ({ k: r.marketKey, s1: r.eval.model ? r.eval.model.s1 : null, push: r.eval.model ? r.eval.model.push : null, proj: r.proj }));
+  if (sv) byWindow["s" + TN_V2.window] = { d: sv.d, c: sv.c, n: sv.n, probs: probsOf(tnV2Distribution(Object.assign({}, cal, { c: sv.c }), sv.d, sigR, format)) };
   TN_V2.windows.forEach((w) => { const s2 = tnV2Strength(w); const D2 = tnV2Distribution(cal, s2.d, Math.sqrt(s2.seD * s2.seD + TN_V2.tau * TN_V2.tau), format); byWindow[w] = { d: s2.d, n: [s2.a.n, s2.b.n], probs: tnV2Evaluate(TNEngine.marginals(D2), inputs, conf).map((r) => ({ k: r.marketKey, s1: r.eval.model ? r.eval.model.s1 : null, push: r.eval.model ? r.eval.model.push : null, proj: r.proj })) }; });
-  const model = { build: TN_V2.build, engine: TNEngine.VERSION, C, cal, format, st, sigR, pts, M, conf, byWindow, lost: D.lost, W };
+  const model = { build: TN_V2.build, engine: TNEngine.VERSION, C, cal, format, st, sigR, pts, M, conf, byWindow, lost: D.lost, W, serve: sv, useServe };
   g_tnV2Last = { lg, nameA, nameB, model, rows: shown, all: rows, at: Date.now() };
   window.__tnLastModel = { league: lg.name, bo, model, C };
   rows.forEach((r) => { r.model = model; }); shown.forEach((r) => { r.model = model; });
@@ -354,7 +384,7 @@ function tnV2LedgerSave(a) {
 function tnV2LedgerRecord(lg, A, B, m, rows, inputs) {
   const f = AppState.fixture; if (TN_TEST_MODE || !f || !f.eventId || Number(f.start) <= Date.now()) return;
   const L = tnV2LedgerLoad(); const i = L.findIndex((x) => x.eventId === String(f.eventId));
-  const rec = { eventId: String(f.eventId), start: Number(f.start), at: Date.now(), build: TN_V2.build, league: lg.name, cat: lg.cat, gender: m.C.gender, surface: (AppState.historyContext || {}).surface || "", bo: AppState.bo, format: m.format.mix, players: [A, B], conf: m.conf.level, src: m.st.src,
+  const rec = { eventId: String(f.eventId), start: Number(f.start), at: Date.now(), build: TN_V2.build, league: lg.name, cat: lg.cat, gender: m.C.gender, surface: (AppState.historyContext || {}).surface || "", ground: (AppState.serve && AppState.serve.ground && AppState.serve.ground.g) || "", indoor: AppState.serve && AppState.serve.ground ? /indoor/i.test(AppState.serve.ground.g) : null, model: m.useServe ? "serve" : "share", bo: AppState.bo, format: m.format.mix, players: [A, B], conf: m.conf.level, src: m.st.src,
     markets: rows.map((r) => ({ k: r.marketKey, line: r.line, s1: r.eval.model ? r.eval.model.s1 : null, push: r.eval.model ? r.eval.model.push : null, proj: r.proj, o1: inputs[r.marketKey].o1, o2: inputs[r.marketKey].o2, fair1: r.eval.book ? r.eval.book.p1 : null, pick: r.pick, side: r.side })),
     windows: Object.fromEntries(Object.entries(m.byWindow).map(([w, x]) => [w, x.probs])), result: null };
   const recR = tnV2Round(rec); /* 4 decimals: plenty for log loss and calibration, half the size */
@@ -384,7 +414,7 @@ function tnV2LedgerReport() {
       const side1 = TN_V2_AB.has(q.k) ? "A" : "OVER";
       const g = TNEngine.gradeMarket(q.k, side1, mk.line, sets); if (g === "push") return;
       const y = g === "win" ? 1 : 0, p = q.s1 / Math.max(1e-9, 1 - (q.push || 0));
-      const key = q.k + "|" + w; const o = out[key] = out[key] || { k: q.k, w: Number(w), ps: [], ys: [], book: [] };
+      const key = q.k + "|" + w; const o = out[key] = out[key] || { k: q.k, w: /^\d+$/.test(w) ? Number(w) : w, ps: [], ys: [], book: [] };
       o.ps.push(p); o.ys.push(y); if (mk.fair1 !== null && Number(w) === TN_V2.window) o.book.push([mk.fair1, y]);
     }));
   });
@@ -394,16 +424,30 @@ function tnV2LedgerReport() {
 /* bind the manual-entry listeners once the market grid exists */
 if (typeof document !== "undefined") { if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", tnV2BindInputs); else tnV2BindInputs(); }
 
-/* Window learner: the forward-test ledger picks the history window with the lowest out-of-sample log loss, once every window
-   has windowMinN settled predictions. Until then the default stays. Each match counts once per window (windows overlap, so
-   they are compared on the same matches, never pooled). */
+/* Model learner (last 10 only): game share stays in use until the serve & return model has windowMinN settled predictions
+   on the SAME matches and markets (paired), and is then used only if its log loss there is lower. Old ledger rows with
+   other windows (5/15/20) are ignored. */
+function tnV2ServePaired() {
+  const g = String(TN_V2.window), sKey = "s" + g; let n = 0, llG = 0, llS = 0;
+  tnV2LedgerLoad().forEach((rec) => {
+    if (!rec.result || !rec.result.sets || !rec.windows || !rec.windows[g] || !rec.windows[sKey]) return;
+    const sets = rec.result.sets.map((x, i) => [x[0], x[1], rec.result.mtb && i === rec.result.sets.length - 1 ? "mtb" : ""]);
+    rec.windows[sKey].forEach((qs) => {
+      const qg = rec.windows[g].find((x) => x.k === qs.k), mk = (rec.markets || []).find((x) => x.k === qs.k);
+      if (!qg || !mk || qs.s1 === null || qg.s1 === null) return;
+      let res; try { res = TNEngine.gradeMarket(qs.k, TN_V2_AB.has(qs.k) ? "A" : "OVER", mk.line, sets); } catch (_e) { return; } if (res === "push") return;
+      const y = res === "win" ? 1 : 0, ll = (q) => { const p = Math.min(1 - 1e-6, Math.max(1e-6, q.s1 / Math.max(1e-9, 1 - (q.push || 0)))); return -(y ? Math.log(p) : Math.log(1 - p)); };
+      n++; llG += ll(qg); llS += ll(qs);
+    });
+  });
+  return { n, llG: n ? llG / n : null, llS: n ? llS / n : null };
+}
 function tnV2PickWindow() {
-  let rep = []; try { rep = tnV2LedgerReport(); } catch (_e) {}
-  const agg = {}; rep.forEach((r) => { const a = agg[r.window] = agg[r.window] || { n: 0, ll: 0 }; a.n += r.n; a.ll += r.logLoss * r.n; });
-  const ready = TN_V2.windows.every((w) => agg[w] && agg[w].n >= TN_V2.windowMinN);
-  if (!ready) { const n = Math.min(...TN_V2.windows.map((w) => (agg[w] ? agg[w].n : 0))); return { window: TN_V2.window, why: `default; forward test has ${n} of ${TN_V2.windowMinN} settled predictions per window` }; }
-  let best = null; TN_V2.windows.forEach((w) => { const ll = agg[w].ll / agg[w].n; if (!best || ll < best.ll) best = { w, ll }; });
-  return { window: best.w, why: `chosen by forward-test log loss ${best.ll.toFixed(4)} over ${agg[best.w].n} settled predictions` };
+  let P = { n: 0, llG: null, llS: null }; try { P = tnV2ServePaired(); } catch (_e) {}
+  const base = { window: TN_V2.window, serve: false, paired: P };
+  if (P.n < TN_V2.windowMinN) return Object.assign(base, { why: `game share; serve & return model has ${P.n} of ${TN_V2.windowMinN} settled predictions to compare` });
+  if (P.llS < P.llG) return Object.assign(base, { serve: true, why: `serve & return: log loss ${P.llS.toFixed(4)} vs game share ${P.llG.toFixed(4)} on ${P.n} settled predictions` });
+  return Object.assign(base, { why: `game share kept: log loss ${P.llG.toFixed(4)} vs serve & return ${P.llS.toFixed(4)} on ${P.n} settled predictions` });
 }
 if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeof TN_TEST_MODE !== "undefined" && TN_TEST_MODE)) {
   window.TN_V2_REPORT = () => tnV2LedgerReport();
@@ -489,11 +533,11 @@ const TN_V2_LINELESS = new Set(["mw", "fw"]);
    except the history-window choice, which only the forward-test evidence can move. ---------------- */
 const TN_V2_LEARN_CSS = ".bbom{--ink:#eaf0f8;--muted:#99a8ba;--surface:#101824;--surface2:#151f2e;--stroke:#2a3749;--cyan:#55d6ff;--green:#4bdd9a;--amber:#ffc66d;--red:#ff6d7a;color:var(--ink);font:14px/1.5 system-ui,-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:grid;gap:12px;margin:0 0 12px;background:transparent;box-sizing:border-box;min-width:0}.bbom *{box-sizing:border-box;border-radius:0!important}.bbom .hero{position:relative;overflow:hidden;background:linear-gradient(135deg,#111a28,#172638 55%,#111723);color:var(--ink);border:1px solid #314256;border-top:2px solid var(--cyan);padding:16px 38px 16px 16px;box-shadow:none;min-width:0}.bbom h2{margin:0;font-size:22px;line-height:1.25;color:#f4f8ff;font-weight:900;letter-spacing:-.4px}.bbom .eyebrow{font-size:11px;letter-spacing:.14em;color:var(--cyan);text-transform:uppercase;font-weight:900;margin-bottom:5px}.bbom .hero>.muted{color:var(--muted);font-size:12px;overflow-wrap:anywhere}.bbom .hero p.muted{font-size:13px;line-height:1.55;color:#bdc9d8}.bbom .bar{height:8px;background:#080e16;border:1px solid #39485d;overflow:hidden;margin:9px 0}.bbom .bar i{display:block;height:100%;background:var(--cyan)}.bbom button{background:#1b2939;color:var(--ink);border:1px solid #39485d;padding:9px 12px;font:inherit;font-size:11px;font-weight:850;margin:4px 6px 0 0;cursor:pointer;box-shadow:none;touch-action:manipulation}.bbom button:hover{border-color:var(--cyan)}.bbom button:first-of-type{background:var(--cyan);color:#07121e;border-color:var(--cyan)}.bbom button.alt{background:#1b2939;color:var(--ink);border-color:#39485d}.bbom button.alt:hover{border-color:var(--cyan)}.bbom button:focus-visible,.bbom summary:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}.bbom .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.bbom .k{position:relative;min-width:0;background:linear-gradient(150deg,var(--surface2),var(--surface));color:var(--ink);border:1px solid var(--stroke);border-top:2px solid #314256;padding:12px;box-shadow:none;overflow-wrap:anywhere}.bbom .k:nth-child(1),.bbom .k:nth-child(3){border-top-color:var(--cyan)}.bbom .k:nth-child(2){border-top-color:var(--green)}.bbom .k:nth-child(4){border-top-color:var(--amber)}.bbom .k .k-label{display:block;padding-right:24px;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.08em;line-height:1.4;font-weight:850}.bbom .k b{display:block;margin-top:4px;color:var(--ink);font-size:22px;line-height:1.25;overflow-wrap:anywhere}.bbom .k:nth-child(1) b,.bbom .k:nth-child(3) b{color:var(--cyan)}.bbom .k:nth-child(2) b{color:var(--green)}.bbom .k:nth-child(4) b{color:var(--amber)}.bbom .k .tag{display:inline-block;margin-top:1px}.bbom .sec{position:relative;min-width:0;background:var(--surface);color:var(--ink);border:1px solid var(--stroke);border-top:2px solid #314256;padding:0;box-shadow:none;overflow:hidden}.bbom details.sec[open]{border-top-color:var(--cyan)}.bbom .sec-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;cursor:pointer;list-style:none;padding:12px 40px 12px 12px;background:#131d2a;color:var(--ink);font-weight:850}.bbom .sec-summary::-webkit-details-marker{display:none}.bbom .sec-summary::marker{content:\"\"}.bbom .sec-summary .sec-title{font-size:15px;line-height:1.35;overflow-wrap:anywhere}.bbom .sec-summary .sec-chevron{flex:0 0 auto;color:var(--cyan);font-size:14px;font-weight:900;line-height:1}.bbom details.sec:not([open]) .sec-chevron{transform:rotate(-90deg)}.bbom .sec-body{padding:5px 12px 12px;min-width:0;background:var(--surface)}.bbom .row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:8px 0;border-top:1px solid #243143;font-size:12px;color:#d9e3ef;overflow-wrap:anywhere;min-width:0}.bbom .row>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.bbom .row>span:last-child{text-align:right;max-width:58%;min-width:0;overflow-wrap:anywhere}.bbom .muted{color:var(--muted);font-size:12px}.bbom .watchdog-row>span:first-child{padding-right:4px}.bbom .watchdog-row strong{color:#f0f6ff;font-size:12px}.bbom .watchdog-fix{margin-top:5px;color:#a8e8fb;font-size:11px;line-height:1.45;overflow-wrap:anywhere}.bbom .watchdog-fix b{color:var(--cyan)}.bbom .tag{display:inline-block;background:#192536;color:#d9e3ef;border:1px solid #39485d;padding:2px 6px;font-size:10px;font-weight:900;white-space:nowrap;align-self:flex-start}.bbom .tag.ARMED,.bbom .tag.PROVEN{background:#123e48;color:#8feaff;border-color:#28758a}.bbom .tag.PROMISING{background:#3a3020;color:#ffd38f;border-color:#66502d}.bbom .tag.OFF,.bbom .tag.KEEP,.bbom .tag.GATHERING,.bbom .tag.INFO,.bbom .tag.LOW{background:#192536;color:#b7c6d8;border-color:#39485d}.bbom .tag.HIGH{background:#351c25;color:#ffabb1;border-color:#7a3541}.bbom .tag.MED{background:#3a3020;color:#ffd38f;border-color:#66502d}.bbom .bbom-info-btn{position:absolute;z-index:2;top:6px;right:6px;display:flex;align-items:center;justify-content:center;width:18px;height:18px;min-width:18px;padding:0;margin:0;background:#151f2e;color:var(--cyan);border:1px solid #39485d;font-size:10px;line-height:1;box-shadow:none}.bbom .bbom-info-btn:hover{background:#1b2939;border-color:var(--cyan)}.bbom details.bbom-details{position:relative;min-width:0;background:var(--surface);border:1px solid var(--stroke);border-top:2px solid #314256;padding:10px 12px 12px;color:var(--ink);overflow:hidden}.bbom details.bbom-details[open]{border-top-color:var(--cyan)}.bbom details.bbom-details summary{cursor:pointer;color:var(--ink);font-weight:850;padding:6px 28px 6px 0;list-style:none}.bbom details.bbom-details summary::-webkit-details-marker{display:none}.bbom details.bbom-details pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;color:#b7f0ff;background:#080e16;border:1px solid #34445a;padding:8px}.bbom .bbom-info-overlay{display:none;position:fixed;inset:0;z-index:20000;align-items:center;justify-content:center;padding:12px;background:rgba(3,8,15,.82);box-sizing:border-box}.bbom .bbom-info-overlay.open{display:flex}.bbom .bbom-info-card{position:relative;width:min(620px,100%);max-height:min(82dvh,760px);display:flex;flex-direction:column;overflow:hidden;background:#101824;color:var(--ink);border:1px solid #314256;border-top:2px solid var(--cyan);box-shadow:0 12px 36px rgba(0,0,0,.42)}.bbom .bbom-info-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 14px 10px;border-bottom:1px solid var(--stroke);flex-shrink:0;background:#131d2a}.bbom .bbom-info-head h3{font-size:17px;line-height:1.3;margin:0;color:#f4f8ff;padding-right:4px}.bbom .bbom-info-close{flex:0 0 auto;margin:0;padding:6px 9px;background:#1b2939;color:var(--ink);border:1px solid #39485d;font-size:12px}.bbom .bbom-info-body{padding:12px 16px 16px;overflow:auto;overscroll-behavior:contain;font-size:13px;line-height:1.55;color:#d9e3ef}.bbom .bbom-info-body p{margin:0 0 10px}.bbom .bbom-info-body ul{padding-left:20px;margin:5px 0 12px}.bbom .bbom-info-body li{margin:0 0 6px}.bbom .bbom-info-body strong{color:#f4f8ff}.bbom .bbom-info-note{padding:9px 10px;margin-top:10px;background:#152635;border-left:3px solid var(--cyan);color:#cfe8f3}@media(max-width:420px){.bbom .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.bbom .hero{padding:14px 34px 14px 12px}.bbom h2{font-size:20px}.bbom .k{padding:10px}.bbom .sec-summary{padding:11px 36px 11px 10px}.bbom .sec-summary .sec-title{font-size:14px}.bbom .sec-body{padding:4px 10px 10px}.bbom .row{gap:7px}.bbom .row>span:last-child{max-width:54%}.bbom .bbom-info-overlay{padding:10px}.bbom .bbom-info-card{max-height:86dvh}}#bbLearnGlance{margin:10px 0 12px;padding:14px;border-radius:14px;background:#0f1724;border:1px solid #23324a;color:#e8eef7}#bbLearnGlance .bbg-h{font-size:12px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;color:#55d6ff;margin-bottom:10px}#bbLearnGlance .bbg-g{display:grid;grid-template-columns:1fr 1fr;gap:8px}#bbLearnGlance .bbg-t{background:#151f2e;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:2px}#bbLearnGlance .bbg-t span{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:#99a8ba}#bbLearnGlance .bbg-t b{font-size:20px;font-weight:900}#bbLearnGlance .bbg-t i{font-style:normal;font-size:11px;color:#99a8ba}#bbLearnGlance .bbg-n{margin-top:10px;font-size:12px;color:#99a8ba;line-height:1.4}#trackerAnalyticsPanel details{border-radius:12px;margin:8px 0}#trackerAnalyticsPanel details>summary{cursor:pointer;padding-top:12px;padding-bottom:12px}";
 const TN_V2_LEARN_INFO = {
-  overview: ["Forward test", "<p>Every prematch run on this device saves one row per match with the prices of all 10 markets and the model's probabilities for all four history windows (last 5, 10, 15 and 20 matches).</p><p>Rows are graded from the official final, on this device every 10 minutes and 24/7 by the tennis worker from stored SportyBet finals.</p><div class=\"bbom-info-note\">Nothing on this page changes a live prediction except the history window, and only once every window has enough settled predictions.</div>"],
+  overview: ["Forward test", "<p>Every prematch run on this device saves one row per match with the prices of all 10 markets and the model's probabilities for two strength models on each player's last 10 matches: game share, and serve &amp; return points won (when Sportradar has the statistics).</p><p>Rows are graded from the official final, on this device every 10 minutes and 24/7 by the tennis worker from stored SportyBet finals.</p><div class=\"bbom-info-note\">Nothing on this page changes a live prediction except the strength model, and only once the serve &amp; return model has enough settled predictions to compare.</div>"],
   settled: ["Settled predictions tested", "<p>Matches in the forward test with an official final score. Void and retired matches are kept apart and never graded.</p>"],
   ahead: ["Markets where the model is ahead", "<p>Markets where the model's log loss is lower than the bookmaker's fair price (margin removed), counted only once a market has 30 or more priced, settled predictions.</p>"],
-  window: ["History window in use", "<p>How many recent eligible matches per player feed the prediction. It stays at the default until every window has the required number of settled predictions, then the window with the lowest log loss wins.</p>"],
-  changes: ["Live learned changes", "<p>How many live settings the learning has changed. Only the history window can change; edge, EV and confidence thresholds stay at their starting values until this page's evidence is used to set them.</p>"]
+  window: ["Strength model in use", "<p>Both models use each player's last 10 eligible matches. Game share stays in use until the serve &amp; return model has the required number of settled predictions on the same matches; it then takes over only if its log loss is lower.</p>"],
+  changes: ["Live learned changes", "<p>How many live settings the learning has changed. Only the strength model (game share or serve &amp; return) can change; edge, EV and confidence thresholds stay at their starting values until this page's evidence is used to set them.</p>"]
 };
 function tnV2LearnInfo(key) {
   const o = document.getElementById("tnLearnInfoOverlay"), x = TN_V2_LEARN_INFO[key]; if (!o || !x) return;
@@ -506,9 +550,8 @@ function tnV2LearningHtml() {
   const settled = L.filter((x) => x.result && x.result.sets), voided = L.filter((x) => x.result && !x.result.sets), waiting = L.filter((x) => !x.result && now > x.start + 45 * 60e3), upcoming = L.filter((x) => !x.result && now <= x.start + 45 * 60e3);
   const W = tnV2PickWindow(), rep = tnV2LedgerReport(), sync = (typeof window !== "undefined" && window.__tnV2LedgerSync) || null;
   const priced = L.reduce((s, x) => s + (x.markets || []).filter((m) => m.o1 && m.o2).length, 0);
-  const agg = {}; rep.forEach((r) => { const a = agg[r.window] = agg[r.window] || { n: 0, ll: 0 }; a.n += r.n; a.ll += r.logLoss * r.n; });
-  const minN = Math.min(...TN_V2.windows.map((w) => (agg[w] ? agg[w].n : 0))), progress = Math.max(0, Math.min(100, Math.round(100 * minN / TN_V2.windowMinN)));
-  const changes = W.window === TN_V2.window ? 0 : 1;
+  const minN = W.paired.n, progress = Math.max(0, Math.min(100, Math.round(100 * minN / TN_V2.windowMinN)));
+  const changes = W.serve ? 1 : 0, modelName = W.serve ? "serve & return" : "game share";
   const info = (k, label) => `<button class="bbom-info-btn" type="button" aria-label="Information about ${label}" title="Information about ${label}" onclick="tnV2LearnInfo('${k}')">ℹ️</button>`;
   const row = (a, b) => `<div class="row"><span>${a}</span><span>${b}</span></div>`;
   const sec = (id, title, body) => `<details class="sec" data-section="${id}"><summary class="sec-summary"><span class="sec-title">${title}</span><span class="sec-chevron" aria-hidden="true">▾</span></summary><div class="sec-body">${body}</div></details>`;
@@ -516,11 +559,14 @@ function tnV2LearningHtml() {
   /* model vs bookmaker per market (window in use) */
   let ahead = 0;
   const byMk = TN_V2_MARKETS.map((m) => { const r = rep.find((x) => x.market === m.k && x.window === W.window); if (!r) return ""; const judged = r.bookN >= 30 && r.bookLogLoss !== null; const better = judged ? (r.logLoss < r.bookLogLoss ? "model ahead" : "bookmaker ahead") : "too few priced"; if (judged && r.logLoss < r.bookLogLoss) ahead++; return row(`<b>${tnV2Esc(TN_V2_LABEL[m.k])}</b><br>${r.n} settled · Brier ${r.brier.toFixed(4)}`, `model ${r.logLoss.toFixed(4)} · book ${r.bookN ? r.bookLogLoss.toFixed(4) + " (" + r.bookN + ")" : "—"}<br><span class="tag ${judged ? (r.logLoss < r.bookLogLoss ? "PROVEN" : "HIGH") : "GATHERING"}">${better.toUpperCase()}</span>`); }).join("");
-  const byWin = TN_V2.windows.map((w) => row(`Last ${w}${w === W.window ? ' <span class="tag ARMED">IN USE</span>' : ""}`, `${agg[w] ? agg[w].n : 0} settled · log loss ${agg[w] && agg[w].n ? (agg[w].ll / agg[w].n).toFixed(4) : "—"}`)).join("");
+  const inUse = ' <span class="tag ARMED">IN USE</span>', P = W.paired, f4 = (x) => (x === null ? "—" : x.toFixed(4));
+  const byWin = row(`Game share, last ${TN_V2.window}${W.serve ? "" : inUse}`, `log loss ${f4(P.llG)}`) + row(`Serve &amp; return, last ${TN_V2.window}${W.serve ? inUse : ""}`, `log loss ${f4(P.llS)}`) + row("Compared on", `${P.n} settled predictions (same matches and markets)`);
+  const courts = {}; settled.forEach((rec) => { const k = rec.ground || "court not recorded"; courts[k] = (courts[k] || 0) + 1; });
+  const courtHtml = Object.entries(courts).sort((a, b) => b[1] - a[1]).map(([k, n]) => row(tnV2Esc(k), n + " settled")).join("");
   const calRows = []; settled.forEach((rec) => { const sets = rec.result.sets.map((s, i) => [s[0], s[1], rec.result.mtb && i === rec.result.sets.length - 1 ? "mtb" : ""]); ((rec.windows || {})[W.window] || []).forEach((q) => { const mk = (rec.markets || []).find((x) => x.k === q.k); if (!mk || q.s1 === null) return; let g; try { g = TNEngine.gradeMarket(q.k, TN_V2_AB.has(q.k) ? "A" : "OVER", mk.line, sets); } catch (_e) { return; } if (g === "push") return; calRows.push([q.s1 / Math.max(1e-9, 1 - (q.push || 0)), g === "win" ? 1 : 0]); }); });
   const bins = Array.from({ length: 10 }, (_, i) => ({ lo: i / 10, n: 0, p: 0, y: 0 })); calRows.forEach(([p, y]) => { const b = bins[Math.min(9, Math.max(0, Math.floor(p * 10)))]; b.n++; b.p += p; b.y += y; });
   const calHtml = bins.filter((b) => b.n).map((b) => row(`Model said ${Math.round(b.lo * 100)}–${Math.round(b.lo * 100) + 10}%`, `${b.n} cases · average ${tnV2Pc(b.p / b.n)} · happened ${tnV2Pc(b.y / b.n)}`)).join("");
-  const settings = [["Pick needs edge of at least", (TN_V2.minEdge * 100).toFixed(0) + " points over the bookmaker's fair %"], ["Pick needs expected value of at least", (TN_V2.minEV * 100).toFixed(0) + "%"], ["Low confidence below", TN_V2.lowConfMatches + " eligible matches per player"], ["Match-day strength variation", String(TN_V2.tau)], ["Category prior", TN_V2.priorN + " matches"], ["Window switch needs", TN_V2.windowMinN + " settled predictions per window"]].map(([a, b]) => row(a, b)).join("");
+  const settings = [["Pick needs edge of at least", (TN_V2.minEdge * 100).toFixed(0) + " points over the bookmaker's fair %"], ["Pick needs expected value of at least", (TN_V2.minEV * 100).toFixed(0) + "%"], ["Low confidence below", TN_V2.lowConfMatches + " eligible matches per player"], ["Match-day strength variation", String(TN_V2.tau)], ["Category prior", TN_V2.priorN + " matches"], ["History", "last " + TN_V2.window + " eligible matches per player"], ["Serve & return model needs", TN_V2.serveMinMatches + " matches with statistics per player; " + TN_V2.windowMinN + " paired settled predictions before it can be used"]].map(([a, b]) => row(a, b)).join("");
   const H = tnV2LedgerHealth();
   const settlerTxt = !sync ? ["arming…", "arms itself on the next sync"] : sync.err ? ["error", tnV2Esc(sync.err)] : ["running", "last sync " + fmtDT(sync.at)];
   const glance = `<div id="bbLearnGlance"><div class="bbg-h">At a glance</div><div class="bbg-g">
@@ -529,25 +575,26 @@ function tnV2LearningHtml() {
     <div class="bbg-t"><span>Waiting for results</span><b>${waiting.length} matches</b><i>Sportradar final checked every 5 min from 45 min after the start</i></div>
     <div class="bbg-t"><span>Upcoming</span><b>${upcoming.length}</b><i>not started or still playing</i></div>
     <div class="bbg-t"><span>24/7 server settler</span><b>${settlerTxt[0]}</b><i>${settlerTxt[1]}</i></div>
-    <div class="bbg-t"><span>History window in use</span><b>last ${W.window}</b><i>${tnV2Esc(W.why)}</i></div>
-    <div class="bbg-t"><span>Live learned changes</span><b>${changes}</b><i>only the history window can change, and only on forward-test evidence</i></div>
-  </div><div class="bbg-n">Everything here runs automatically: recording, settlement, the 24/7 worker sync and the history-window choice. Nothing needs your permission. Tap any box below to open it.</div></div>`;
+    <div class="bbg-t"><span>Strength model in use</span><b>${modelName}</b><i>last ${W.window} · ${tnV2Esc(W.why)}</i></div>
+    <div class="bbg-t"><span>Live learned changes</span><b>${changes}</b><i>only the strength model can change, and only on forward-test evidence</i></div>
+  </div><div class="bbg-n">Everything here runs automatically: recording, settlement, the 24/7 worker sync and the strength-model choice. Nothing needs your permission. Tap any box below to open it.</div></div>`;
   const hero = `<section class="hero">${info("overview", "Forward test")}<div class="eyebrow">Tennis intelligence · forward test</div><h2>Forward test of engine ${tnV2Esc(TN_V2.build)}</h2>
-    <p class="muted">Every prematch prediction from this device is saved with all four history windows, then graded from the official final. Nothing here changes a prediction except the window choice. Thresholds stay at their starting values until there is enough evidence to set them.</p>
+    <p class="muted">Every prematch prediction from this device is saved with both strength models (game share and serve &amp; return, last 10), then graded from the official final. Nothing here changes a prediction except the model choice. Thresholds stay at their starting values until there is enough evidence to set them.</p>
     <div class="bar"><i style="width:${progress}%"></i></div>
-    <div class="muted">Window learner · ${minN} of ${TN_V2.windowMinN} settled predictions per window (${progress}%)</div>
+    <div class="muted">Model learner · ${minN} of ${TN_V2.windowMinN} paired settled predictions (${progress}%)</div>
     <div class="muted"><b>Worker</b> — settled 24/7 every 10 min from stored finals, else the Sportradar final · ${tnV2SyncText()}</div>
     <button type="button" onclick="Promise.all([tnV2LedgerSettle(), tnV2LedgerSync()]).then(()=>renderTracker())">Settle + sync now</button><button type="button" class="alt" onclick="tnV2ExportLedger()">Export ledger (.json)</button><button type="button" class="alt" onclick="copyText(tnV2LearningPageText())">Copy entire Learning page</button></section>`;
   const kpis = `<div class="grid">
     <div class="k">${info("settled", "Settled predictions tested")}<span class="k-label">Settled predictions tested</span><b>${settled.length}</b></div>
     <div class="k">${info("ahead", "Markets where the model is ahead")}<span class="k-label">Markets model ahead</span><b>${ahead} / ${TN_V2_MARKETS.length}</b></div>
-    <div class="k">${info("window", "History window in use")}<span class="k-label">History window</span><b>last ${W.window}</b></div>
-    <div class="k">${info("changes", "Live learned changes")}<span class="k-label">Policy</span><b><span class="tag ${changes ? "ARMED" : "OFF"}">${changes ? "WINDOW MOVED" : "DEFAULTS"}</span></b></div></div>`;
+    <div class="k">${info("window", "Strength model in use")}<span class="k-label">Strength model</span><b>${modelName}</b></div>
+    <div class="k">${info("changes", "Live learned changes")}<span class="k-label">Policy</span><b><span class="tag ${changes ? "ARMED" : "OFF"}">${changes ? "SERVE MODEL" : "DEFAULTS"}</span></b></div></div>`;
   const sections = sec("modelVsBook", "Model vs bookmaker, by market", muted("Log loss on settled predictions (lower is better). The bookmaker column uses its fair % with the margin removed.") + (byMk || muted("No settled predictions yet.")))
-    + sec("windows", "History windows (5 · 10 · 15 · 20)", muted("Compared on the same matches; the lowest log loss wins once every window has enough.") + byWin)
+    + sec("windows", "Strength model: game share vs serve & return (last 10)", muted("Compared on the same settled matches and markets; serve & return is used only once it has enough and its log loss is lower.") + byWin)
+    + sec("courts", "Courts of settled predictions", muted("From Sportradar (tournament ground). Recorded for every prediction so surface and indoor can be tested on their own.") + (courtHtml || muted("Needs settled predictions.")))
     + sec("calibration", "Calibration, every market", muted("Window in use, side 1 of each market (Over / Player A).") + (calHtml || muted("Needs settled predictions.")))
     + sec("settings", "Settings in use", muted("Starting values: set them from this page's evidence, not by feel.") + settings)
-    + sec("engineHealthLearner", "Engine health (live diagnostics)", row("Predictions saved", H.saved) + row("Settled", H.settled) + row("Waiting for a final", H.waiting) + row("History window", "last " + H.window) + '<button type="button" class="alt" onclick="typeof toggleTrackerHealthView===&quot;function&quot;&&toggleTrackerHealthView()">Open full Engine Health view</button>')
+    + sec("engineHealthLearner", "Engine health (live diagnostics)", row("Predictions saved", H.saved) + row("Settled", H.settled) + row("Waiting for a final", H.waiting) + row("Strength model", H.model) + '<button type="button" class="alt" onclick="typeof toggleTrackerHealthView===&quot;function&quot;&&toggleTrackerHealthView()">Open full Engine Health view</button>')
     + sec("retired", "Previous learner (Tennis GOD, retired)", muted("It was built for four markets and for gates that no longer exist. Its saved data stays on this device and is not used."));
   const overlay = `<div class="bbom-info-overlay" id="tnLearnInfoOverlay" aria-hidden="true" onclick="if(event.target===this)tnV2LearnInfoClose()"><section class="bbom-info-card" role="dialog" aria-modal="true" aria-labelledby="tnLearnInfoTitle"><div class="bbom-info-head"><h3 id="tnLearnInfoTitle">Information</h3><button type="button" class="bbom-info-close" onclick="tnV2LearnInfoClose()">Close ✕</button></div><div class="bbom-info-body" id="tnLearnInfoBody"></div></section></div>`;
   return `<style id="tnLearnCss">${TN_V2_LEARN_CSS}</style>${glance}<div class="bbom">${hero}${kpis}${sections}${overlay}</div>`;
@@ -565,7 +612,7 @@ function tnV2ExportLedger() {
 }
 function tnV2LedgerHealth() {
   const L = tnV2LedgerLoad(), now = Date.now();
-  return { saved: L.length, settled: L.filter((x) => x.result).length, waiting: L.filter((x) => !x.result && now > x.start + 45 * 60e3).length, window: tnV2PickWindow().window };
+  return { saved: L.length, settled: L.filter((x) => x.result).length, waiting: L.filter((x) => !x.result && now > x.start + 45 * 60e3).length, window: tnV2PickWindow().window, model: tnV2PickWindow().serve ? "serve & return (last 10)" : "game share (last 10)" };
 }
 
 /* ---------------- error page: copy everything / clear (as in the basketball app) ---------------- */
