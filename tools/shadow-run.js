@@ -34,29 +34,37 @@ function serve() {
   const errors = []; page.on("pageerror", (e) => errors.push(String(e && e.message || e)));
   await page.addInitScript(() => { window.TN_SHADOW = true; /* picks made here are AUTO picks with "auto|" signatures */ });
   await page.goto(`http://127.0.0.1:${port}/index.html`); await page.waitForTimeout(4000);
-  const slate = await page.evaluate(async ({ max, horizonH, resaveMs }) => {
-    window.__shadowStart = Date.now(); await refreshLeagues(); const ls = document.getElementById("leagueSelect"); if (ls) ls.value = "";
-    const r = await loadFixtures(0);
-    let saved = {}; try { saved = (await (await fetch(TN_WORKER_URL + "/tn/fast")).json()).rows || {}; } catch (_e) {}
-    const now = Date.now(), all = (AppState.fixtures || []).filter((f) => Number(f.start) > now + 30 * 60e3 && Number(f.start) < now + horizonH * 3600e3);
-    const fresh = all.filter((f) => !(saved[f.eventId] && now - Number(saved[f.eventId].at) < resaveMs));
-    const list = fresh.sort((a, b) => a.start - b.start).slice(0, max);
-    return { status: r || "", n: (AppState.fixtures || []).length, due: all.length, alreadySaved: all.length - fresh.length, list: list.map((f) => ({ eventId: f.eventId, home: f.home, away: f.away, start: f.start })) };
-  }, { max: MAX, horizonH: HORIZON_H, resaveMs: RESAVE_MS });
-  console.log(`fixtures listed: ${slate.n}; starting within ${HORIZON_H} h: ${slate.due}; stats saved < 2 h ago: ${slate.alreadySaved}; running ${slate.list.length}`);
-  const out = [];
-  for (const f of slate.list) {
-    const r = await page.evaluate(async (id) => {
-      const sel = document.getElementById("fixtureSelect"); sel.value = id; await onFixtureSelect();
-      try { await window.__bbFixtureFetchP; } catch (_e) {}
-      if (!AppState.fixture || String(AppState.fixture.eventId) !== String(id)) return { id, skipped: "fixture not selected" };
-      try { runEngine(); } catch (e) { return { id, error: String(e && e.message || e) }; }
-      const picks = (window.__lastRunFinalPicks || []).filter((p) => p.pick && p.pick !== "NO PLAY");
-      return { id, lines: Object.keys(AppState.lineMeta || {}).length, statsA: AppState.lastFetch && AppState.lastFetch.nA, statsB: AppState.lastFetch && AppState.lastFetch.nB, picks: picks.map((p) => (p.name || p.market || p.marketKey) + ": " + p.pick + (p.line != null && Number.isFinite(Number(p.line)) ? " " + p.line : "")) };
-    }, f.eventId).catch((e) => ({ id: f.eventId, error: String(e && e.message || e) }));
-    out.push(Object.assign({ match: f.home + " v " + f.away }, r));
-    console.log(JSON.stringify(out[out.length - 1]));
+  /* today AND tomorrow: late in the evening the next 6 hours are mostly tomorrow's matches (17 Dec 2026: at 21:30 UTC
+     "today" listed 1 match and the run predicted nothing) */
+  const out = [], slates = []; let left = MAX;
+  for (const day of [0, 1]) {
+    if (left <= 0) break;
+    const slate = await page.evaluate(async ({ day, max, horizonH, resaveMs }) => {
+      if (!window.__shadowStart) window.__shadowStart = Date.now();
+      await refreshLeagues(); const ls = document.getElementById("leagueSelect"); if (ls) ls.value = "";
+      const r = await loadFixtures(day);
+      let saved = {}; try { saved = (await (await fetch(TN_WORKER_URL + "/tn/fast")).json()).rows || {}; } catch (_e) {}
+      const now = Date.now(), all = (AppState.fixtures || []).filter((f) => Number(f.start) > now + 30 * 60e3 && Number(f.start) < now + horizonH * 3600e3);
+      const fresh = all.filter((f) => !(saved[f.eventId] && now - Number(saved[f.eventId].at) < resaveMs));
+      const list = fresh.sort((a, b) => a.start - b.start).slice(0, max);
+      return { day, status: r || "", n: (AppState.fixtures || []).length, due: all.length, alreadySaved: all.length - fresh.length, list: list.map((f) => ({ eventId: f.eventId, home: f.home, away: f.away, start: f.start })) };
+    }, { day, max: left, horizonH: HORIZON_H, resaveMs: RESAVE_MS });
+    slates.push(slate); left -= slate.list.length;
+    console.log(`${day ? "tomorrow" : "today"}: fixtures listed: ${slate.n}; starting within ${HORIZON_H} h: ${slate.due}; stats saved < 2 h ago: ${slate.alreadySaved}; running ${slate.list.length}`);
+    for (const f of slate.list) {
+      const r = await page.evaluate(async (id) => {
+        const sel = document.getElementById("fixtureSelect"); sel.value = id; await onFixtureSelect();
+        try { await window.__bbFixtureFetchP; } catch (_e) {}
+        if (!AppState.fixture || String(AppState.fixture.eventId) !== String(id)) return { id, skipped: "fixture not selected" };
+        try { runEngine(); } catch (e) { return { id, error: String(e && e.message || e) }; }
+        const picks = (window.__lastRunFinalPicks || []).filter((p) => p.pick && p.pick !== "NO PLAY");
+        return { id, lines: Object.keys(AppState.lineMeta || {}).length, statsA: AppState.lastFetch && AppState.lastFetch.nA, statsB: AppState.lastFetch && AppState.lastFetch.nB, picks: picks.map((p) => (p.name || p.market || p.marketKey) + ": " + p.pick + (p.line != null && Number.isFinite(Number(p.line)) ? " " + p.line : "")) };
+      }, f.eventId).catch((e) => ({ id: f.eventId, error: String(e && e.message || e) }));
+      out.push(Object.assign({ match: f.home + " v " + f.away }, r));
+      console.log(JSON.stringify(out[out.length - 1]));
+    }
   }
+  const slate = { n: slates.reduce((s, x) => s + x.n, 0), due: slates.reduce((s, x) => s + x.due, 0), alreadySaved: slates.reduce((s, x) => s + x.alreadySaved, 0), list: out, status: slates.map((x) => x.status).join(" ") };
   let sync = { skipped: true };
   if (!DRY) sync = await page.evaluate(async () => {
     let rounds = 0; while (rounds++ < 10 && g_tracker.picks.some((p) => !p.synced && p.eventId)) { const before = g_tracker.picks.filter((p) => !p.synced).length; await syncPicksToWorker(); if (g_tracker.picks.filter((p) => !p.synced).length >= before) break; }
