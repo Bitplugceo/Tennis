@@ -185,9 +185,11 @@ const lim = sbCalls;
 r = await post("/sporty/book", { selections: [leg("sr:match:77651972", "186", "4", "")] });
 ok("while paused: booking refused without touching SportyBet", r.status === 429 && sbCalls === lim && /paused/.test(r.body.reason));
 const c2 = await cronPass(ENV, ctx);
-ok("while paused: the run's job (backfill) sends no request, old snapshot kept", c2.log.job === "backfill" && sbCalls === lim && c2.log.backfill.error === "gate_paused" && (await call("/sporty/snapshot")).body.n === 2, JSON.stringify(c2.log));
+ok("a booking pause does not stop the reads: the run's one request goes out, is refused, old snapshot kept", c2.log.job === "backfill" && sbCalls === lim + 1 && c2.log.backfill.error === "gate_limited" && (await call("/sporty/snapshot")).body.n === 2, JSON.stringify(c2.log));
+const lim2 = sbCalls; const c2b = await cronPass(ENV, ctx);
+ok("reads paused: the next run picks no job and sends nothing", sbCalls === lim2 && c2b.log.job === null && c2b.log.wait && c2b.log.wait.paused === true, JSON.stringify(c2b.log));
 cstore.delete("https://tn-cache.local/live"); r = await call("/sporty/live");
-ok("while paused: live still answers from the gate's last reply, no request", r.status === 200 && sbCalls === lim);
+ok("while paused: live still answers from the gate's last reply, no request", r.status === 200 && sbCalls === lim2);
 r = await call("/tn/health");
 ok("health shows the gate pause and the snapshot", r.body.ok && r.body.gate && r.body.gate.pausedUntil > Date.now() && r.body.snapshot && r.body.snapshot.n === 2 && r.body.snapshot.ageMs >= 0 && r.body.gateMode.startsWith("in-process"), JSON.stringify(r.body).slice(0, 300));
 sbMode = "ok"; _resetLocalGate();
@@ -226,6 +228,8 @@ ok("10 min later: the snapshot only, one 100-row request", c4.log.job === "snaps
   ok("schedule: 1 page -> refreshed every 10 min, the run between is free", B.pickJob({ lastCollect: T }, one, T + 5 * M) === "backfill" && B.pickJob({ lastCollect: T }, one, T + 10 * M) === "snapshot");
   ok("schedule: 2 pages -> each refreshed every 15 min, one free run per cycle", B.pickJob({}, two, T + 10 * M) === "collect" && B.pickJob({}, two, T + 15 * M) === "snapshot");
   ok("schedule: a collect window in progress continues before backfill", B.pickJob({ lastCollect: T, collectPage: 2 }, one, T + 5 * M) === "collect");
+  ok("slot: 5 min, or the gate's spacing rounded up to whole runs", B.slotOf(10e3) === 5 * M && B.slotOf(6 * M) === 10 * M && B.slotOf(15 * M) === 15 * M);
+  ok("schedule: a slower gate stretches the snapshot cycle (1 page, 10-min slot -> every 20 min)", B.pickJob({ lastCollect: T + 10 * M }, one, T + 15 * M, 10 * M) === "backfill" && B.pickJob({ lastCollect: T }, one, T + 20 * M, 10 * M) === "snapshot");
   ok("schedule: backfill at most every 15 min", B.pickJob({ lastCollect: T + 4 * M, lastBackfill: T }, one, T + 5 * M) === null); }
 
 /* PIN lock */

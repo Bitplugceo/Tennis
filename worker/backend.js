@@ -257,22 +257,26 @@ export async function rebuildDerived(env) {
 
 /* One cron pass (every 5 minutes) sends AT MOST ONE SportyBet request. Live runs on 17 Dec 2026 showed that
    SportyBet refuses (bizCode 19411) the second request of a run, whether it came 10 s or 30 s after the
-   first, while a single request every 5-15 min was answered. So each run picks one job, in this order:
+   first, and about the third request in a row at 5-min spacing. So each run sends at most one request,
+   only when the gate's learned spacing allows it, and picks one job, in this order:
      1. snapshot: a list page is due when a page is missing, or when the oldest page is older than
-        (pages + 1) x 5 min - with 1 page that is every 10 min, with 2 pages every 15 min, always leaving
-        one run in each cycle for the jobs below
+        (pages + 1) x slot - slot is 5 min, or the gate's spacing rounded up to whole runs; this always
+        leaves one slot in each cycle for the jobs below
      2. collect: one page of the last 8 h of results (finals for settlement), a full window every 15 min
      3. backfill: one page of older days (history, ratings, Elo), at most every 15 min
    Settlement and the derived tables use stored data only and run whenever due. */
 const COLLECT_EVERY = 15 * 60e3, BACKFILL_EVERY = 15 * 60e3, COLLECT_HOURS = 8, RUN_MS = 5 * 60e3;
-export function snapshotDue(snap, now) {
+/* slot = how often the gate currently lets a read through (5 min, or its learned spacing rounded up to
+   whole runs); the snapshot cycle stretches with it so the other jobs always get one slot per cycle */
+export function snapshotDue(snap, now, slot) {
   if (!snap || !snap.pageAt || snap.partial) return true;
   const oldest = Math.min(...Object.values(snap.pageAt));
-  return now - oldest >= ((snap.nPages || 1) + 1) * RUN_MS - 30e3; /* 30 s slack for cron start jitter */
+  return now - oldest >= ((snap.nPages || 1) + 1) * (slot || RUN_MS) - 30e3; /* 30 s slack for cron start jitter */
 }
+export function slotOf(gapMs) { return Math.max(RUN_MS, Math.ceil((Number(gapMs) || 0) / RUN_MS) * RUN_MS); }
 function backfillStart(meta, now) { return meta.backfillCur ? Date.parse(meta.backfillCur + "T00:00:00Z") : Date.parse(utcDay(now - 2 * DAY) + "T00:00:00Z"); }
-export function pickJob(meta, snap, now) {
-  if (snapshotDue(snap, now)) return "snapshot";
+export function pickJob(meta, snap, now, slot) {
+  if (snapshotDue(snap, now, slot)) return "snapshot";
   if ((meta.collectPage || 1) > 1 || !meta.lastCollect || now - meta.lastCollect >= COLLECT_EVERY) return "collect";
   if (backfillStart(meta, now) > now - BACKFILL_DAYS * DAY && (meta.backfillEmpty || 0) < 3 && (!meta.lastBackfill || now - meta.lastBackfill >= BACKFILL_EVERY)) return "backfill";
   return null;
@@ -281,7 +285,12 @@ export async function cronPass(env, ctx) {
   if (!hasStore(env)) return { ok: false, error: "no_store" };
   const meta = (await getJson(env, "meta.json", {})).value || {}; const now = Date.now(); const log = {};
   const snap = (await getJson(env, SNAPSHOT_KEY, null)).value;
-  const job = pickJob(meta, snap, now); log.job = job;
+  /* the gate decides the pace: while it is paused, or its next free slot is more than ~2 min away, the
+     run sends nothing (a request now would only be refused and lengthen SportyBet's timeout) */
+  let gs = null; try { gs = await gateStatus(env); } catch (_e) { gs = null; }
+  const waitUntil = gs ? Math.max(Number(gs.pausedUntil) || 0, Number(gs.nextAt) || 0) : 0;
+  const job = waitUntil > now + 110e3 ? null : pickJob(meta, snap, now, slotOf(gs && gs.gapMs)); log.job = job;
+  if (waitUntil > now + 110e3) log.wait = { until: waitUntil, gapMs: gs.gapMs, paused: (Number(gs.pausedUntil) || 0) > now };
   if (job === "snapshot") {
     try { const r = await refreshSnapshot(env, meta, snap); log.snapshot = r; if (r.ok) meta.lastSnapshot = now; meta.lastSnapshotErr = r.ok ? (r.partial ? "partial" : null) : (r.error || "failed"); }
     catch (e) { log.snapshot = { error: String(e && e.message || e) }; meta.lastSnapshotErr = log.snapshot.error; }

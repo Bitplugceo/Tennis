@@ -95,7 +95,7 @@ ok("list: winner prices", fe.main.mw.s1.odds === 3.5 && fe.main.mw.s2.odds === 1
   const s3 = L.mergeSnapshotPage(s2, page(3, [mk(4, T0 + 4 * H), mk(8, T0 + 5 * H)]), 1, T0 + 10 * 60e3, 2);
   ok("merge: re-reading page 1 replaces what page 1 had (match 1 gone)", !s3.events.some((c) => c.id === "sr:match:1") && s3.events.some((c) => c.id === "sr:match:4") && s3.events.some((c) => c.id === "sr:match:3"), JSON.stringify(s3.events.map((c) => c.id)));
   const s4 = L.mergeSnapshotPage(s3, page(3, [mk(5, T0 + 9 * H), mk(9, T0 + 10 * H)]), 1, T0 + 2.5 * H, 2);
-  ok("merge: started matches and pages older than 45 min are dropped", s4.n === 2 && s4.events[0].id === "sr:match:5" && s4.partial === true, JSON.stringify(s4.events.map((c) => c.id)));
+  ok("merge: started matches and pages older than 90 min are dropped", s4.n === 2 && s4.events[0].id === "sr:match:5" && s4.partial === true, JSON.stringify(s4.events.map((c) => c.id)));
   const s5 = L.mergeSnapshotPage(s2, page(2, [mk(6, T0 + 6 * H), mk(10, T0 + 7 * H)]), 1, T0 + 10 * 60e3, 2);
   ok("merge: slate shrinks to one page -> page 2 dropped, next is 1", s5.nPages === 1 && s5.next === 1 && !s5.partial && s5.n === 2);
   ok("merge: skipped counts summed over kept pages", typeof s2.skipped.itf === "number");
@@ -155,13 +155,24 @@ ok("gate: a booking POST is never answered from memory", calls === c4 + 1);
 /* adaptive gap: a rate-limit answer widens the spacing, clean answers narrow it back slowly */
 ok("gap: first limit -> at least 3x the base (10 s -> 30 s)", widenGap(10e3, 10e3) === 30e3);
 ok("gap: later limits double (30 s -> 60 s)", widenGap(30e3, 10e3) === 60e3);
-ok("gap: never wider than 5 min", widenGap(250e3, 10e3) === GAP_MAX_MS && GAP_MAX_MS === 300e3);
-ok("gap: clean answer narrows by 20% (60 s -> 48 s)", narrowGap(60e3, 10e3) === 48e3);
+ok("gap: never wider than 15 min", widenGap(600e3, 10e3) === GAP_MAX_MS && GAP_MAX_MS === 900e3);
+ok("gap: clean answer narrows by 10% (60 s -> 54 s)", narrowGap(60e3, 10e3) === 54e3);
 ok("gap: never below the base", narrowGap(11e3, 10e3) === 10e3 && narrowGap(10e3, 10e3) === 10e3);
 { const GA = new SbGate(null, {}); mode = "limited"; await GA.run({ path: "ga" });
   ok("gate: after a limit the status reports the wider gap", GA.status().gapMs === 360 && GA.status().baseGapMs === 120, JSON.stringify(GA.status()));
   GA.s.pausedUntil = 0; GA.s.nextAt = 0; mode = "ok"; await GA.run({ path: "gb" });
-  ok("gate: a clean answer narrows it (360 -> 288 ms)", GA.status().gapMs === 288, String(GA.status().gapMs)); }
+  ok("gate: a clean answer narrows it (360 -> 324 ms)", GA.status().gapMs === 324, String(GA.status().gapMs));
+  /* lanes: a read pause never holds up a booking, and the other way round */
+  GA.s.pausedUntil = 0; GA.s.nextAt = 0; mode = "limited"; await GA.run({ path: "gc" }); const cb = calls;
+  mode = "ok"; let gb = await GA.run({ path: "orders/share", method: "POST", body: "{}", kind: "book" });
+  ok("gate: reads paused -> a booking still goes out", gb.gate === "ok" && calls === cb + 1, JSON.stringify(gb).slice(0, 120));
+  gb = await GA.run({ path: "gd" }); ok("gate: ... while reads stay paused", gb.gate === "paused" && calls === cb + 1);
+  GA.s.pausedUntil = 0; GA.s.nextAt = 0; mode = "limited"; GA.s.book.nextAt = 0; await GA.run({ path: "orders/share", method: "POST", body: "{}", kind: "book" });
+  mode = "ok"; const cc = calls; gb = await GA.run({ path: "ge" });
+  ok("gate: booking paused -> reads still go out", gb.gate === "ok" && calls === cc + 1 && GA.s.book.pausedUntil > Date.now());
+  const t0 = Date.now(); GA.s.nextAt = Date.now() + 5000; GA.s.book = { nextAt: 0, pausedUntil: 0, pauseMs: 0 };
+  const pr = GA.run({ path: "gf", maxWaitMs: 10000 }); gb = await GA.run({ path: "orders/share", method: "POST", body: "{}", kind: "book" });
+  ok("gate: a booking never waits behind a queued read", gb.gate === "ok" && Date.now() - t0 < 2000, String(Date.now() - t0)); await pr; }
 /* storage survives a restart (Durable Object storage) */
 const store = new Map(); const st = { storage: { get: async (k) => store.get(k), put: async (k, v) => { store.set(k, JSON.parse(JSON.stringify(v))); } } };
 const G1 = new SbGate(st, {}); mode = "limited"; await G1.run({ path: "p" });

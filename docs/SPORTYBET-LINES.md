@@ -18,7 +18,7 @@ At 16:45 the 250-row page was answered with bizCode 19000 "Invalid" (SportyBet a
 2. otherwise **one page of finals** (last 8 h) for settlement, a full window every 15 min
 3. otherwise **one page of older days** (history, ratings, Elo), at most every 15 min
 
-That is at most 12 requests an hour (288 a day), plus Book presses and live scores. `/tn/health` shows `lastJob`, `listPageSize`, the gate's current spacing and the last refusal SportyBet sent.
+That is at most 12 requests an hour (288 a day), fewer when the gate has learned a slower pace (17:10 UTC: a results request was refused after two answered line pages at 5-min spacing). Player stats in the app come from Sportradar (`/sr/gismo`, 50 recent matches per player, checked live), so they do not wait for this backfill; the stored SportyBet finals settle picks and feed ratings and Elo. `/tn/health` shows `lastJob`, `listPageSize`, the gate's current spacing and the last refusal SportyBet sent.
 
 How pages are merged when there is more than one:
 
@@ -32,7 +32,8 @@ We do not get around SportyBet's limit (no other IPs, hosts or accounts); we rea
 
 Every SportyBet request goes through one gate (`worker/gate.js`, a Cloudflare Durable Object). The gate:
 
-- sends one request at a time, **at least 10 s apart**, whoever asked. After a rate-limit answer the spacing widens (at least 30 s, then doubling, at most 5 min) and narrows again by 20% per clean answer.
+- has two lanes with separate queues: **reads** (line pages, results, live scores) and **bookings** (your Book presses). A booking never waits behind the line fetching, and a pause in one lane does not stop the other.
+- reads: one at a time, **at least 10 s apart**. After a rate-limit answer the spacing widens (at least 30 s, then doubling, at most 15 min) and narrows by 10% per answered request, so the gate settles at a pace SportyBet accepts. The cron sends nothing while the next free slot is more than ~2 min away.
 - answers a repeat of the same read from memory if it is recent (live scores: 90 s)
 - stops **all** SportyBet requests if SportyBet ever answers "rate limit" (bizCode 19411, HTTP 429, or a 403 "Request blocked" page). The pause is 10 min, then 20, 40 and so on, up to 4 h. One clean answer resets it. The pause is stored, so a restart cannot forget it.
 - never sends more than 4,000 requests in a day (the plan below uses about 1,500)

@@ -142,10 +142,10 @@ export function buildSnapshot(pages, meta) {
    so the cron reads ONE page per run and keeps the other pages from earlier runs:
      - the fetched page's events replace every event earlier stored from that page number
      - an event that is also on another page keeps the newest copy (pages shift as matches start)
-     - events that have started, and pages not refreshed for PAGE_KEEP_MS, are dropped
+     - events that have started, and pages not refreshed for PAGE_KEEP_MS (90 min), are dropped
      - `at` is the time of the OLDEST page kept (what the app's "lines are N min old" shows); `next` is the
        page the next run reads (1, 2, ... wrapping at ceil(totalNum / pageSize)) */
-export const PAGE_KEEP_MS = 45 * 60e3;
+export const PAGE_KEEP_MS = 90 * 60e3; /* the cycle stretches when SportyBet makes the gate slow down */
 export function rawEventCount(body) {
   const d = body && body.data; const tours = Array.isArray(d) ? d : (d && Array.isArray(d.tournaments) ? d.tournaments : []);
   return tours.reduce((n, t) => n + ((t && t.events) || []).length, 0);
