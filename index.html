@@ -6519,9 +6519,10 @@ async function _pollLiveGameClocksImpl() {
     const pend = g_tracker.picks.filter((p) => p.eventId && (p.resultStatus === "pending" || p.awaitFinal) && now >= p.eventDate - 10 * 60000 && now < p.eventDate + 8 * 3600000);
     if (!pend.length) { if (g_liveGameStatus.size) { g_liveGameStatus.clear(); renderTracker(); } stopLiveClockTicker(); return; }
     let didChange = false, settled = false, ended = false;
-    const d = await fetchJson(TN_WORKER_URL + "/sporty/live?_=" + Date.now(), "SportyBet live", 1, 8000).then((j) => { if (!j || j.bizCode !== 10000) throw new Error("SportyBet live bad response"); return j.data; });
-    const byId = new Map(); ((d && d.tournaments) || d || []).forEach((t) => (t.events || []).forEach((e) => { if (e && e.eventId) byId.set(String(e.eventId), e); }));
     const ids = new Set(pend.map((p) => String(p.eventId)));
+    /* [TN-LIVE-SR] in-play scores from Sportradar match_info via the worker (no SportyBet request) */
+    const d = await fetchJson(TN_WORKER_URL + "/sporty/live?ids=" + encodeURIComponent([...ids].filter((x) => /^sr:match:\d+$/.test(x)).slice(0, 25).join(",")) + "&_=" + Date.now(), "Live scores (Sportradar)", 1, 8000).then((j) => { if (!j || j.bizCode !== 10000) throw new Error("live scores bad response"); return j.data; });
+    const byId = new Map(); ((d && d.tournaments) || d || []).forEach((t) => (t.events || []).forEach((e) => { if (e && e.eventId) byId.set(String(e.eventId), e); }));
     /* >> TN-JS-0273 | _pollLiveGameClocksImpl > call ids.forEach() | 7 lines */
     ids.forEach((eid) => {
       const e = byId.get(eid); const had = g_liveGameStatus.get(eid);

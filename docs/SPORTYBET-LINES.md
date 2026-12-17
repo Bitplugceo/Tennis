@@ -33,7 +33,15 @@ We do not get around SportyBet's limit (no other IPs, hosts or accounts); we rea
 Every SportyBet request goes through one gate (`worker/gate.js`, a Cloudflare Durable Object). The gate:
 
 - has two lanes with separate queues: **reads** (line pages, results, live scores) and **bookings** (your Book presses). A booking never waits behind the line fetching, and a pause in one lane does not stop the other.
-- reads: one at a time, **at least 10 s apart**. After a rate-limit answer the spacing widens (at least 30 s, then doubling, at most 15 min) and narrows by 10% per answered request, so the gate settles at a pace SportyBet accepts. The cron sends nothing while the next free slot is more than ~2 min away.
+- reads: one at a time, **at least 10 minutes apart**. On 17 Dec 2026 every request sent 10 min or more after the previous one was answered (4 of 4), and every refusal came less than 10 min after another request. After a refusal the spacing widens (doubling, at most 30 min) and narrows by 10% per answered request, never below 10 min. The cron sends nothing while the next free slot is more than ~2 min away. Reads are at most 144 a day; the daily ceiling is 400.
+
+**SportyBet is asked for two things only: line pages (cron) and bookings (your Book presses).** Everything else uses Sportradar match_info (SportyBet's event ids are Sportradar match ids):
+
+- live scores on the tracked picks: `/sporty/live?ids=sr:match:…` (30 s cache)
+- settlement in the worker: a stored SportyBet final if there is one, otherwise Sportradar (cross-checked: the sets in the reply must agree with its own result and winner, or the pick stays pending)
+- player stats in the page: Sportradar `stats_team_lastx`, as before
+
+The SportyBet results list (finals for history, ratings and Elo) is read in the cron's free slots only: the last 8 h once an hour, older days after that.
 - answers a repeat of the same read from memory if it is recent (live scores: 90 s)
 - stops **all** SportyBet requests if SportyBet ever answers "rate limit" (bizCode 19411, HTTP 429, or a 403 "Request blocked" page). The pause is 10 min, then 20, 40 and so on, up to 4 h. One clean answer resets it. The pause is stored, so a restart cannot forget it.
 - never sends more than 4,000 requests in a day (the plan below uses about 1,500)

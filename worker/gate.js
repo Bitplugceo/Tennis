@@ -3,10 +3,11 @@
 
      - two lanes, each with its own queue: "read" (factsCenter lists and results, all background work and
        live scores) and "book" (your Book presses), so a booking never waits behind the line fetching
-     - read lane: at least GAP_MS (10 s) between requests; after a rate-limit answer the gap widens
-       (x2, at least 30 s, at most 15 min) and narrows by 10% per clean answer, so the gate settles at a
-       pace SportyBet accepts (17 Dec 2026: about two requests, then a refusal, at 5-min spacing)
-     - book lane: 10 s between bookings, its own pause on a rate-limit answer
+     - read lane: at least GAP_MS (10 MIN) between requests. On 17 Dec 2026 every request sent 10 min or
+       more after the previous one was answered (4 of 4); every refusal came less than 10 min after another
+       request (10 s, 30 s, and the third in a row at 5-min spacing). After a rate-limit answer the gap
+       widens (x2, at most 30 min) and narrows by 10% per answered request, never below 10 min
+     - book lane: BOOK_GAP_MS (10 s) between bookings, its own pause on a rate-limit answer
      - identical GETs asked again within `reuseMs` get the last answer (no new request)
      - a rate-limit answer (bizCode 19411, HTTP 429, or a 403 "Request blocked" page) pauses ALL requests:
        10 min, then 20, 40 ... up to 4 h; one clean answer resets it
@@ -16,8 +17,9 @@
    The same class runs in-process in tests and as a fallback when the binding is missing (then it only
    serialises within one copy of the worker, which /tn/health reports). */
 
-export const GAP_MS = 10000;
-export const DAILY_CAP = 4000; /* safety ceiling; the planned load is about 1,500 a day (see docs) */
+export const GAP_MS = 10 * 60e3;      /* read lane floor */
+export const BOOK_GAP_MS = 10000;     /* book lane */
+export const DAILY_CAP = 400; /* safety ceiling: reads are at most 144 a day at the 10-min floor, plus bookings */
 const PAUSE_MIN_MS = 10 * 60e3, PAUSE_MAX_MS = 4 * 3600e3;
 const SB_BASE = "https://www.sportybet.com/api/ng/";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
@@ -26,7 +28,8 @@ export const READ_HEADERS = { "User-Agent": UA, Accept: "application/json", Refe
 export const BOOK_HEADERS = { "Content-Type": "application/json", Accept: "application/json", clientid: "web", operid: "2", platform: "web", "User-Agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Mobile Safari/537.36" };
 
 const gapMs = () => (typeof globalThis.__TN_GATE_GAP_MS === "number" ? globalThis.__TN_GATE_GAP_MS : GAP_MS); /* tests only */
-export const GAP_MAX_MS = 15 * 60e3;
+const bookGapMs = () => (typeof globalThis.__TN_GATE_GAP_MS === "number" ? globalThis.__TN_GATE_GAP_MS : BOOK_GAP_MS);
+export const GAP_MAX_MS = 30 * 60e3;
 export function widenGap(cur, base) { return Math.min(GAP_MAX_MS, Math.max(base * 3, (cur || base) * 2)); }
 export function narrowGap(cur, base) { const g = Math.round((cur || base) * 0.9); return g <= base ? base : g; }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -68,7 +71,7 @@ export class SbGate {
     const wait = Math.max(0, L.nextAt - now0);
     if (wait > (req.maxWaitMs || 30000)) return { gate: "busy", retryAt: L.nextAt, reason: "SportyBet queue busy for " + Math.round(wait / 1000) + " s" };
     if (wait) await sleep(wait);
-    L.nextAt = Date.now() + (book ? gapMs() : this.gap()); this.s.count++;
+    L.nextAt = Date.now() + (book ? bookGapMs() : this.gap()); this.s.count++;
     let status = 0, text = "";
     try {
       const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), req.kind === "book" ? 15000 : 20000);

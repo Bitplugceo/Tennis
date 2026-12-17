@@ -73,10 +73,19 @@ const live = ev(22, "Gamma, G", "Delta, D", { estimateStartTime: now - 3600e3, s
 const liveItf = ev(24, "Itf, Three", "Itf, Four", { estimateStartTime: now - 3600e3, status: 3, matchStatus: "set 1", setScore: "0:0", gameScore: ["2:1"] }, ITF);
 const RES = { bizCode: 10000, message: "", data: { totalNum: 4, tournaments: [{ id: "sr:tournament:9001", name: CH.tournament.name, categoryName: "Challenger", events: [done, live] }, { id: "sr:tournament:777", name: "ITF M25 Test", categoryName: "ITF", events: [doneItf, liveItf] }] } };
 let sbMode = "ok", sbCalls = 0, gismoCalls = 0, books = [], bookReply = null; const listPages = [];
+/* Sportradar match_info replies in the real shape (see worker/sr.js): 22 in play, 23 ended 6-4 6-3, 24 ended but self-contradicting */
+const srm = (id, st, res, per) => ({ _id: id, status: { _id: st[0], name: st[1] }, result: res, periods: per, _dt: { uts: Math.floor((Date.now() - 3 * 3600e3) / 1000) }, teams: { home: { name: "Delta, D" }, away: { name: "Echo, E" } } });
+const SRM = { 22: srm(22, [9, "2nd set"], { home: 1, away: 0 }, { p1: { home: 6, away: 4 }, p2: { home: 2, away: 1 } }),
+  23: srm(23, [100, "Ended"], { home: 2, away: 0, winner: "home" }, { p1: { home: 6, away: 4 }, p2: { home: 6, away: 3 } }),
+  24: srm(24, [100, "Ended"], { home: 2, away: 1, winner: "home" }, { p1: { home: 6, away: 4 }, p2: { home: 6, away: 3 } }) };
 const byKind = {};
 globalThis.fetch = async (u, o) => {
   const url = new URL(u);
-  if (url.hostname === "stats.fn.sportradar.com") { gismoCalls++; return new Response(JSON.stringify({ doc: [{ event: "match_info", data: { ok: 1 } }] }), { status: 200 }); }
+  if (url.hostname === "stats.fn.sportradar.com") {
+    gismoCalls++; const mi = url.pathname.match(/match_info\/(\d+)$/);
+    if (mi && SRM[mi[1]]) return new Response(JSON.stringify({ doc: [{ event: "match_info", data: { match: SRM[mi[1]] } }] }), { status: 200 });
+    return new Response(JSON.stringify({ doc: [{ event: "match_info", data: { ok: 1 } }] }), { status: 200 });
+  }
   if (url.hostname !== "www.sportybet.com") return new Response("{}", { status: 404 });
   sbCalls++; const k = url.pathname.split("/").pop(); byKind[k] = (byKind[k] || 0) + 1; if (k === "pcUpcomingEvents") listPages.push(url.searchParams.get("pageSize") + "/" + url.searchParams.get("pageNum"));
   if (sbMode === "limited") return new Response(JSON.stringify({ bizCode: 19411, message: "Rate limit exceeded" }), { status: 200 });
@@ -153,13 +162,14 @@ const rs = r.body.data.tournaments.flatMap((t) => t.events);
 ok("results from stored finals (no SportyBet call)", r.body.bizCode === 10000 && r.body.data.totalNum === 1 && rs[0].eventId === "sr:match:21" && rs[0].gameScore.join(",") === "6:4,3:6,6:3" && rs[0].matchStatus === "Ended" && sbCalls === before);
 ok("results: bad window refused", (await call("/sporty/results?start=5&end=1")).status === 400);
 
-/* ---- live: one request, then cached; ITF in-play rows dropped ---- */
-r = await call("/sporty/live"); const lv = r.body.data.tournaments.flatMap((t) => t.events);
-ok("live: only the allowed in-play row, status set to 1", lv.length === 1 && lv[0].eventId === "sr:match:22" && lv[0].status === 1 && lv[0].pointScore === "15:30", JSON.stringify(lv).slice(0, 200));
-const lc = sbCalls; for (let i = 0; i < 20; i++) await call("/sporty/live");
-ok("live: 20 more polls -> no new request", sbCalls === lc);
-cstore.delete("https://tn-cache.local/live"); await call("/sporty/live");
-ok("live: edge copy gone -> gate reuses its last answer (90 s), still no request", sbCalls === lc);
+/* ---- live scores: Sportradar match_info for the ids the page names; SportyBet never asked ---- */
+const sbL = sbCalls;
+r = await call("/sporty/live?ids=" + encodeURIComponent("sr:match:22,sr:match:23,sr:match:99,bad"));
+const lv = r.body.data.tournaments.flatMap((t) => t.events);
+ok("live: in-play row in the page's shape (status 1, set and game scores)", lv.find((e) => e.eventId === "sr:match:22" && e.status === 1 && e.setScore === "1:0" && e.gameScore.join() === "6:4,2:1"), JSON.stringify(lv).slice(0, 300));
+ok("live: an ended match comes back as status 3; unknown ids are left out", lv.find((e) => e.eventId === "sr:match:23").status === 3 && lv.length === 2);
+ok("live: no SportyBet request", sbCalls === sbL);
+r = await call("/sporty/live"); ok("live without ids: empty, no request", r.body.bizCode === 10000 && r.body.data.tournaments.length === 0 && sbCalls === sbL);
 
 /* ---- booking ---- */
 const leg = (id, m, o, sp) => ({ eventId: id, marketId: m, outcomeId: o, specifier: sp });
@@ -174,6 +184,14 @@ r = await call("/sporty/book"); ok("booking: GET refused", r.status === 405);
 bookReply = { bizCode: 4000, message: "Selection is suspended" };
 r = await post("/sporty/book", { selections: [leg("sr:match:77651972", "186", "4", "")] }); ok("booking: SportyBet refusal -> reason, no code", r.status === 422 && !r.body.ok && r.body.reason === "market_suspended");
 bookReply = null;
+/* ---- settlement from Sportradar when no SportyBet final is stored ---- */
+{ const B = await import("../worker/backend.js"); const sbS = sbCalls;
+  await post("/tn/picks", { picks: [{ signature: "sig-sr", eventId: "sr:match:23", eventDate: now - 3 * 3600e3, marketKey: "tg", side: "OVER", line: 18.5, bo: 3 },
+    { signature: "sig-bad", eventId: "sr:match:24", eventDate: now - 3 * 3600e3, marketKey: "tg", side: "OVER", line: 18.5, bo: 3 }] });
+  const st = await B.settleStored(ENV); r = await call("/tn/picks"); const bs = Object.fromEntries(r.body.rows.map((x) => [x.sig, x]));
+  ok("settled from Sportradar: 6-4 6-3 = 19 games, OVER 18.5 wins", bs["sig-sr"].status === "win" && bs["sig-sr"].actual === 19 && st.sportradar >= 1, JSON.stringify(bs["sig-sr"]) + JSON.stringify(st));
+  ok("Sportradar reply that disagrees with itself (2:1 result, two sets) -> stays pending", bs["sig-bad"].status === "pending");
+  ok("settlement never asks SportyBet", sbCalls === sbS); }
 const LENV0 = Object.assign({}, ENV, { TN_ENGINE_PIN: "4321" });
 r = await post("/sporty/book", { selections: [leg("sr:match:77651972", "186", "4", "")] }, {}, LENV0); ok("booking needs the PIN token when a PIN is set", r.status === 401);
 
@@ -188,8 +206,8 @@ const c2 = await cronPass(ENV, ctx);
 ok("a booking pause does not stop the reads: the run's one request goes out, is refused, old snapshot kept", c2.log.job === "backfill" && sbCalls === lim + 1 && c2.log.backfill.error === "gate_limited" && (await call("/sporty/snapshot")).body.n === 2, JSON.stringify(c2.log));
 const lim2 = sbCalls; const c2b = await cronPass(ENV, ctx);
 ok("reads paused: the next run picks no job and sends nothing", sbCalls === lim2 && c2b.log.job === null && c2b.log.wait && c2b.log.wait.paused === true, JSON.stringify(c2b.log));
-cstore.delete("https://tn-cache.local/live"); r = await call("/sporty/live");
-ok("while paused: live still answers from the gate's last reply, no request", r.status === 200 && sbCalls === lim2);
+r = await call("/sporty/live?ids=sr:match:22");
+ok("while SportyBet reads are paused: live scores still answer (Sportradar), no SportyBet request", r.status === 200 && r.body.data.tournaments.length === 1 && sbCalls === lim2);
 r = await call("/tn/health");
 ok("health shows the gate pause and the snapshot", r.body.ok && r.body.gate && r.body.gate.pausedUntil > Date.now() && r.body.snapshot && r.body.snapshot.n === 2 && r.body.snapshot.ageMs >= 0 && r.body.gateMode.startsWith("in-process"), JSON.stringify(r.body).slice(0, 300));
 sbMode = "ok"; _resetLocalGate();

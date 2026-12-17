@@ -4,7 +4,7 @@
    Run: node tests/sb-lines.test.mjs */
 import { readFileSync } from "node:fs";
 import * as L from "../worker/sb-lines.js";
-import { SbGate, sbJson, _resetLocalGate, DAILY_CAP, widenGap, narrowGap, GAP_MAX_MS } from "../worker/gate.js";
+import { SbGate, sbJson, _resetLocalGate, DAILY_CAP, widenGap, narrowGap, GAP_MAX_MS, GAP_MS, BOOK_GAP_MS } from "../worker/gate.js";
 
 let pass = 0, fail = 0; const failures = [];
 const ok = (n, c, d) => { if (c) pass++; else { fail++; failures.push(n + (d ? " — " + d : "")); } };
@@ -155,7 +155,8 @@ ok("gate: a booking POST is never answered from memory", calls === c4 + 1);
 /* adaptive gap: a rate-limit answer widens the spacing, clean answers narrow it back slowly */
 ok("gap: first limit -> at least 3x the base (10 s -> 30 s)", widenGap(10e3, 10e3) === 30e3);
 ok("gap: later limits double (30 s -> 60 s)", widenGap(30e3, 10e3) === 60e3);
-ok("gap: never wider than 15 min", widenGap(600e3, 10e3) === GAP_MAX_MS && GAP_MAX_MS === 900e3);
+ok("gap: never wider than 30 min", widenGap(20 * 60e3, 10e3) === GAP_MAX_MS && GAP_MAX_MS === 30 * 60e3);
+ok("read floor is 10 min, booking 10 s", GAP_MS === 10 * 60e3 && BOOK_GAP_MS === 10e3);
 ok("gap: clean answer narrows by 10% (60 s -> 54 s)", narrowGap(60e3, 10e3) === 54e3);
 ok("gap: never below the base", narrowGap(11e3, 10e3) === 10e3 && narrowGap(10e3, 10e3) === 10e3);
 { const GA = new SbGate(null, {}); mode = "limited"; await GA.run({ path: "ga" });
