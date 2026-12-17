@@ -230,6 +230,15 @@ const CB = {
   const bk = globalThis.__books;
   ok(r7.code === "TN7Q2X" && bk.length === 1 && bk[0].body.selections.length === 3 && bk[0].lock === "b".repeat(64), "one booking POST to the tennis worker with the PIN token: " + JSON.stringify(bk));
   ok(!globalThis.__direct, "the page never called SportyBet or another worker directly");
+  /* a play whose engine lock was filtered out still gets a slip leg and the Book on SportyBet button (phone report 17 Dec) */
+  const r9 = await page.evaluate(() => { const T = window.BBAutoParlay._t, S = T.state(), dk = T.dayKeyOf(S.cfg.day), lg = "test-league";
+    const keepLg = S.cfg.leagues.slice(); S.cfg.leagues = [lg];
+    S.games.tbook = { key: "tbook", league: lg, leagueLabel: lg, home: "Boscardin Dias, Pedro", away: "Schenekenberg, Gabriel", eventDate: new Date(Date.now() + 3 * 3600e3).toISOString(), dayKey: dk, status: "play", at: Date.now(),
+      best: { marketKey: "pb", market: "Player B Games", pick: "OVER 5.5", line: 5.5, grade: "A", win: 0.95, lock: false, odds: 1.8, book: { eventId: "sr:match:1", marketId: "191", specifier: "total=5.5", outcomeId: "12" } } };
+    S.games.tbook.alts = [S.games.tbook.best];
+    window.BBAutoParlay.open(); const out = { sel: T.ctx.tableSel.length, btn: !!document.getElementById("apBook"), txt: (document.getElementById("apBookBar") || {}).textContent || "" };
+    delete S.games.tbook; S.cfg.leagues = keepLg; document.getElementById("apClose").click(); return out; });
+  ok(r9.sel === 1 && r9.btn && /Book on SportyBet/.test(r9.txt), "a play without the engine lock is still a slip leg with the Book on SportyBet button: " + JSON.stringify(r9));
   ok((globalThis.__snapCalls || 0) <= 3, "snapshot downloaded at most 3 times in the whole run (shared 4-minute copy): " + globalThis.__snapCalls);
   ok(errors.length === 0, "page errors after Auto Parlay checks: " + errors.join(" | "));
 

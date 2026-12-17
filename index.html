@@ -10216,9 +10216,10 @@ body.dark-mode #apAllTbl td.apSt-pending,html.dark-mode #apAllTbl td.apSt-pendin
       });
     }
 
+    function apHasBook(x) { var k = x && x.book; return !!(k && k.eventId && k.marketId && k.outcomeId); }
     var groups = all.map(function (g) {
       var picks = g && g.status === "play" ? candidates(g) : [];
-      var main = picks.filter(function (x) { return !!x.lock; })[0] || picks[0] || null;
+      var main = picks.filter(function (x) { return !!x.lock; })[0] || picks.filter(apHasBook)[0] || picks[0] || null; /* the row shown is the leg booked */
       return { g: g, picks: picks, main: main, backups: main ? picks.filter(function (x) { return x !== main; }) : [] };
     }).filter(function (gr) { return !!gr.main; });
 
@@ -10231,9 +10232,10 @@ body.dark-mode #apAllTbl td.apSt-pending,html.dark-mode #apAllTbl td.apSt-pendin
       return (bp - ap) || ((startMs(a.g) || 9e15) - (startMs(b.g) || 9e15));
     });
 
-    /* Booking/copying continues to use only one explicitly engine-locked pick per game. */
-    ctx.tableSel = groups.filter(function (gr) { return gr.picks.some(function (x) { return !!x.lock; }); }).map(function (gr) {
-      var lockPick = gr.picks.filter(function (x) { return !!x.lock; })[0];
+    /* One leg per game: the engine-locked pick, else (TENNIS: the lock can be filtered out by the min grade) the strongest
+       qualified pick that has its exact SportyBet selection, so a game shown as a play can always be booked. */
+    ctx.tableSel = groups.filter(function (gr) { return gr.picks.some(function (x) { return !!x.lock || apHasBook(x); }); }).map(function (gr) {
+      var lockPick = gr.picks.filter(function (x) { return !!x.lock; })[0] || gr.picks.filter(apHasBook)[0];
       var cal = { p: fin(lockPick.win) ? Number(lockPick.win) : 0, raw: fin(lockPick.win) ? Number(lockPick.win) : 0,
         adj: 0, pen: 0, n: 0, nDir: 0, tier: leagueTier(gr.g.league), lg: String(gr.g.league || ""),
         dir: dirOfCand(lockPick), ck: candKey(lockPick), backup: null };
