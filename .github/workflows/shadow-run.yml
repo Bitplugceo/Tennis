@@ -47,7 +47,7 @@ jobs:
           SHADOW_HORIZON_H: ${{ github.event.inputs.horizon_h || '6' }}
         run: node tools/shadow-run.js
       - name: Start the next run in about an hour
-        if: always()
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
