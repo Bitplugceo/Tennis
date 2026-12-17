@@ -6481,7 +6481,17 @@ function settleRetired(p, part) { if (TN_V2_AB.has(p.marketKey) || p.marketKey =
 /* FAST final source: Sportradar match_info (the feed SportyBet itself is settled from) is "Ended" within ~1 min, while SportyBet's results list
    lags by hours. Cross-check: the set count from the periods must agree with Sportradar's own sets-won result and winner. */
 /* ===== [TN-AUDIT-SECTION 00683] JS | AREA=CORE-RUNTIME | CALC=NO | function srFinal ===== */
+/* [TN-CF-BUDGET] the tracker, the prediction ledger and the learner all ask for the same finals: one shared answer per
+   match (a final is kept 30 min, "not over yet" 4 min), so a match costs one worker request per pass, not three. */
+const g_srFinalCache = new Map();
 async function srFinal(eventId) {
+  const k = String(eventId), c = g_srFinalCache.get(k), now = Date.now();
+  if (c && now - c.at < (c.v ? 30 : 4) * 60e3) return c.p;
+  const p = srFinalFetch(eventId); g_srFinalCache.set(k, { at: now, p, v: null });
+  try { const v = await p; const e = g_srFinalCache.get(k); if (e && e.p === p) e.v = v || null; if (g_srFinalCache.size > 300) g_srFinalCache.delete(g_srFinalCache.keys().next().value); return v; }
+  catch (err) { g_srFinalCache.delete(k); throw err; }
+}
+async function srFinalFetch(eventId) {
   const id = String(eventId).replace(/^sr:match:/, ""); if (!/^\d+$/.test(id)) return null;
   const d = await gismo("match_info/" + id, 0); const m = d && d.match; if (!m || !m.status) return null;
   const name = String(m.status.name || ""), sid = Number(m.status._id);
