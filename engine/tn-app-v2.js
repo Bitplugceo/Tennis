@@ -21,17 +21,19 @@ const TN_V2 = Object.freeze({
   lowConfMatches: 7,        /* fewer eligible matches than this = low confidence: the page's own 7/10 minimum (TN_CONFIG.minGames) */
 });
 const TN_V2_MARKETS = [
-  { k: "mw", label: "Match winner",            line: null,       s: ["A", "B"] },
   { k: "tg", label: "Total match games",       line: "tgMarket", s: ["OVER", "UNDER"] },
   { k: "gh", label: "Game handicap (A line)",  line: "ghMarket", s: ["A", "B"] },
   { k: "pa", label: "Player A games",          line: "paMarket", s: ["OVER", "UNDER"] },
   { k: "pb", label: "Player B games",          line: "pbMarket", s: ["OVER", "UNDER"] },
   { k: "sh", label: "Set handicap (A line)",   line: "shMarket", s: ["A", "B"] },
-  { k: "fw", label: "First set winner",        line: null,       s: ["A", "B"] },
   { k: "ft", label: "First set total games",   line: "ftMarket", s: ["OVER", "UNDER"] },
   { k: "fh", label: "First set handicap (A line)", line: "fhMarket", s: ["A", "B"] },
 ];
-const TN_V2_AB = new Set(["mw", "gh", "sh", "fw", "fh"]);
+const TN_V2_AB = new Set(["gh", "sh", "fh"]);
+/* Match Winner, 1st Set Winner, Total Sets and Winner & Total Games are gone for good (owner orders 17 Dec 2026):
+   not priced, not predicted, not tracked, not logged, not scored. Old rows holding them are dropped on load
+   (tracker: tnPruneOldPicks, ledger: tnV2LedgerLoad) and on the worker (purgeRemovedMarkets). */
+const TN_V2_KEYS = new Set(TN_V2_MARKETS.map((m) => m.k));
 const tnV2El = (id) => document.getElementById(id);
 function tnV2Num(id, signed) {
   const v = String((tnV2El(id) || {}).value || "").trim(); if (!v) return null;
@@ -188,7 +190,7 @@ function tnV2Evaluate(M, inputs, conf) {
     if (!r.edge) { row.reason = r.notes.join(" ") || "No prices: no edge calculated."; return row; }
     const best = r.edge.best, sideIdx = best === r.edge.s1 ? 0 : 1, side = m.s[sideIdx];
     Object.assign(row, { side, pSide: best.pModel, pFair: best.pFair, diff: best.diff, ev: best.ev, odds: best.odds, push: r.model.push, pRaw: best.pModel, priced: true, noVig: best.pFair, mEdge: best.diff });
-    row.edge = TN_V2_AB.has(m.k) ? (m.k === "mw" || m.k === "fw" ? best.diff : (sideIdx === 0 ? 1 : -1) * ((m.k === "sh" ? TNEngine.meanOf(M.SM) : m.k === "fh" ? TNEngine.meanOf(M.FM) : TNEngine.meanOf(M.M)) + inp.line)) : r.projection - inp.line;
+    row.edge = TN_V2_AB.has(m.k) ? (sideIdx === 0 ? 1 : -1) * ((m.k === "sh" ? TNEngine.meanOf(M.SM) : m.k === "fh" ? TNEngine.meanOf(M.FM) : TNEngine.meanOf(M.M)) + inp.line) : r.projection - inp.line;
     if (inp.meta && inp.meta.suspended) { row.reason = (inp.meta.source || "The bookmaker") + " lists this line as suspended: no live price."; return row; }
     const verdict = [];
     if (best.diff < TN_V2.minEdge) verdict.push(`edge ${(best.diff * 100).toFixed(1)} pts is below ${(TN_V2.minEdge * 100).toFixed(0)} pts`);
@@ -206,9 +208,6 @@ function tnV2Evaluate(M, inputs, conf) {
   });
 }
 
-/* rows the page shows and tracks (owner orders 17 Dec 2026): no plain winner rows and no Winner & Total.
-   Match Winner and 1st Set Winner are still evaluated and logged in the ledger for the learner. */
-function tnV2ShownRows(rows) { return rows.filter((r) => r.marketKey !== "mw" && r.marketKey !== "fw"); }
 
 /* ---------------- run ---------------- */
 let g_tnV2Last = null;
@@ -232,17 +231,17 @@ function tnV2RunEngine() {
   if (use !== "10") st.src = sel.src;
   const sigR = sel.sigR, D = tnV2Distribution(Object.assign({}, cal, { c: sel.c }), sel.d, sigR, format), M = TNEngine.marginals(D);
   const conf = tnV2Confidence(st, C, format), inputs = tnV2ReadInputs();
-  const rows = tnV2Evaluate(M, inputs, conf), shown = tnV2ShownRows(rows);
+  const rows = tnV2Evaluate(M, inputs, conf);
   const pts = sel.pts || TNEngine.pointsFromGap(sel.c, sel.d);
   const byWindow = {};
   const probsOf = (Dx) => tnV2Evaluate(TNEngine.marginals(Dx), inputs, conf).map((r) => ({ k: r.marketKey, s1: r.eval.model ? r.eval.model.s1 : null, push: r.eval.model ? r.eval.model.push : null, proj: r.proj }));
   Object.entries(cands).forEach(([k, x]) => { byWindow[k] = { d: x.d, c: x.c, n: x.n, probs: k === use ? probsOf(D) : probsOf(tnV2Distribution(Object.assign({}, cal, { c: x.c }), x.d, x.sigR, format)) }; });
   const sv = cands["s" + TN_V2.window] ? cands["s" + TN_V2.window].serve : null;
   const model = { build: TN_V2.build, engine: TNEngine.VERSION, C, cal, format, st, sigR, pts, M, conf, byWindow, lost: D.lost, W, use, serve: sv, useServe: use === "s" + TN_V2.window };
-  g_tnV2Last = { lg, nameA, nameB, model, rows: shown, all: rows, at: Date.now() };
+  g_tnV2Last = { lg, nameA, nameB, model, rows, at: Date.now() };
   window.__tnLastModel = { league: lg.name, bo, model, C };
-  rows.forEach((r) => { r.model = model; }); shown.forEach((r) => { r.model = model; });
-  tnV2RenderRows(table, shown, lg, nameA, nameB, model);
+  rows.forEach((r) => { r.model = model; });
+  tnV2RenderRows(table, rows, lg, nameA, nameB, model);
   tnV2LedgerRecord(lg, nameA, nameB, model, rows, inputs);
   setTimeout(() => { try { table.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (_e) {} }, 300);
 }
@@ -251,7 +250,7 @@ const tnV2F1 = (x) => (x === null || x === undefined || !Number.isFinite(x) ? "�
 /* Output table: the basketball layout (owner order 17 Dec 2026): Pick | Projection | Edge | Model Grade | Prediction.
    Over / Player A picks are green, Under / Player B picks red; tap a prediction (or NO PLAY ⓘ) for its reason.
    No notes under the table. */
-const TN_V2_SHORT = { mw: "Match Winner", tg: "Total Games", gh: "Game Handicap", sh: "Set Handicap", ts: "Total Sets", fw: "1st Set Winner", ft: "1st Set Total Games", fh: "1st Set Handicap" };
+const TN_V2_SHORT = { tg: "Total Games", gh: "Game Handicap", sh: "Set Handicap", ft: "1st Set Total Games", fh: "1st Set Handicap" };
 function tnV2RenderRows(table, rows, lg, nameA, nameB, model) {
   table.style.display = "table";
   table.innerHTML = "<tr><th>Pick</th><th>Projection</th><th>Edge</th><th>Model Grade</th><th>Prediction</th></tr>";
@@ -259,12 +258,12 @@ function tnV2RenderRows(table, rows, lg, nameA, nameB, model) {
   let lock = null; rows.forEach((p) => { if (p.pick !== "NO PLAY" && Number.isFinite(p.ev) && (!lock || p.ev > lock.ev)) lock = p; }); /* the lock is a priced pick */
   rows.forEach((p) => {
     const e = p.eval, tr = table.insertRow(), isNo = p.pick === "NO PLAY"; p.isLock = p === lock;
-    const k = p.marketKey, winner = k === "mw" || k === "fw", hcp = k === "gh" || k === "sh" || k === "fh";
+    const k = p.marketKey, hcp = k === "gh" || k === "sh" || k === "fh";
     const name = k === "pa" ? sA + " Games" : k === "pb" ? sB + " Games" : TN_V2_SHORT[k] || p.name;
     const pr = Number(e.projection);
-    const proj = !Number.isFinite(pr) ? "NaN" : winner ? (pr >= 0.5 ? sA : sB) : hcp ? (pr === 0 ? "Even" : pr > 0 ? sA : sB) : tnV2F1(pr);
+    const proj = !Number.isFinite(pr) ? "NaN" : hcp ? (pr === 0 ? "Even" : pr > 0 ? sA : sB) : tnV2F1(pr);
     const ed = Number(p.edge);
-    const edge = !Number.isFinite(ed) ? "NaN" : winner ? (ed > 0 ? "+" : "") + (ed * 100).toFixed(1) + "%" : (ed > 0 ? "+" : "") + ed.toFixed(1);
+    const edge = !Number.isFinite(ed) ? "NaN" : (ed > 0 ? "+" : "") + ed.toFixed(1);
     const g = isNo ? "" : String(p.grade || "");
     [name, proj, edge].forEach((t) => { const td = document.createElement("td"); td.textContent = t; tr.appendChild(td); });
     const tdG = document.createElement("td"); tdG.textContent = /^[ABC]$/.test(g) ? g : "NaN"; tdG.className = /^[ABC]$/.test(g) ? "conf-" + g.toLowerCase() : "conf-none"; tr.appendChild(tdG);
@@ -376,30 +375,34 @@ function tnV2BindInputs() {
   });
 }
 
-/* ---------------- settlement helpers for the 10 markets ---------------- */
+/* ---------------- settlement helpers for the engine markets ---------------- */
 function tnV2Actual(mk, r) {
   if (!r) return NaNv;
-  if (mk === "tg") return r.total; if (mk === "ts") return r.nsets; if (mk === "pa") return r.gA; if (mk === "pb") return r.gB;
+  if (mk === "tg") return r.total; if (mk === "pa") return r.gA; if (mk === "pb") return r.gB;
   if (!Array.isArray(r.sets) || !r.sets.length) return NaNv;
-  if (mk === "mw" || mk === "sh") return Number.isFinite(r.sa) ? r.sa - r.sb : NaNv;
-  if (mk === "wt") return Number.isFinite(r.sa) && Number.isFinite(r.total) && r.sa !== r.sb ? (r.sa > r.sb ? 1 : -1) * r.total : NaNv; /* signed total: + when A won */
+  if (mk === "sh") return Number.isFinite(r.sa) ? r.sa - r.sb : NaNv;
   if (mk === "gh") return r.gA - r.gB;
   const f = r.sets[0]; if (!f || (r.mtb && r.sets.length === 1)) return NaNv;
-  if (mk === "ft") return f[0] + f[1]; if (mk === "fw" || mk === "fh") return f[0] - f[1];
+  if (mk === "ft") return f[0] + f[1]; if (mk === "fh") return f[0] - f[1];
   return NaNv;
 }
 function tnV2Grade(p, actual) {
+  if (!p || !TN_V2_KEYS.has(p.marketKey)) return null;
   if (!Number.isFinite(Number(actual))) return null;
   const a = Number(actual);
-  if (p.marketKey === "wt") { const [w, t] = String(p.side).split("+"); if ((a > 0) !== (w === "A")) return "loss"; const T = Math.abs(a); if (Math.abs(T - p.line) < 1e-9) return "push"; return (T > p.line) === (t === "OVER") ? "win" : "loss"; }
   if (p.side === "OVER" || p.side === "UNDER") return Math.abs(a - p.line) < 1e-9 ? "push" : (a > p.line) === (p.side === "OVER") ? "win" : "loss";
-  if (p.marketKey === "mw" || p.marketKey === "fw") return (a > 0) === (p.side === "A") ? "win" : "loss";
   const x = a + Number(p.line); if (Math.abs(x) < 1e-9) return "push"; return (x > 0) === (p.side === "A") ? "win" : "loss";
 }
 
 /* ---------------- prediction ledger: every prematch prediction, graded after the match ---------------- */
 const TN_V2_LEDGER_KEY = "TN_V2_LEDGER";
-function tnV2LedgerLoad() { try { return JSON.parse(localStorage.getItem(TN_V2_LEDGER_KEY) || "[]") || []; } catch (_e) { return []; } }
+function tnV2LedgerLoad() { try { return tnV2LedgerKeep(JSON.parse(localStorage.getItem(TN_V2_LEDGER_KEY) || "[]") || []); } catch (_e) { return []; } }
+/* only engine markets: a removed market (Match Winner, 1st Set Winner, Total Sets) is dropped from old rows */
+function tnV2LedgerKeep(L) {
+  const keep = (q) => q && TN_V2_KEYS.has(q.k);
+  (Array.isArray(L) ? L : []).forEach((r) => { if (!r) return; if (Array.isArray(r.markets)) r.markets = r.markets.filter(keep); if (r.windows) Object.keys(r.windows).forEach((w) => { if (Array.isArray(r.windows[w])) r.windows[w] = r.windows[w].filter(keep); }); });
+  return Array.isArray(L) ? L : [];
+}
 /* This device keeps 180 days of the ledger and at most TN_V2_LEDGER_MAX_BYTES (a phone's storage for the whole site is
    about 5 MB; the full history stays on the worker, 365 days). Numbers are stored rounded (tnV2Round), about 2 KB a match.
    If the device copy is ever too big, the oldest SETTLED rows go first; open rows are kept. */
@@ -494,7 +497,7 @@ if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeo
    v2 learning, money and closing-price views (replace the retired Tennis GOD pages)
    ====================================================================================================== */
 if (typeof window !== "undefined") window.TN_GOD_RETIRED = true; /* Tennis GOD was built for 4 markets and the removed gates: not installed; its stored data stays on the device, unused */
-const TN_V2_LABEL = Object.assign(Object.fromEntries(TN_V2_MARKETS.map((m) => [m.k, m.label.replace(/ \(A line\)$/, "")])), { wt: "Winner & Total Games", ts: "Total sets" }); /* ts: picks tracked before Total Sets was removed (owner order 17 Dec 2026) still show a name */
+const TN_V2_LABEL = Object.fromEntries(TN_V2_MARKETS.map((m) => [m.k, m.label.replace(/ \(A line\)$/, "")]));
 const tnV2Esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tnV2Dash = (v, f) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? "—" : f(Number(v)));
 const tnV2Pc = (v, d = 1) => tnV2Dash(v, (x) => (x * 100).toFixed(d) + "%");
@@ -552,7 +555,7 @@ async function tnV2ClosingSweep() { /* [TN-SB-SNAP] closing prices from the line
     due.forEach((p) => {
       p.closeCheckedAt = Date.now();
       const c = tnSbEvent(snap, p.eventId); if (!c) { p.closeNote = "not in the SportyBet line snapshot (started or taken off)"; return; }
-      const L = tnSbLines(c).all.find((x) => x.tnKey === p.marketKey && (TN_V2_LINELESS.has(p.marketKey) || Math.abs(Number(x.line) - Number(p.line)) < 1e-9));
+      const L = tnSbLines(c).all.find((x) => x.tnKey === p.marketKey && Math.abs(Number(x.line) - Number(p.line)) < 1e-9);
       const o1 = L && L.s1.odds, o2 = L && L.s2.odds, fair = L && !L.suspended ? TNEngine.noVig(o1, o2) : null;
       if (!fair) { p.closeNote = L ? "line listed without two live prices" : "this exact line is no longer offered"; return; }
       const first = p.side === "OVER" || p.side === "A";
@@ -561,7 +564,6 @@ async function tnV2ClosingSweep() { /* [TN-SB-SNAP] closing prices from the line
     try { trackerSave(); } catch (_e) {}
   } finally { g_tnV2ClvBusy = false; }
 }
-const TN_V2_LINELESS = new Set(["mw", "fw"]);
 
 /* ---------------- Learning page (⚙️): basketball learning-page design (At a glance, OMEGA-style hero, KPI tiles,
    collapsible dark sections, ℹ️ info cards) filled with the tennis forward test. Nothing here changes a prediction
@@ -680,9 +682,8 @@ function tnV2SyncText() {
 /* Settled-status text under a tracked pick: margins carry a sign, totals say what they count. */
 function tnV2ActualText(p) {
   const a = Number(p.actual), k = p.marketKey; if (!Number.isFinite(a)) return "";
-  if (k === "ts") return a + " sets";
-  if (k === "mw" || k === "sh") return (a > 0 ? "+" : "") + a + " sets (A)";
-  if (k === "gh" || k === "fh" || k === "fw") return (a > 0 ? "+" : "") + a + " games (A)";
+  if (k === "sh") return (a > 0 ? "+" : "") + a + " sets (A)";
+  if (k === "gh" || k === "fh") return (a > 0 ? "+" : "") + a + " games (A)";
   return a + " games";
 }
 /* Tracked Picks: All / My picks / Auto (whole-slate run) */

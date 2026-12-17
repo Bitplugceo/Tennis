@@ -73,16 +73,16 @@ The page, Auto Parlay, the closing-price sweep and the whole-slate shadow run ne
 
 | Engine market | SportyBet market | Notes |
 |---|---|---|
-| Match winner | 186 | outcomes 4 / 5 |
+| (removed) Match winner | 186 | still in the request so its shape stays the one checked; dropped when mapped |
 | Total games | 189 `total=X` | 12 Over / 13 Under |
 | Game handicap | 187 `hcp=X` | X is Player A's line ("Home (+3.5)") |
 | Player A games | 190 `total=X` | |
 | Player B games | 191 `total=X` | |
 | Set handicap | 188 `hcp=X` | negative lines kept with their sign |
-| First-set winner | 202 `setnr=1` | set 2 and later ignored |
+| (removed) First-set winner | 202 | dropped when mapped |
 | First-set total | 204 `setnr=1\|total=X` | |
 | First-set handicap | 203 `setnr=1\|hcp=X` | |
-| Total sets | not offered | projection only, never an invented price |
+| (removed) Total sets | not offered | removed from the engine |
 
 - The main line is SportyBet's own main line (`favourite: 1`). If that line is suspended, the open line with the closest two prices is used, and the source label says so.
 - A price is used only when the market is open, the outcome is active and the price is above 1.00. Otherwise that side is empty, and the engine shows the projection without an edge.
@@ -122,7 +122,7 @@ Typical total: well under 20,000 a day.
 
 ## Owner orders, 17 Dec 2026 (evening)
 
-- **No winner picks.** Match Winner and 1st Set Winner are not shown, tracked or sent to Auto Parlay. They are still evaluated and logged in the prediction ledger for the learner. Winner & Total was added and then removed the same evening; picks tracked in between still settle (signed total, wrong winner = loss).
+- **No winner markets at all.** Match Winner, 1st Set Winner, Total Sets and Winner & Total Games are deleted from the engine: no input, no price, no prediction, no tracked or auto pick, no Auto Parlay leg, no ledger entry, no learner score. Picks already stored were deleted once on the worker (cron step `purge`, `meta.purged`) and are deleted on each device when its tracker loads; the worker refuses new ones (`dropped` in the POST reply).
 - **Winner-only matches are never shown.** A match whose SportyBet lines are winner lines only (77 of 94 in the live snapshot at 21:00 UTC, almost all UTR) is left out of the fixtures, the league dropdown, Auto Parlay and the shadow run (`tnSbPlayable`). It appears as soon as a later snapshot carries any other line.
 - **Total sets:** SportyBet has no Total Sets market. The real 24-market reply (sr:match:77651972) offers 186-191, 192/193 (player to win a set), 202-204 and 1055 (winner & total), and nothing for total sets. The row stays projection only.
 - **Moved start times:** `/sporty/live` answers status 0 with Sportradar's current start for "Not started", "About to start", "Start delayed" and any other pre-match status with a start still ahead. Tracked picks follow it; the page keeps a match whose listed start passed (up to 60 min) and asks Sportradar before Run/Track.

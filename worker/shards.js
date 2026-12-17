@@ -59,3 +59,17 @@ export async function pruneShards(env, kind, keepDays, now) {
   const old = (await list(env, kind + "/")).filter((k) => { const m = re.exec(k); return m && m[1] < cut; });
   return remove(env, old);
 }
+
+/* Rewrite every day file of a kind once: fn(row) returns the row to keep (changed or not), or null to delete it.
+   Used for a one-time clean-up (markets removed from the engine). Files that do not change are not written. */
+export async function purgeRows(env, kind, fn) {
+  const re = SHARD_RE(kind), keys = (await list(env, kind + "/")).filter((k) => re.test(k)); let removed = 0, changedRows = 0, files = 0;
+  for (const k of keys) {
+    await update(env, k, { rows: {} }, (v) => {
+      v.rows = v.rows || {}; let changed = false;
+      Object.keys(v.rows).forEach((id) => { const before = JSON.stringify(v.rows[id]), next = fn(v.rows[id]); if (next === null) { delete v.rows[id]; removed++; changed = true; } else if (JSON.stringify(next) !== before) { v.rows[id] = next; changedRows++; changed = true; } });
+      if (!changed) return false; files++;
+    });
+  }
+  return { files, removed, changed: changedRows };
+}

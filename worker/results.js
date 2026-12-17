@@ -4,8 +4,11 @@
    Counting rule (the same one the page uses in tnCountSets / tnV2Actual):
      a match tiebreak (last set of a 2- or 3-set match, winner on 10+ points) counts as ONE game. */
 
-export const MARKET_KEYS = ["mw", "tg", "gh", "pa", "pb", "sh", "ts", "fw", "ft", "fh", "wt"];
-const AB = new Set(["mw", "gh", "sh", "fw", "fh"]);
+export const MARKET_KEYS = ["tg", "gh", "pa", "pb", "sh", "ft", "fh"];
+/* removed for good (owner orders 17 Dec 2026): Match Winner, 1st Set Winner, Total Sets, Winner & Total Games.
+   Never stored, never settled; old rows are purged once (backend purgeRemovedMarkets). */
+export const REMOVED_MARKETS = new Set(["mw", "fw", "ts", "wt"]);
+const AB = new Set(["gh", "sh", "fh"]);
 
 export function normName(n) { return String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
 /* Order-insensitive name key: "Djokovic, Novak" and "Novak Djokovic" give the same key ("djokovic novak"). */
@@ -65,21 +68,19 @@ export function finalOf(row) {
 /* Same numbers as tnV2Actual on the page. */
 export function actualOf(mk, f) {
   if (!f) return null;
-  if (mk === "tg") return f.total; if (mk === "ts") return f.nsets; if (mk === "pa") return f.gA; if (mk === "pb") return f.gB;
-  if (mk === "mw" || mk === "sh") return f.sa - f.sb;
-  if (mk === "wt") return f.sa === f.sb ? null : (f.sa > f.sb ? 1 : -1) * f.total; /* Winner & Total: signed total, + when A won */
+  if (mk === "tg") return f.total; if (mk === "pa") return f.gA; if (mk === "pb") return f.gB;
+  if (mk === "sh") return f.sa - f.sb;
   if (mk === "gh") return f.gA - f.gB;
   const s = f.sets[0]; if (!s || (f.mtb && f.sets.length === 1)) return null;
-  if (mk === "ft") return s[0] + s[1]; if (mk === "fw" || mk === "fh") return s[0] - s[1];
+  if (mk === "ft") return s[0] + s[1]; if (mk === "fh") return s[0] - s[1];
   return null;
 }
-/* Same rule as tnV2Grade: OVER/UNDER against the line; A/B winner markets by sign; A/B handicaps use Player A's line. */
+/* Same rule as tnV2Grade: OVER/UNDER against the line; A/B handicaps use Player A's line. */
 export function gradeOf(p, actual) {
+  if (!p || REMOVED_MARKETS.has(p.marketKey)) return null;
   if (!Number.isFinite(Number(actual))) return null; const a = Number(actual), line = Number(p.line);
-  if (p.marketKey === "wt") { const m = /^([AB])\+(OVER|UNDER)$/.exec(String(p.side)); if (!m || !Number.isFinite(line)) return null; if ((a > 0) !== (m[1] === "A")) return "loss"; const T = Math.abs(a); return Math.abs(T - line) < 1e-9 ? "push" : (T > line) === (m[2] === "OVER") ? "win" : "loss"; }
   if (p.side === "OVER" || p.side === "UNDER") { if (!Number.isFinite(line)) return null; return Math.abs(a - line) < 1e-9 ? "push" : (a > line) === (p.side === "OVER") ? "win" : "loss"; }
   if (p.side !== "A" && p.side !== "B") return null;
-  if (p.marketKey === "mw" || p.marketKey === "fw") return (a > 0) === (p.side === "A") ? "win" : "loss";
   if (!Number.isFinite(line)) return null;
   const x = a + line; if (Math.abs(x) < 1e-9) return "push"; return (x > 0) === (p.side === "A") ? "win" : "loss";
 }

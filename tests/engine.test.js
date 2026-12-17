@@ -71,7 +71,7 @@ function mcMarg(pA, pB, f, N, seed) { const r = E.rng32(seed); const fm = E.getF
 
 /* ---- markets ---- */
 { const M = E.marginals(E.matchDistribution(0.65, 0.6, "bo3-tb7", null));
-  E.MARKETS.forEach((mk) => { const line = { tg: 22.5, gh: -2.5, pa: 12.5, pb: 10.5, sh: -1.5, ts: 2.5, ft: 9.5, fh: -1.5 }[mk.key]; const r = E.evaluateMarket(mk.key, M, line, null); ok("market produced: " + mk.key, r && r.model && near(r.model.s1 + r.model.s2 + r.model.push, 1, 1e-9)); ok("no prices -> no edge: " + mk.key, r.edge === null); });
+  E.MARKETS.forEach((mk) => { const line = { tg: 22.5, gh: -2.5, pa: 12.5, pb: 10.5, sh: -1.5, ft: 9.5, fh: -1.5 }[mk.key]; const r = E.evaluateMarket(mk.key, M, line, null); ok("market produced: " + mk.key, r && r.model && near(r.model.s1 + r.model.s2 + r.model.push, 1, 1e-9)); ok("no prices -> no edge: " + mk.key, r.edge === null); });
   /* integer line push */
   const r = E.evaluateMarket("tg", M, 22, { s1: 1.9, s2: 1.9 }); ok("integer line has push mass", r.model.push > 0.02, String(r.model.push)); ok("push excluded from over and under", near(r.model.s1 + r.model.s2, 1 - r.model.push, 1e-12));
   /* one price missing */
@@ -97,7 +97,8 @@ function mcMarg(pA, pB, f, N, seed) { const r = E.rng32(seed); const fm = E.getF
 { const sets = [[7, 5, ""], [6, 4, ""]]; const s = E.summarizeSets(sets);
   ok("7-5 6-4: total 22", s.gA + s.gB === 22); ok("7-5 6-4: A 13, B 9", s.gA === 13 && s.gB === 9); ok("7-5 6-4: 2 sets", s.sA + s.sB === 2);
   ok("7-5 6-4: first set 12 games, margin +2", s.first.a + s.first.b === 12 && s.first.a - s.first.b === 2);
-  ok("grade mw A = win", E.gradeMarket("mw", "A", null, sets) === "win");
+  ["mw", "fw", "ts", "wt"].forEach((k) => { let threw = false; try { E.gradeMarket(k, "A", 2.5, sets); } catch (_e) { threw = true; } ok("removed market is not graded: " + k, threw); });
+  ok("removed markets are not engine markets", !E.MARKETS.some((m) => ["mw", "fw", "ts"].includes(m.key)) && E.MARKETS.length === 7);
   ok("grade tg over 21.5 = win", E.gradeMarket("tg", "OVER", 21.5, sets) === "win");
   ok("grade tg over 22 = push", E.gradeMarket("tg", "OVER", 22, sets) === "push");
   ok("grade tg under 22 = push", E.gradeMarket("tg", "UNDER", 22, sets) === "push");
@@ -105,15 +106,14 @@ function mcMarg(pA, pB, f, N, seed) { const r = E.rng32(seed); const fm = E.getF
   ok("grade gh A -4 = push", E.gradeMarket("gh", "A", -4, sets) === "push");
   ok("grade gh B +3.5 (line given as A -3.5) = loss", E.gradeMarket("gh", "B", -3.5, sets) === "loss");
   ok("grade sh A -1.5 = win", E.gradeMarket("sh", "A", -1.5, sets) === "win");
-  ok("grade ts over 2.5 = loss", E.gradeMarket("ts", "OVER", 2.5, sets) === "loss");
-  ok("grade fw B = loss", E.gradeMarket("fw", "B", null, sets) === "loss");
+  ok("grade sh B -1.5 = loss", E.gradeMarket("sh", "B", -1.5, sets) === "loss");
   ok("grade ft under 12.5 = win", E.gradeMarket("ft", "UNDER", 12.5, sets) === "win");
   ok("grade fh A -1.5 = win", E.gradeMarket("fh", "A", -1.5, sets) === "win");
   ok("grade pa over 12.5 = win; pb under 9.5 = win", E.gradeMarket("pa", "OVER", 12.5, sets) === "win" && E.gradeMarket("pb", "UNDER", 9.5, sets) === "win");
 }
 /* best of 5 and match tiebreak settlement */
 { const s5 = [[6, 4, ""], [3, 6, ""], [7, 6, "tb"], [4, 6, ""], [7, 6, "tb"]];
-  ok("bo5 3-2: A wins, 5 sets", E.gradeMarket("mw", "A", null, s5) === "win" && E.gradeMarket("ts", "OVER", 4.5, s5) === "win");
+  ok("bo5 3-2: A wins, 5 sets", E.summarizeSets(s5).sA === 3 && E.summarizeSets(s5).sB === 2 && E.gradeMarket("sh", "A", -0.5, s5) === "win");
   ok("bo5 total games = 55", E.summarizeSets(s5).gA + E.summarizeSets(s5).gB === 55);
   const mt = [[6, 4, ""], [4, 6, ""], [10, 8, "mtb"]]; const sm = E.summarizeSets(mt, "one");
   ok("match tiebreak counted as 1 game: total 21", sm.gA + sm.gB === 21); ok("match tiebreak: A wins 2-1", sm.sA === 2 && sm.sB === 1); }

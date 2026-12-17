@@ -28,9 +28,9 @@ import { leagueAllowed, sportyShape } from "./sb-lines.js";
 import { gateStatus, gateMode } from "./gate.js";
 import { srMatch, srRowOf, srLiveEvent } from "./sr.js";
 import { getJson, putJson, update, list, hasStore, remove, PREFIX } from "./store.js";
-import { readRange, writeRows, migrateLegacy, pruneShards } from "./shards.js";
+import { readRange, writeRows, migrateLegacy, pruneShards, purgeRows } from "./shards.js";
 import { serveStats } from "./serve.js";
-import { compactEvent, isTerminal, isEnded, isDoubles, isSimulated, finalOf, historyRow, settleFromRow, ledgerResultOf, catStats, fitRatings, normName, nameKey, shardOf, genderOf } from "./results.js";
+import { compactEvent, isTerminal, isEnded, isDoubles, isSimulated, finalOf, historyRow, settleFromRow, ledgerResultOf, catStats, fitRatings, normName, nameKey, shardOf, genderOf, REMOVED_MARKETS } from "./results.js";
 
 const GISMO = "https://stats.fn.sportradar.com/sportradar/en/Etc:UTC/gismo/";
 const DAY = 864e5;
@@ -144,6 +144,23 @@ const sameBet = (a, b) => a && b && a.marketKey === b.marketKey && a.side === b.
 const PK = { kind: "picks", key: (r) => r.sig, time: (r) => Number(r.p && r.p.eventDate), at: (r) => Number(r.settled) || Number(r.at) || 0 };
 const LG = { kind: "ledger", key: (r) => r.eventId, time: (r) => Number(r.start), at: (r) => Number(r.at) || 0 };
 const sinceOf = (url, keepDays) => { const s = Number(url.searchParams.get("since")); const floor = Date.now() - keepDays * DAY; return Number.isFinite(s) && s > floor ? s : floor; };
+/* Match Winner, 1st Set Winner, Total Sets and Winner & Total Games are gone from the engine (owner orders 17 Dec 2026):
+   their picks are never accepted, served or settled, and the stored ones are deleted once (cron, meta.purged). The
+   ledger keeps each match but loses those markets, so the learner never scores them. */
+const keptPick = (r) => !!(r && r.p && !REMOVED_MARKETS.has(String(r.p.marketKey)));
+export function stripLedgerRow(r) {
+  if (!r || typeof r !== "object") return r;
+  const keep = (q) => !(q && REMOVED_MARKETS.has(String(q.k)));
+  if (Array.isArray(r.markets)) r.markets = r.markets.filter(keep);
+  if (r.windows && typeof r.windows === "object") Object.keys(r.windows).forEach((w) => { if (Array.isArray(r.windows[w])) r.windows[w] = r.windows[w].filter(keep); });
+  return r;
+}
+export const PURGE_VERSION = "2026-12-17-no-winner-markets";
+export async function purgeRemovedMarkets(env) {
+  const picks = await purgeRows(env, PK.kind, (r) => (keptPick(r) ? r : null));
+  const ledger = await purgeRows(env, LG.kind, stripLedgerRow);
+  return { picks, ledger };
+}
 export async function migrateStores(env) {
   const a = await migrateLegacy(env, PK.kind, "picks.json", PK.key, PK.time), b = await migrateLegacy(env, LG.kind, "ledger.json", LG.key, LG.time);
   await remove(env, ["fast.json"]); /* the old single fast-predict file (now one file per match) */
@@ -153,7 +170,7 @@ async function picksRoute(request, url, env, json) {
   if (!hasStore(env)) return json({ ok: false, error: "no_store", message: "R2 binding BRAIN_BUCKET is not configured" }, 503);
   if (request.method === "GET") {
     const since = sinceOf(url, PICKS_KEEP_DAYS);
-    const rows = (await readRange(env, PK.kind, since, Date.now() + 7 * DAY, PK.key, PK.at)).filter((x) => Number(x.p && x.p.eventDate) >= since);
+    const rows = (await readRange(env, PK.kind, since, Date.now() + 7 * DAY, PK.key, PK.at)).filter((x) => Number(x.p && x.p.eventDate) >= since && keptPick(x));
     return json({ ok: true, n: rows.length, rows });
   }
   let body; try { body = await request.json(); } catch (_e) { return json({ ok: false, error: "bad_json" }, 400); }
@@ -162,13 +179,14 @@ async function picksRoute(request, url, env, json) {
   const bad = picks.findIndex((p) => !pickValid(p)); if (bad >= 0) return json({ ok: false, error: "invalid_pick", index: bad }, 400);
   let added = 0, updated = 0;
   const cut = Date.now() - PICKS_KEEP_DAYS * DAY;
-  const incoming = picks.filter((p) => Number(p.eventDate) >= cut).map((p) => { const clean = JSON.parse(JSON.stringify(p)); delete clean.synced; delete clean.syncFail; return { sig: p.signature, p: clean }; });
+  const dropped = picks.filter((p) => REMOVED_MARKETS.has(p.marketKey)).length;
+  const incoming = picks.filter((p) => Number(p.eventDate) >= cut && !REMOVED_MARKETS.has(p.marketKey)).map((p) => { const clean = JSON.parse(JSON.stringify(p)); delete clean.synced; delete clean.syncFail; return { sig: p.signature, p: clean }; });
   await writeRows(env, PK.kind, incoming, PK.key, PK.time, (ex, r) => {
     if (!ex) { added++; return { sig: r.sig, status: "pending", actual: null, settled: 0, p: r.p, at: Date.now() }; }
     if (!sameBet(ex.p, r.p)) { ex.status = "pending"; ex.actual = null; ex.settled = 0; ex.note = "re-run changed the bet"; }
     ex.p = r.p; ex.at = Date.now(); updated++; return ex;
   });
-  return json({ ok: true, added, updated });
+  return json({ ok: true, added, updated, dropped });
 }
 
 /* ---------------- fast predict (basketball BB-FAST-REPREDICT parity) ----------------
@@ -211,14 +229,14 @@ async function ledgerRoute(request, url, env, json) {
   if (!hasStore(env)) return json({ ok: false, error: "no_store" }, 503);
   if (request.method === "GET") {
     const since = sinceOf(url, LEDGER_KEEP_DAYS);
-    return json({ ok: true, rows: (await readRange(env, LG.kind, since, Date.now() + 7 * DAY, LG.key, LG.at)).filter((x) => Number(x.start) >= since) });
+    return json({ ok: true, rows: (await readRange(env, LG.kind, since, Date.now() + 7 * DAY, LG.key, LG.at)).filter((x) => Number(x.start) >= since).map(stripLedgerRow) });
   }
   let body; try { body = await request.json(); } catch (_e) { return json({ ok: false, error: "bad_json" }, 400); }
   const rows = Array.isArray(body && body.rows) ? body.rows : null;
   if (!rows || !rows.length || rows.length > 500) return json({ ok: false, error: "rows_array_required" }, 400);
   if (rows.some((r) => !r || typeof r.eventId !== "string" || !Number.isFinite(Number(r.start)) || !Array.isArray(r.markets))) return json({ ok: false, error: "invalid_row" }, 400);
   let n = 0;
-  await writeRows(env, LG.kind, rows.map((r) => { const clean = JSON.parse(JSON.stringify(r)); delete clean.synced; return clean; }), LG.key, LG.time, (ex, clean) => {
+  await writeRows(env, LG.kind, rows.map((r) => { const clean = stripLedgerRow(JSON.parse(JSON.stringify(r))); delete clean.synced; return clean; }), LG.key, LG.time, (ex, clean) => {
     if (ex && ex.result) { if (!clean.result) clean.result = ex.result; }
     if (ex && Number(ex.at) > Number(clean.at) && !(clean.result && !ex.result)) return undefined; /* keep the newer prematch record */
     n++; return clean;
@@ -264,7 +282,7 @@ const daysAround = (t) => [utcDay(t - DAY), utcDay(t), utcDay(t + DAY)];
 const SR_PER_PASS = 15;
 export async function settleStored(env) {
   const memo = new Map(); const now = Date.now(); let picks = 0, ledger = 0;
-  const pending = (await readRange(env, PK.kind, now - 7 * DAY, now, PK.key, PK.at)).filter((x) => x.status === "pending" && Number(x.p && x.p.eventDate) < now - 30 * 60e3 && Number(x.p.eventDate) > now - 7 * DAY);
+  const pending = (await readRange(env, PK.kind, now - 7 * DAY, now, PK.key, PK.at)).filter((x) => x.status === "pending" && keptPick(x) && Number(x.p && x.p.eventDate) < now - 30 * 60e3 && Number(x.p.eventDate) > now - 7 * DAY);
   const verdicts = new Map();
   /* a stored SportyBet final first; otherwise Sportradar match_info (final within ~1 min of the last point),
      at most SR_PER_PASS lookups per pass, each id cached 10 min at the edge */
@@ -371,6 +389,8 @@ export async function cronPass(env, ctx) {
   try { log.harvest = await harvest(env, snapNow, now); if (log.harvest.finals) meta.lastCollect = now; meta.lastCollectErr = null; } catch (e) { log.harvest = { error: String(e && e.message || e) }; meta.lastCollectErr = log.harvest.error; }
   /* one time: the single picks.json / ledger.json files move into day files (worker/shards.js) */
   if (!meta.sharded) { try { log.migrate = await migrateStores(env); meta.sharded = now; } catch (e) { log.migrate = { error: String(e && e.message || e) }; } }
+  /* one time: picks and ledger entries of the removed markets are deleted */
+  if (meta.purged !== PURGE_VERSION) { try { log.purge = await purgeRemovedMarkets(env); meta.purged = PURGE_VERSION; } catch (e) { log.purge = { error: String(e && e.message || e) }; } }
   /* settlement reads stored finals and Sportradar, never SportyBet: every 10 min, and right after new finals */
   if (!meta.lastSettle || now - meta.lastSettle >= SETTLE_EVERY || (log.harvest && log.harvest.newFinals)) { try { log.settle = await settleStored(env); meta.lastSettle = now; } catch (e) { log.settle = { error: String(e && e.message || e) }; } }
   /* derived tables every 2 h; sooner while they are still empty and this run stored the first finals */

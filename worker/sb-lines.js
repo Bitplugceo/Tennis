@@ -3,22 +3,26 @@
    pcUpcomingEvents list); tests/sb-lines.test.mjs replays those replies.
 
    Market map (SportyBet market id -> engine market):
-     186 Winner                         -> mw   outcomes 4 Home / 5 Away
+     186 Winner                         -> not an engine market (dropped here)
      187 Game handicap  hcp=X           -> gh   X is Player A's (home) line: "Home (+3.5)"
      188 Set handicap   hcp=X           -> sh   X is Player A's line: hcp=-1.5 -> "Home (-1.5)"
      189 Total games    total=X         -> tg   outcomes 12 Over / 13 Under
      190 Competitor1 total games        -> pa
      191 Competitor2 total games        -> pb
-     202 Set winner     setnr=1 only    -> fw   (setnr=2 and later are ignored)
+     202 Set winner                     -> not an engine market (dropped here)
      203 Set game hcp   setnr=1|hcp=X   -> fh
      204 Set total      setnr=1|total=X -> ft
    Total sets (ts) is not offered by SportyBet and was removed from the engine for good (owner order 17 Dec 2026).
+   Match Winner (186) and 1st Set Winner (202) were removed from the engine for good the same day: no line, no
+   prediction, no pick. 186 and 202 stay in the request's marketId list only so the request keeps the exact shape
+   that was checked against SportyBet (changing it changes which events a page holds); their markets are dropped
+   here, so a match with only winner prices carries no line and is never shown.
    Handicap outcomes are 1714 Home / 1715 Away. A line is usable only when the market status is 0 and the
    outcome isActive is 1 and the price is above 1. */
 
 export const SB_MARKET_IDS = ["186", "187", "188", "189", "190", "191", "202", "203", "204"];
-export const TN_KEYS = ["mw", "tg", "gh", "pa", "pb", "sh", "fw", "ft", "fh"];
-const AB_KEYS = new Set(["mw", "gh", "sh", "fw", "fh"]);
+export const TN_KEYS = ["tg", "gh", "pa", "pb", "sh", "ft", "fh"];
+const AB_KEYS = new Set(["gh", "sh", "fh"]);
 
 /* ---------- allowed leagues: no ITF, no doubles, no simulations; everything else is welcome ---------- */
 export function leagueBlockReason(cat, tn, home, away, source) {
@@ -51,25 +55,23 @@ export function mapMarket(m) {
   const id = String(m && m.id || ""); if (!SB_MARKET_IDS.includes(id)) return null;
   const spec = parseSpec(m.specifier); const open = Number(m.status) === 0;
   let tnKey = null, line = null, kind = null;
-  if (id === "186") { tnKey = "mw"; kind = "winner"; }
-  else if (id === "187" || id === "188") { tnKey = id === "187" ? "gh" : "sh"; kind = "hcp"; line = num(spec.hcp); }
+  if (id === "186" || id === "202") return null; /* winner markets: not engine markets */
+  if (id === "187" || id === "188") { tnKey = id === "187" ? "gh" : "sh"; kind = "hcp"; line = num(spec.hcp); }
   else if (id === "189" || id === "190" || id === "191") { tnKey = { 189: "tg", 190: "pa", 191: "pb" }[id]; kind = "total"; line = num(spec.total); }
   else {
     if (String(spec.setnr) !== "1") return null; /* only the first set is an engine market */
-    if (id === "202") { tnKey = "fw"; kind = "winner"; }
-    else if (id === "203") { tnKey = "fh"; kind = "hcp"; line = num(spec.hcp); }
+    if (id === "203") { tnKey = "fh"; kind = "hcp"; line = num(spec.hcp); }
     else { tnKey = "ft"; kind = "total"; line = num(spec.total); }
   }
-  if (kind !== "winner" && !Number.isFinite(line)) return { issue: `market ${id} ${m.specifier || ""}: no line in the specifier` };
+  if (!Number.isFinite(line)) return { issue: `market ${id} ${m.specifier || ""}: no line in the specifier` };
   let a, b;
-  if (kind === "winner") { a = outcomeOf(m, ["4"], /^home\b/i); b = outcomeOf(m, ["5"], /^away\b/i); }
-  else if (kind === "hcp") { a = outcomeOf(m, ["1714"], /^home\b/i); b = outcomeOf(m, ["1715"], /^away\b/i); }
+  if (kind === "hcp") { a = outcomeOf(m, ["1714"], /^home\b/i); b = outcomeOf(m, ["1715"], /^away\b/i); }
   else { a = outcomeOf(m, ["12"], /^over\b/i); b = outcomeOf(m, ["13"], /^under\b/i); }
   if (!a || !b) return { issue: `market ${id} ${m.specifier || ""}: outcomes not recognised` };
   if (kind === "hcp") { const da = descLine(a.desc), db = descLine(b.desc); if (!(Math.abs(da - line) < 1e-9 && Math.abs(db + line) < 1e-9)) return { issue: `market ${id} ${m.specifier}: outcome labels "${a.desc}" / "${b.desc}" do not match the line` }; }
   if (kind === "total") { const da = descLine(a.desc.replace(/^over\s+/i, "(") + ")"), db = descLine(b.desc.replace(/^under\s+/i, "(") + ")"); if (!(Math.abs(da - line) < 1e-9 && Math.abs(db - line) < 1e-9)) return { issue: `market ${id} ${m.specifier}: outcome labels "${a.desc}" / "${b.desc}" do not match the line` }; }
   const s1 = sideOf(a, open), s2 = sideOf(b, open);
-  return { tnKey, line: kind === "winner" ? null : line, marketId: id, specifier: String(m.specifier || ""), s1, s2, suspended: !(s1.odds && s2.odds), favourite: Number(m.favourite) === 1, verified: true, source: "SportyBet", changedAt: Number(m.lastOddsChangeTime) || null };
+  return { tnKey, line, marketId: id, specifier: String(m.specifier || ""), s1, s2, suspended: !(s1.odds && s2.odds), favourite: Number(m.favourite) === 1, verified: true, source: "SportyBet", changedAt: Number(m.lastOddsChangeTime) || null };
 }
 
 /* Main line per engine market: SportyBet's own main line (favourite:1) when it is open; otherwise the open
@@ -79,7 +81,7 @@ export function pickMain(lines) {
   const main = {};
   Object.entries(by).forEach(([k, arr]) => {
     const open = arr.filter((l) => !l.suspended);
-    let m = open.find((l) => l.favourite) || (arr.length === 1 ? open[0] : null), how = "SportyBet main line"; /* a one-line market (winner) is its own main line */
+    let m = open.find((l) => l.favourite) || (arr.length === 1 ? open[0] : null), how = "SportyBet main line"; /* a one-line market is its own main line */
     if (!m && open.length) { m = open.slice().sort((x, y) => Math.abs(x.s1.odds - x.s2.odds) - Math.abs(y.s1.odds - y.s2.odds))[0]; how = "closest prices (no open main line)"; }
     if (!m) { m = arr.find((l) => l.favourite) || arr[0]; how = "suspended"; }
     main[k] = Object.assign({}, m, { mainBy: how });

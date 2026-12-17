@@ -27,13 +27,10 @@ ok("advantage final set in best of 5", !!R.finalOf(row([[6, 4], [4, 6], [6, 3], 
 /* ---- actual + grading (same numbers as tnV2Actual / tnV2Grade) ---- */
 f = R.finalOf(row([[6, 4], [3, 6], [6, 3]], "2:1"));
 const A = (k) => R.actualOf(k, f);
-ok("actuals", A("tg") === 28 && A("ts") === 3 && A("pa") === 15 && A("pb") === 13 && A("mw") === 1 && A("sh") === 1 && A("gh") === 2 && A("ft") === 10 && A("fw") === 2 && A("fh") === 2, JSON.stringify(["tg", "ts", "pa", "pb", "mw", "sh", "gh", "ft", "fw", "fh"].map(A)));
+ok("actuals", A("tg") === 28 && A("pa") === 15 && A("pb") === 13 && A("sh") === 1 && A("gh") === 2 && A("ft") === 10 && A("fh") === 2, JSON.stringify(["tg", "pa", "pb", "sh", "gh", "ft", "fh"].map(A)));
+ok("removed markets have no actual and are never graded", ["mw", "fw", "ts", "wt"].every((k) => A(k) === null && R.gradeOf({ marketKey: k, side: "A", line: 2.5 }, 1) === null) && R.MARKET_KEYS.length === 7);
 ok("over wins", R.gradeOf({ marketKey: "tg", side: "OVER", line: 22.5 }, 28) === "win");
 ok("under push on whole line", R.gradeOf({ marketKey: "tg", side: "UNDER", line: 28 }, 28) === "push");
-ok("winner A", R.gradeOf({ marketKey: "mw", side: "A", line: null }, 1) === "win" && R.gradeOf({ marketKey: "mw", side: "B", line: null }, 1) === "loss");
-ok("Winner & Total: signed total (+ when A won) and both legs graded", R.actualOf("wt", { sa: 2, sb: 0, total: 22, sets: [[7, 5], [6, 4]] }) === 22 && R.actualOf("wt", { sa: 1, sb: 2, total: 30, sets: [[6, 4], [4, 6], [4, 6]] }) === -30
-  && R.gradeOf({ marketKey: "wt", side: "A+OVER", line: 21.5 }, 22) === "win" && R.gradeOf({ marketKey: "wt", side: "A+UNDER", line: 21.5 }, 22) === "loss"
-  && R.gradeOf({ marketKey: "wt", side: "B+OVER", line: 21.5 }, 22) === "loss" && R.gradeOf({ marketKey: "wt", side: "B+OVER", line: 21.5 }, -30) === "win" && R.gradeOf({ marketKey: "wt", side: "A+OVER", line: 22 }, 22) === "push" && R.gradeOf({ marketKey: "wt", side: "OVER", line: 22 }, 22) === null);
 ok("A handicap -2.5 with +2 margin loses", R.gradeOf({ marketKey: "gh", side: "A", line: -2.5 }, 2) === "loss");
 ok("B side of A line -1.5 wins with +1 margin", R.gradeOf({ marketKey: "sh", side: "B", line: -1.5 }, 1) === "win");
 ok("handicap push", R.gradeOf({ marketKey: "gh", side: "A", line: -2 }, 2) === "push");
@@ -161,7 +158,7 @@ r = await call("/tn/ledger"); ok("cron settled the ledger row", r.body.rows[0].r
 
 /* ---- app reads come from the snapshot ---- */
 r = await call("/sporty/snapshot");
-ok("snapshot served: 2 La Paz singles matches, packed v2", r.status === 200 && r.body.v === 2 && r.body.n === 2 && r.body.events.every((e) => e.L.length && e.M.mw), JSON.stringify(r.body).slice(0, 200));
+ok("snapshot served: 2 La Paz singles matches, packed v2", r.status === 200 && r.body.v === 2 && r.body.n === 2 && r.body.events.every((e) => e.L.length && e.M.tg && !e.M.mw && !e.M.fw), JSON.stringify(r.body).slice(0, 200));
 ok("snapshot reports dropped ITF + doubles", r.body.skipped.itf === 2 && r.body.skipped.doubles === 1, JSON.stringify(r.body.skipped));
 r = await call("/sporty/tournaments");
 const tour = r.body.data[0];
@@ -326,6 +323,21 @@ r = await call("/tn/picks", { method: "GET" }, { CLOUDBET_API_KEY: "TESTKEY" });
   await S.putJson(ENV, "picks/" + new Date(t0 - 200 * D).toISOString().slice(0, 10) + ".json", { rows: { z: { sig: "z", p: { eventDate: t0 - 200 * D } } } });
   const n = await SH.pruneShards(ENV, "picks", 120, t0);
   ok("shards: day files older than the keep window are deleted", n === 1 && !(await S.list(ENV, "picks/" + new Date(t0 - 200 * D).toISOString().slice(0, 10))).length); }
+
+/* removed markets (Match Winner, 1st Set Winner, Total Sets, Winner & Total): refused on POST, hidden on GET, purged once */
+{ const B = await import("../worker/backend.js"), S = await import("../worker/store.js"), D = 864e5, t0 = Date.now(), day = new Date(t0 - D).toISOString().slice(0, 10);
+  const pk = (sig, k) => ({ signature: sig, eventId: "sr:match:77", eventDate: t0 - D, marketKey: k, side: "A", line: k === "mw" || k === "fw" ? null : -1.5, bo: 3 });
+  let r = await post("/tn/picks", { picks: [pk("w-mw", "mw"), pk("w-gh", "gh"), pk("w-fw", "fw")] });
+  ok("removed: winner picks are refused, the rest stored", r.body.ok && r.body.added === 1 && r.body.dropped === 2, JSON.stringify(r.body));
+  await S.update(ENV, "picks/" + day + ".json", { rows: {} }, (v) => { v.rows["old-mw"] = { sig: "old-mw", status: "loss", p: pk("old-mw", "mw"), at: 1 }; v.rows["old-wt"] = { sig: "old-wt", status: "win", p: pk("old-wt", "wt"), at: 1 }; });
+  await S.update(ENV, "ledger/" + day + ".json", { rows: {} }, (v) => { v.rows["sr:match:77"] = { eventId: "sr:match:77", start: t0 - D, at: 1, markets: [{ k: "mw", s1: 0.6 }, { k: "tg", line: 22.5, s1: 0.5 }], windows: { 10: [{ k: "mw", s1: 0.6 }, { k: "fw", s1: 0.55 }, { k: "tg", s1: 0.5 }] }, result: null }; });
+  r = await call("/tn/picks?since=" + (t0 - 3 * D)); ok("removed: GET never serves them", r.body.rows.some((x) => x.sig === "w-gh") && !r.body.rows.some((x) => ["mw", "fw", "ts", "wt"].includes(x.p.marketKey)));
+  r = await call("/tn/ledger?since=" + (t0 - 3 * D)); const lr = r.body.rows.find((x) => x.eventId === "sr:match:77");
+  ok("removed: ledger GET strips them", lr && lr.markets.length === 1 && lr.markets[0].k === "tg" && lr.windows["10"].length === 1, JSON.stringify(lr));
+  const pg = await B.purgeRemovedMarkets(ENV);
+  const raw = (await S.getJson(ENV, "picks/" + day + ".json", null)).value.rows, rawL = (await S.getJson(ENV, "ledger/" + day + ".json", null)).value.rows["sr:match:77"];
+  ok("removed: one-time purge deletes stored winner picks and strips the ledger", !raw["old-mw"] && !raw["old-wt"] && raw["w-gh"] && rawL.markets.length === 1 && rawL.windows["10"].length === 1 && pg.picks.removed >= 2, JSON.stringify(pg));
+  const again = await B.purgeRemovedMarkets(ENV); ok("removed: a second purge changes nothing", again.picks.removed === 0 && again.picks.files === 0 && again.ledger.files === 0, JSON.stringify(again)); }
 
 /* serve / return statistics: parsed from the real match_detailsextended reply, fetched once, then served from R2 */
 { const SV = await import("../worker/serve.js"); const real = JSON.parse(readFileSync(new URL("./fixtures/sr-match-detailsextended-77653320.json", import.meta.url), "utf8")).doc[0].data;

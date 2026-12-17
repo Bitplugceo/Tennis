@@ -212,15 +212,14 @@
   }
 
   /* ------------------------------------------------------------------ 2. markets */
+  /* Match Winner, 1st Set Winner and Total Sets are not engine markets (owner orders 17 Dec 2026): they are never
+     priced, predicted, tracked or settled. M.win / M.win1 stay in the marginals as model read-outs only. */
   const MARKETS = [
-    { key: "mw", label: "Match winner",              kind: "winner" },
     { key: "tg", label: "Total match games",         kind: "total",    of: "T" },
     { key: "gh", label: "Match game handicap",       kind: "handicap", of: "M" },
     { key: "pa", label: "Player A total games",      kind: "total",    of: "A" },
     { key: "pb", label: "Player B total games",      kind: "total",    of: "B" },
     { key: "sh", label: "Set handicap",              kind: "handicap", of: "SM" },
-    { key: "ts", label: "Total sets",                kind: "total",    of: "S" },
-    { key: "fw", label: "First set winner",          kind: "winner1" },
     { key: "ft", label: "First set total games",     kind: "total",    of: "FT" },
     { key: "fh", label: "First set game handicap",   kind: "handicap", of: "FM" },
   ];
@@ -252,16 +251,14 @@
   function validOdds(o) { return isNum(o) && o > 1.0 && o < 1000; }
   function noVig(o1, o2) { if (!validOdds(o1) || !validOdds(o2)) return null; const i1 = 1 / o1, i2 = 1 / o2; return { p1: i1 / (i1 + i2), p2: i2 / (i1 + i2), overround: i1 + i2 - 1 }; }
 
-  /* Evaluate one market. `line` = bookmaker line (null when missing; winner markets have none),
+  /* Evaluate one market. `line` = bookmaker line (null when missing),
      `odds` = { s1, s2 } decimal prices for side 1 (A / Over) and side 2 (B / Under), each null when missing.
      The model projection and probabilities are always produced; an edge only when both prices are valid. */
   function evaluateMarket(key, M, line, odds) {
     const def = MARKETS.find((x) => x.key === key); if (!def) throw new Error("unknown market " + key);
     const res = { key, label: def.label, kind: def.kind, line: isNum(line) ? line : null, sides: null, projection: null, fairLine: null, sd: null, notes: [] };
     let pr = null;
-    if (def.kind === "winner") { res.projection = M.win; pr = { s1: M.win, s2: 1 - M.win, push: 0 }; res.sides = ["Player A", "Player B"]; }
-    else if (def.kind === "winner1") { res.projection = M.win1; pr = { s1: M.win1, s2: 1 - M.win1, push: 0 }; res.sides = ["Player A", "Player B"]; }
-    else {
+    {
       const m = M[def.of]; res.projection = meanOf(m); res.fairLine = medianOf(m); res.sd = sdOf(m);
       res.sides = def.kind === "total" ? ["Over", "Under"] : ["Player A", "Player B"];
       if (isNum(line)) {
@@ -289,10 +286,9 @@
   /* Grade one settled market against a final score. Returns "win" | "loss" | "push". */
   function gradeMarket(key, side, line, sets, mtbGames) {
     const s = summarizeSets(sets, mtbGames);
-    const val = { mw: s.sA - s.sB, tg: s.gA + s.gB, gh: s.gA - s.gB, pa: s.gA, pb: s.gB, sh: s.sA - s.sB, ts: s.sA + s.sB, fw: s.first.a - s.first.b, ft: s.first.a + s.first.b, fh: s.first.a - s.first.b }[key];
+    const val = { tg: s.gA + s.gB, gh: s.gA - s.gB, pa: s.gA, pb: s.gB, sh: s.sA - s.sB, ft: s.first.a + s.first.b, fh: s.first.a - s.first.b }[key];
     if (!isNum(val)) throw new Error("unknown market " + key);
-    if (key === "mw" || key === "fw") return (val > 0) === (side === "A") ? "win" : "loss";
-    if (key === "tg" || key === "pa" || key === "pb" || key === "ts" || key === "ft") { if (Math.abs(val - line) < 1e-9) return "push"; return (val > line) === (side === "OVER") ? "win" : "loss"; }
+    if (key === "tg" || key === "pa" || key === "pb" || key === "ft") { if (Math.abs(val - line) < 1e-9) return "push"; return (val > line) === (side === "OVER") ? "win" : "loss"; }
     /* handicaps: `line` is Player A's handicap */
     const x = val + line; if (Math.abs(x) < 1e-9) return "push"; return (x > 0) === (side === "A") ? "win" : "loss";
   }

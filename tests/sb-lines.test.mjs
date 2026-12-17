@@ -18,11 +18,10 @@ ok("event kept (Challenger singles, pre-match)", r.ev && r.ev.eventId === "sr:ma
 ok("league text exact", r.ev.league === "Challenger - ATP Challenger La Paz 2, Bolivia Men Singles", r.ev.league);
 ok("no mapping issues on the real reply", r.ev.issues.length === 0, JSON.stringify(r.ev.issues));
 const M = r.ev.main;
-ok("all 9 engine markets found", L.TN_KEYS.every((k) => M[k]), Object.keys(M).join(","));
+ok("all 7 engine markets found", L.TN_KEYS.length === 7 && L.TN_KEYS.every((k) => M[k]), Object.keys(M).join(","));
+ok("Match Winner (186) and 1st Set Winner (202) are not engine markets: dropped", !M.mw && !M.fw && !r.ev.all.some((l) => l.marketId === "186" || l.marketId === "202") && L.mapMarket(e.markets.find((m) => m.id === "186")) === null);
 ok("total sets (ts) not invented", !M.ts);
 const chk = (k, line, p1, p2, mid, spec, o1, o2) => ok(`${k}: line ${line} @ ${p1}/${p2}`, M[k] && M[k].line === line && M[k].s1.odds === p1 && M[k].s2.odds === p2 && M[k].marketId === mid && M[k].specifier === spec && M[k].s1.outcomeId === o1 && M[k].s2.outcomeId === o2 && M[k].mainBy === "SportyBet main line" && !M[k].suspended, JSON.stringify(M[k]));
-chk("mw", null, 3.5, 1.27, "186", "", "4", "5");
-chk("fw", null, 2.9, 1.36, "202", "setnr=1", "4", "5");
 chk("sh", 1.5, 1.96, 1.75, "188", "hcp=1.5", "1714", "1715");
 chk("gh", 3.5, 2.1, 1.65, "187", "hcp=3.5", "1714", "1715");
 chk("tg", 22.5, 2, 1.72, "189", "total=22.5", "12", "13");
@@ -42,10 +41,11 @@ const gh = clone(e.markets.find((m) => m.id === "187")); gh.outcomes[0].desc = "
 ok("handicap whose label disagrees with the specifier is refused", L.mapMarket(gh).issue);
 const tg = clone(e.markets.find((m) => m.id === "189" && m.specifier === "total=22.5")); tg.outcomes[1].desc = "Under 23.5";
 ok("total whose label disagrees is refused", L.mapMarket(tg).issue);
-const sus = clone(e.markets.find((m) => m.id === "186")); sus.status = 2;
+const SH = (m) => m.id === "188" && m.specifier === "hcp=1.5";
+const sus = clone(e.markets.find(SH)); sus.status = 2;
 let ml = L.mapMarket(sus); ok("suspended market: no prices, flagged suspended", ml.suspended && ml.s1.odds === null && ml.s2.odds === null);
-const ina = clone(e.markets.find((m) => m.id === "186")); ina.outcomes[1].isActive = 0;
-ml = L.mapMarket(ina); ok("inactive outcome: that side has no price", ml.suspended && ml.s1.odds === 3.5 && ml.s2.odds === null);
+const ina = clone(e.markets.find(SH)); ina.outcomes[1].isActive = 0;
+ml = L.mapMarket(ina); ok("inactive outcome: that side has no price", ml.suspended && ml.s1.odds === 1.96 && ml.s2.odds === null);
 const e2 = clone(e); e2.markets.find((m) => m.id === "189" && m.specifier === "total=22.5").status = 2;
 const m2 = L.compactSbEvent(e2, null).ev.main.tg;
 ok("main line suspended -> closest open prices (21.5 at 1.72/2.00)", m2.line === 21.5 && m2.mainBy === "closest prices (no open main line)", JSON.stringify(m2));
@@ -74,7 +74,7 @@ ok("snapshot carries meta", snap.v === 2 && snap.totalNum === 200 && snap.pages 
 const fe = L.unpackEvent(snap.events.find((x) => x.id === "sr:match:77651972"));
 ok("list: total 25.5 at status 2 is not usable", fe.all.find((l) => l.line === 25.5).suspended === true);
 ok("list: main total is the favourite 22.5", fe.main.tg.line === 22.5 && fe.main.tg.s1.odds === 2 && fe.main.tg.s2.odds === 1.72, JSON.stringify(fe.main.tg));
-ok("list: winner prices", fe.main.mw.s1.odds === 3.5 && fe.main.mw.s2.odds === 1.27);
+ok("list: winner prices dropped (not an engine market)", !fe.main.mw && !fe.all.some((l) => l.marketId === "186"));
 
 /* ---- one page per cron run, merged with the pages read before ---- */
 {

@@ -29,7 +29,7 @@ const CB = {
   SNAP.at = Date.now() - 2 * 60000;
   /* a blocked league that slipped into the file must still never reach the page */
   /* a match with winner lines only (77 of 94 live on 17 Dec, mostly UTR) is never listed */
-  SNAP.events.push(Object.assign({}, SNAP.events[0], { id: "sr:match:901", h: "Winneronly, Ann", a: "Winneronly, Bea", L: SNAP.events[0].L.filter((l) => l[0] === "mw" || l[0] === "fw"), M: {} }));
+  SNAP.events.push(Object.assign({}, SNAP.events[0], { id: "sr:match:901", h: "Winneronly, Ann", a: "Winneronly, Bea", L: [["mw", null, "186", "", "4", 3.5, "5", 1.27, 1, null], ["fw", null, "202", "setnr=1", "4", 2.9, "5", 1.36, 1, null]], M: {} })); /* winner prices as an older snapshot stored them */
   SNAP.events.push(Object.assign({}, SNAP.events[0], { id: "sr:match:900", cat: "ITF", tn: "ITF M15 Antalya", tid: "sr:tournament:9", h: "Itf, One", a: "Itf, Two" }));
   globalThis.__books = []; let bookReply = null;
   const browser = await chromium.launch(); const page = await browser.newPage();
@@ -53,7 +53,7 @@ const CB = {
   await page.waitForTimeout(2500);
   ok(errors.length === 0, "page errors on load: " + errors.join(" | "));
   ok(await page.evaluate(() => typeof TNEngine === "object" && typeof tnV2RunEngine === "function" && runEngine.toString().includes("tnV2RunEngine")), "engine v2 wired");
-  ok(await page.evaluate(() => document.querySelectorAll("#marketCoreGrid input").length === 25 && !document.getElementById("tsMarket") && !document.getElementById("tsO1")), "25 market inputs (7 lines + 18 prices); Total Sets input removed");
+  ok(await page.evaluate(() => document.querySelectorAll("#marketCoreGrid input").length === 21 && !document.getElementById("tsMarket") && !document.getElementById("tsO1") && !document.getElementById("mwO1") && !document.getElementById("fwO1")), "21 market inputs (7 lines + 14 prices); Total Sets, Match Winner and 1st Set Winner inputs removed");
   ok(await page.evaluate(() => { const g = document.getElementById("marketCoreGrid"); const shown = (el) => { for (let n = el; n && n !== g; n = n.parentElement) if (getComputedStyle(n).display === "none") return false; return true; }; const vis = Array.from(g.querySelectorAll("input")).filter(shown); return vis.map((i) => i.id).join() === "tgMarket,paMarket,pbMarket,ftMarket" && getComputedStyle(g).gridTemplateAreas.replace(/\s+/g, " ") === '"tg ft" "pa pb"' && !document.getElementById("tnFetchNotes"); }), "market lines: four line boxes (Game Handicap hidden), no prices, basketball order; no fetch notes box");
 
   /* league dropdown: only leagues with matches on the chosen day; ITF never */
@@ -89,13 +89,13 @@ const CB = {
     AppState.lastFetch = { league: lg.key, A: f.home, B: f.away }; AppState.h2h = []; AppState.ratings = null;
     await tnV2FetchLines();
     const v = (id) => { const el = document.getElementById(id); return el ? el.value : null; };
-    const filled = { tg: v("tgMarket"), gh: v("ghMarket"), sh: v("shMarket"), pa: v("paMarket"), pb: v("pbMarket"), ft: v("ftMarket"), fh: v("fhMarket"), mwO1: v("mwO1"), mwO2: v("mwO2"), fwO1: v("fwO1"), tgO1: v("tgO1"), ghO2: v("ghO2"), tsO2: v("tsO2"), ts: v("tsMarket"), src: document.getElementById("tgSrc").textContent };
+    const filled = { tg: v("tgMarket"), gh: v("ghMarket"), sh: v("shMarket"), pa: v("paMarket"), pb: v("pbMarket"), ft: v("ftMarket"), fh: v("fhMarket"), tgO1: v("tgO1"), ghO2: v("ghO2"), tsO2: v("tsO2"), ts: v("tsMarket"), src: document.getElementById("tgSrc").textContent };
     const t0 = performance.now(); runEngine(); const ms = performance.now() - t0;
     const rows = Array.from(document.querySelectorAll("#results tr")).map((tr) => Array.from(tr.cells).map((c) => c.textContent));
     return { filled, ms, rows, picks: window.__lastRunFinalPicks, status: document.getElementById("marketAutoStatus").textContent, meta: AppState.lineMeta };
   });
   ok(errors.length === 0, "page errors during run: " + errors.join(" | "));
-  ok(JSON.stringify(res.filled).includes('"tg":"22.5","gh":"3.5","sh":"1.5","pa":"9.5","pb":"12.5","ft":"9.5","fh":"1.5","mwO1":"3.5","mwO2":"1.27","fwO1":"2.9","tgO1":"2","ghO2":"1.65","tsO2":null,"ts":null'), "all 9 SportyBet markets filled from the snapshot (no Total Sets box): " + JSON.stringify(res.filled));
+  ok(JSON.stringify(res.filled).includes('"tg":"22.5","gh":"3.5","sh":"1.5","pa":"9.5","pb":"12.5","ft":"9.5","fh":"1.5","tgO1":"2","ghO2":"1.65","tsO2":null,"ts":null'), "all 7 SportyBet markets filled from the snapshot (no Total Sets box): " + JSON.stringify(res.filled));
   ok(/^SportyBet/.test(res.filled.src), "source label shows SportyBet: " + res.filled.src);
   ok(/snapshot 2 min old/.test(res.status) && /Total Games 22.5/.test(res.status) && !/Game Handicap|Total Sets|Match winner|odds|price/i.test(res.status), "status shows snapshot age and only the four visible lines: " + res.status);
   ok(res.meta.gh.sb.marketId === "187" && res.meta.gh.sb.specifier === "hcp=3.5" && res.meta.gh.sb.o1 === "1714" && res.meta.gh.sb.o2 === "1715", "selection ids kept for booking");
@@ -114,16 +114,15 @@ const CB = {
   const r2 = await page.evaluate(() => {
     const put = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); };
     put("ghMarket", "-1.5"); put("ghO1", "2.10"); put("ghO2", "1.75");
-    put("mwO1", "1.80"); put("mwO2", "2.05");
     const ghBook = () => (window.__lastRunFinalPicks || []).find((p) => p.marketKey === "gh");
     const src = document.getElementById("ghSrc").textContent;
     runEngine();
-    const picks = window.__lastRunFinalPicks.filter((p) => p.pick !== "NO PLAY" && (p.marketKey === "gh" || p.marketKey === "mw"));
+    const picks = window.__lastRunFinalPicks.filter((p) => p.pick !== "NO PLAY" && p.marketKey === "gh");
     const tracked = g_tracker.picks.filter((p) => p.eventId === "sr:match:77651972" && p.lineSrc === "Manual");
     const r = finishMatch({ sets: [[6, 3], [4, 6], [6, 4]] }); /* A wins 2-1, games 16-13 */
     const out = tracked.map((p) => { const q = Object.assign({}, p, { resultStatus: "pending" }); settlePick(q, r); return [q.marketKey, q.side, q.line, q.actual, q.resultStatus]; });
     const r3 = finishMatch({ sets: [[3, 6], [6, 3], [10, 8]] }); /* match tiebreak decider: 10-8 counts as one game */
-    const g = [tnV2Grade({ marketKey: "gh", side: "A", line: -1.5 }, tnV2Actual("gh", r3)), tnV2Actual("tg", r3), tnV2Actual("ft", r3), tnV2Grade({ marketKey: "sh", side: "B", line: -1.5 }, tnV2Actual("sh", r3)), tnV2Grade({ marketKey: "ts", side: "OVER", line: 2.5 }, tnV2Actual("ts", r3))];
+    const g = [tnV2Grade({ marketKey: "gh", side: "A", line: -1.5 }, tnV2Actual("gh", r3)), tnV2Actual("tg", r3), tnV2Actual("ft", r3), tnV2Grade({ marketKey: "sh", side: "B", line: -1.5 }, tnV2Actual("sh", r3)), tnV2Grade({ marketKey: "ts", side: "OVER", line: 2.5 }, 3), tnV2Grade({ marketKey: "mw", side: "A", line: null }, 1)];
     return { src, picks: picks.map((p) => [p.marketKey, p.pick, p.marketPrice, p.winProbability, p.pushProbability]), out, g, ghBook: ghBook() && ghBook().sportyBook || null };
   });
   console.log("manual picks", JSON.stringify(r2.picks), "settled", JSON.stringify(r2.out));
@@ -133,8 +132,7 @@ const CB = {
   ok(r2.picks.every((p) => p[3] > 0 && p[3] < 1), "published win probability is unconditional");
   ok(r2.out.length === r2.picks.length && r2.out.every((x) => ["win", "loss", "push"].includes(x[4])), "tracked A/B picks settle from the final: " + JSON.stringify(r2.out));
   const ghRow = r2.out.find((x) => x[0] === "gh"); if (ghRow) ok(ghRow[3] === 3 && ghRow[4] === (ghRow[1] === "A" ? "win" : "loss"), "game handicap A -1.5 with margin +3 graded correctly: " + JSON.stringify(ghRow));
-  const mwRow = r2.out.find((x) => x[0] === "mw"); if (mwRow) ok(mwRow[4] === (mwRow[1] === "A" ? "win" : "loss"), "match winner graded: " + JSON.stringify(mwRow));
-  ok(JSON.stringify(r2.g) === JSON.stringify(["loss", 19, 9, "win", "win"]), "MTB decider grading (gh A-1.5 loses at 0 margin, total 19, first set 9, sets B +1.5 (A line -1.5) wins, over 2.5 sets wins): " + JSON.stringify(r2.g));
+  ok(JSON.stringify(r2.g) === JSON.stringify(["loss", 19, 9, "win", null, null]), "MTB decider grading (gh A-1.5 loses at 0 margin, total 19, first set 9, sets B +1.5 (A line -1.5) wins; removed markets Total Sets and Match Winner are never graded): " + JSON.stringify(r2.g));
   ok(errors.length === 0, "page errors after manual run: " + errors.join(" | "));
 
   /* basketball-parity pages: real-price money report, closing price capture, v2 learning page, health, error page, Auto Parlay grade C, 429 cool-down */
@@ -169,7 +167,7 @@ const CB = {
   /* worker backend wiring: A/B settlement from worker rows, AUTO filter, margin text, Elo cross-check, ledger sync, PIN gate */
   const r6 = await page.evaluate(async () => {
     const mk = (o) => Object.assign({ signature: "t|" + Math.random(), eventId: "sr:match:77", eventDate: Date.now() - 4 * 3600e3, createdAt: Date.now(), resultStatus: "pending", actual: NaN, homeTeam: "Alpha, A", awayTeam: "Beta, B", league: "Test", market: "Game handicap", pick: "A -1.5" }, o);
-    const a = mk({ marketKey: "gh", side: "A", line: -1.5 }), b = mk({ marketKey: "gh", side: "A", line: -1.5 }), c = mk({ marketKey: "mw", side: "B", line: null }), d = mk({ marketKey: "tg", side: "OVER", line: 22.5 });
+    const a = mk({ marketKey: "gh", side: "A", line: -1.5 }), b = mk({ marketKey: "gh", side: "A", line: -1.5 }), c = mk({ marketKey: "sh", side: "A", line: -1.5 }), d = mk({ marketKey: "tg", side: "OVER", line: 22.5 });
     const ap = [tnApplyWorkerRow(a, { status: "win", actual: 3 }, 1), tnApplyWorkerRow(b, { status: "loss", actual: 1 }, 1), tnApplyWorkerRow(c, { status: "loss", actual: 1 }, 1), tnApplyWorkerRow(d, { status: "pending", actual: null })];
     const st = [a.resultStatus, a.actual, b.resultStatus, c.resultStatus, d.resultStatus];
     const txt = [tnV2ActualText(a), tnV2ActualText(Object.assign({}, c, { actual: -2 })), tnV2ActualText({ marketKey: "tg", actual: 21 })];
@@ -213,7 +211,7 @@ const CB = {
     const legMoved = g({ best: { marketKey: "gh", side: "B", pick: "Ambrogi -3.5", odds: 1.70, line: 3.5, book: { eventId: "sr:match:77651972", marketId: "187", specifier: "hcp=3.5", outcomeId: "1715" } } });
     const legGone = g({ best: { marketKey: "tg", side: "OVER", pick: "OVER 30.5", odds: 2.0, line: 30.5, book: { eventId: "sr:match:77651972", marketId: "189", specifier: "total=30.5", outcomeId: "12" } } });
     const legNeg = g({ best: { marketKey: "sh", side: "A", pick: "Fernandez -1.5", odds: 5.9, line: -1.5, book: { eventId: "sr:match:77651972", marketId: "188", specifier: "hcp=-1.5", outcomeId: "1714" } } });
-    const legStarted = g({ best: { marketKey: "mw", side: "A", pick: "X", odds: 2, book: { eventId: "sr:match:404", marketId: "186", specifier: "", outcomeId: "4" } } });
+    const legStarted = g({ best: { marketKey: "tg", side: "OVER", pick: "X", odds: 2, line: 20.5, book: { eventId: "sr:match:404", marketId: "189", specifier: "total=20.5", outcomeId: "12" } } });
     const before = window.__snapCallsSeen || 0;
     const pf = T.preflightLegs([legOk, legMoved, legGone, legNeg, legStarted]); const skipped = pf.skipped.slice();
     const acc = await T.validateLegs(pf.candidates, skipped);
@@ -259,14 +257,19 @@ const CB = {
       g_tracker.picks = keep; trackerSave(); g_liveGameStatus.clear(); return out; });
     ok(m3.live === false && m3.ahead > 9 * 60e3 && m3.status === "pending", "tracked pick before kickoff: no LIVE, pick follows the new start time: " + JSON.stringify(m3));
     globalThis.__liveEvents = null; }
-  ok(await page.evaluate(() => actualOf("wt", { sa: 2, sb: 0, total: 22, sets: [[7, 5], [6, 4]] }) === 22 && gradeActual({ marketKey: "wt", side: "A+OVER", line: 21.5 }, 22) === "win" && gradeActual({ marketKey: "wt", side: "B+UNDER", line: 21.5 }, 22) === "loss" && gradeActual({ marketKey: "wt", side: "A+OVER", line: 22 }, 22) === "push"), "Winner & Total settles on the page like on the worker");
+  ok(await page.evaluate(() => { const keep = g_tracker.picks.slice(); const mk = (k, sig) => ({ signature: sig, eventId: "sr:match:5", marketKey: k, side: "A", line: k === "mw" || k === "fw" ? null : 2.5, resultStatus: "loss", eventDate: Date.now() - 864e5, createdAt: Date.now() - 864e5 });
+    g_tracker.picks = [mk("mw", "r1"), mk("fw", "r2"), mk("wt", "r3"), mk("ts", "r4"), mk("gh", "r5")]; const n = tnPruneOldPicks(); const left = g_tracker.picks.map((p) => p.signature).join(); g_tracker.picks = keep;
+    const notGraded = ["mw", "fw", "ts", "wt"].every((k) => tnV2Grade({ marketKey: k, side: "A", line: 2.5 }, 1) === null && !TN_V2_MARKETS.some((m) => m.k === k));
+    localStorage.setItem("TN_V2_LEDGER", JSON.stringify([{ eventId: "lx", start: 1, at: 1, markets: [{ k: "mw" }, { k: "tg", line: 20.5 }], windows: { 10: [{ k: "fw", s1: 0.5 }, { k: "tg", s1: 0.5 }] }, result: null }]));
+    const L = tnV2LedgerLoad(); localStorage.removeItem("TN_V2_LEDGER");
+    return n === 4 && left === "r5" && notGraded && L[0].markets.length === 1 && L[0].windows["10"].length === 1; }), "Match Winner, 1st Set Winner, Total Sets and Winner & Total are deleted from this device and never graded or scored");
   ok(errors.length === 0, "page errors after moved-start checks: " + errors.join(" | "));
 
   /* model learner on a synthetic settled ledger (test data only; the key is cleared afterwards): game share "10" vs serve & return "s10" */
   const r4 = await page.evaluate(() => {
     const mk = (sG, sS, n) => { const L = []; for (let i = 0; i < n; i++) { const aWins = i % 10 < 7;
-      L.push({ eventId: "t" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "mw", line: null, fair1: 0.6 }],
-        windows: { 10: [{ k: "mw", s1: sG, push: 0 }], s10: [{ k: "mw", s1: sS, push: 0 }] } }); } return L; };
+      L.push({ eventId: "t" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "gh", line: -0.5, fair1: 0.6 }],
+        windows: { 10: [{ k: "gh", s1: sG, push: 0 }], s10: [{ k: "gh", s1: sS, push: 0 }] } }); } return L; };
     const run = (L) => { localStorage.setItem("TN_V2_LEDGER", JSON.stringify(L)); const w = tnV2PickWindow(), rep = tnV2LedgerReport(); localStorage.removeItem("TN_V2_LEDGER"); return { w, rep }; };
     return { better: run(mk(0.55, 0.69, 220)), worse: run(mk(0.69, 0.9, 220)), few: run(mk(0.55, 0.69, 150)) };
   });
@@ -275,7 +278,7 @@ const CB = {
   ok(r4.better.rep.length === 2 && r4.better.rep.some((r) => r.window === "s10" && r.bookN === 0) && r4.better.rep.some((r) => r.window === 10 && r.bookN === 220), "report has a row per model with the bookmaker baseline on the default");
   /* noise must not switch: the candidate is the default plus +-1.2 pt noise that does not depend on the result */
   const r4n = await page.evaluate(() => { const L = []; for (let i = 0; i < 400; i++) { const aWins = i % 10 < 7; const j = (i * 7919) % 13 / 1000;
-      L.push({ eventId: "n" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "mw", line: null, fair1: 0.6 }], windows: { 10: [{ k: "mw", s1: 0.69, push: 0 }], r10: [{ k: "mw", s1: 0.69 + (((i * 2654435761) >>> 0) % 1000 < 500 ? 1 : -1) * j, push: 0 }] } }); }
+      L.push({ eventId: "n" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "gh", line: -0.5, fair1: 0.6 }], windows: { 10: [{ k: "gh", s1: 0.69, push: 0 }], r10: [{ k: "gh", s1: 0.69 + (((i * 2654435761) >>> 0) % 1000 < 500 ? 1 : -1) * j, push: 0 }] } }); }
     localStorage.setItem("TN_V2_LEDGER", JSON.stringify(L)); const w = tnV2PickWindow(); localStorage.removeItem("TN_V2_LEDGER"); return w; });
   ok(r4n.use === "10" && r4n.paired.r10.n === 400 && !r4n.paired.r10.passes, "a tiny lucky gain within the noise does not switch the model: " + JSON.stringify(r4n.paired.r10));
   /* audit fixes: strength in share units converted exactly; 7 matches is enough; surface and recency candidates */
