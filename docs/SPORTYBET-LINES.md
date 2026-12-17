@@ -104,3 +104,18 @@ The page, Auto Parlay, the closing-price sweep and the whole-slate shadow run ne
 
 - **Cloudflare free plan:** 100,000 worker requests a day and 10 ms of CPU per request. The snapshot is stored packed (about 1.7 KB per match), so serving it does not parse JSON. Reading the large SportyBet pages in the cron is the heaviest step. If `/tn/health` ever shows the cron failing with a CPU error, the fix is the $5 Workers Paid plan, not more requests.
 - **Not yet tested live:** this server is blocked by SportyBet's CloudFront (403). The mapping was checked on the real replies you pasted, and all tests replay them. The first real check is after the worker is deployed: open `/tn/health` and `/sporty/snapshot`.
+
+## Fast predict and the Cloudflare budget (17 Dec 2026)
+
+The whole-slate run (`.github/workflows/shadow-run.yml`, hourly) predicts every match starting within 6 h and saves each match's fetched stats to the worker (`/tn/fast`, kept until the match starts, at most 6 h). Picking that match in the app reuses them (no stats fetch, only the line snapshot); "Refresh stats" fetches fresh ones. Matches saved less than 2 h ago are skipped by the next run.
+
+Worker requests a day (free plan: 100,000), estimated:
+
+| Source | Requests |
+|---|---|
+| Cron (every 5 min) | 288 |
+| Whole-slate run, hourly, ≤ 40 matches, ~6 requests each, matches saved < 2 h ago skipped | ≤ ~6,000 |
+| An open page with live tracked picks: live scores every 28 s, ledger finals ≤ 15 per 5 min | ~300 an hour while open |
+| Picking a match: stats + lines (1 with fast predict) | ~6 |
+
+Typical total: well under 20,000 a day.
