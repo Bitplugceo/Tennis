@@ -15,7 +15,7 @@
 const http = require("http"), fs = require("fs"), path = require("path");
 const { chromium } = require("playwright");
 const ROOT = path.join(__dirname, ".."), MAX = Number(process.env.SHADOW_MAX) || 40, DRY = !!process.env.SHADOW_DRY;
-const HORIZON_H = Number(process.env.SHADOW_HORIZON_H) || 12, RESAVE_MS = 2 * 3600e3;
+const HORIZON_H = Number(process.env.SHADOW_HORIZON_H) || 12, RESAVE_MS = (Number(process.env.SHADOW_RESAVE_MIN) || 120) * 60e3;
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png" };
 
 function serve() {
@@ -32,6 +32,8 @@ function serve() {
   const srv = await serve(); const port = srv.address().port;
   const browser = await chromium.launch(); const page = await browser.newPage();
   const errors = []; page.on("pageerror", (e) => errors.push(String(e && e.message || e)));
+  /* every request this run makes to the tennis worker, by route: the run's own cost against Cloudflare's 100k/day */
+  const wk = { n: 0, by: {} }; page.on("request", (q) => { const u = q.url(); if (!/workers\.dev/.test(u)) return; wk.n++; const k = new URL(u).pathname.replace(/\/sr:match:\d+/g, "/:id"); wk.by[k] = (wk.by[k] || 0) + 1; });
   await page.addInitScript(() => { window.TN_SHADOW = true; /* picks made here are AUTO picks with "auto|" signatures */ });
   await page.goto(`http://127.0.0.1:${port}/index.html`); await page.waitForTimeout(4000);
   /* today AND tomorrow: late in the evening the next 6 hours are mostly tomorrow's matches (17 Dec 2026: at 21:30 UTC
@@ -73,7 +75,7 @@ function serve() {
     for (let i = 0; i < snaps.length; i += 50) { try { const r = await fetch(TN_WORKER_URL + "/tn/fast", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ snaps: snaps.slice(i, i + 50) }) }); const j = await r.json(); fast.saved += j.saved || 0; fast.refused += j.refused || 0; if (!j.ok) fast.error = j.error || ("HTTP " + r.status); } catch (e) { fast.error = String(e && e.message || e); } }
     return { fast, picksUnsynced: g_tracker.picks.filter((p) => !p.synced).length, picks: g_tracker.picks.length, ledger: led, ledgerRows: tnV2LedgerLoad().length };
   });
-  const summary = { at: new Date().toISOString(), fixtures: slate.n, ran: out.length, due: slate.due, alreadySaved: slate.alreadySaved, withLines: out.filter((x) => x.lines).length, picks: out.reduce((s, x) => s + (x.picks ? x.picks.length : 0), 0), errors: out.filter((x) => x.error).length, pageErrors: errors.slice(0, 10), sync };
+  const summary = { workerRequests: wk.n, workerByRoute: wk.by, at: new Date().toISOString(), fixtures: slate.n, ran: out.length, due: slate.due, alreadySaved: slate.alreadySaved, withLines: out.filter((x) => x.lines).length, picks: out.reduce((s, x) => s + (x.picks ? x.picks.length : 0), 0), errors: out.filter((x) => x.error).length, pageErrors: errors.slice(0, 10), sync };
   console.log("SUMMARY " + JSON.stringify(summary));
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "## Tennis whole-slate run\n\n```json\n" + JSON.stringify(summary, null, 1) + "\n```\n\n" + out.map((x) => `- ${x.match}: ${x.error ? "error " + x.error : x.skipped ? "skipped (" + x.skipped + ")" : (x.lines ? "SportyBet markets: " + x.lines : "no lines") + "; stats " + (x.statsA ?? "?") + "/" + (x.statsB ?? "?") + (x.picks && x.picks.length ? "; AUTO picks: " + x.picks.join(", ") : "; no pick")}`).join("\n") + "\n");
   await browser.close(); srv.close();

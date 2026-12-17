@@ -6508,6 +6508,7 @@ function applyFinal(p, f) {
 /* SECTION — tracked-pick state, settlement and tracker-derived reports. */
 /* >> TN-JS-0253 | function autoSettle | 23 lines */
 /* ===== [TN-AUDIT-SECTION 00685] JS | AREA=TRACKER-SETTLEMENT-STORAGE | CALC=NO | function autoSettle ===== */
+const g_tnSettleAskedAt = new Map(); /* eventId -> last time this device asked for its final */
 async function autoSettle(force) {
   g_tracker.picks.forEach((p) => { if (p.settledBy === "live (line passed)" && !p.finalAt && p.awaitFinal === undefined) p.awaitFinal = true; }); /* picks early-settled by older builds also get their final number */
   const pend = g_tracker.picks.filter((p) => (p.resultStatus === "pending" || p.awaitFinal) && Date.now() > p.eventDate + (force ? 30 : 60) * 60000); if (!pend.length) return;
@@ -6518,13 +6519,22 @@ async function autoSettle(force) {
     pend.forEach((p) => { const x = m.get(p.signature); if (x && p.awaitFinal && x.status && x.status !== "pending" && isFiniteVal(x.actual)) /* worker only settles from finals */ { finalizeEarly(p, x.actual, "worker"); changed = true; return; } if (p.awaitFinal) return; if (tnApplyWorkerRow(p, x)) changed = true; });
   } catch (e) { reportSoftFailure("worker-settle", e); }
   /* >> TN-JS-0255 | autoSettle > loop | 14 lines */
+  /* [TN-CF-BUDGET] one Sportradar check and one results walk per MATCH per pass (not per pick), and each match is asked
+     at most every 5 min for the first 6 h after its start, then every 30 min, never after 3 days (the worker keeps settling
+     on its own every 10 min). A forced pass ignores the spacing. */
+  const srMemo = new Map(), resMemo = new Map(), nowS = Date.now();
+  const askNow = (p) => { if (force) return true; const k = String(p.eventId), t = g_tnSettleAskedAt.get(k) || 0, age = nowS - Number(p.eventDate);
+    if (age > 3 * 86400e3) return false; if (srMemo.has(k)) return true; if (nowS - t < (age > 6 * 3600e3 ? 30 : 5) * 60e3 - 15e3) return false; g_tnSettleAskedAt.set(k, nowS); return true; };
+  const srOnce = (id) => { const k = String(id); if (!srMemo.has(k)) srMemo.set(k, srFinal(id)); return srMemo.get(k); };
+  const resOnce = (q) => { if (!resMemo.has(q)) resMemo.set(q, sportyTN(q, 120000)); return resMemo.get(q); };
   for (const p of pend.filter((x) => x.resultStatus === "pending" || x.awaitFinal)) {
+    if (!askNow(p)) continue;
     /* >> TN-JS-0256 | autoSettle > try-block | 12 lines */
     try { let found = false;
-      try { const f = await srFinal(p.eventId); if (f && applyFinal(p, f)) { changed = true; continue; } } catch (e) { engineDebug("srFinal miss " + p.eventId, { e: e.message }); }
+      try { const f = await srOnce(p.eventId); if (f && applyFinal(p, f)) { changed = true; continue; } } catch (e) { engineDebug("srFinal miss " + p.eventId, { e: e.message }); }
       /* >> TN-JS-0257 | autoSettle > loop | 9 lines */
       for (let page = 1; page <= 20 && !found; page++) {
-        const day = await sportyTN("results?start=" + (p.eventDate - 60 * 60000) + "&end=" + (p.eventDate + 24 * 3600000) + "&page=" + page, 120000);
+        const day = await resOnce("results?start=" + (p.eventDate - 60 * 60000) + "&end=" + (p.eventDate + 24 * 3600000) + "&page=" + page);
         /* >> TN-JS-0258 | autoSettle > call (day.tournaments || []).forEach() | 5 lines */
         (day.tournaments || []).forEach((t) => (t.events || []).forEach((e) => { if (e.eventId !== p.eventId) return; found = true; const st = String(e.matchStatus || "");
           if (p.awaitFinal) { const fin = /cancel|walkover|forfeit|no contest|abandon|postpon|retired|defaulted/i.test(st) ? partialScore(e) : fromSporty(e); if (fin) { finalizeEarly(p, actualOf(p.marketKey, fin), /retired|defaulted|abandon|cancel/i.test(st) ? "stoppage (decided bet stands)" : "final"); changed = true; } }
@@ -6604,6 +6614,7 @@ async function _pollLiveGameClocksImpl() {
   if (_liveClockPollInFlight) return; _liveClockPollInFlight = true;
   /* >> TN-JS-0272 | _pollLiveGameClocksImpl > try-block | 22 lines */
   try {
+    if (document.hidden) return; /* [TN-CF-BUDGET] a hidden page asks nothing; it polls again the moment it is shown */
     const now = Date.now();
     const pend = g_tracker.picks.filter((p) => p.eventId && (p.resultStatus === "pending" || p.awaitFinal) && now >= p.eventDate - 10 * 60000 && now < p.eventDate + 8 * 3600000);
     if (!pend.length) { if (g_liveGameStatus.size) { g_liveGameStatus.clear(); renderTracker(); } stopLiveClockTicker(); return; }
@@ -6628,7 +6639,7 @@ async function _pollLiveGameClocksImpl() {
     if (g_liveGameStatus.size) { if (!_liveTickTimer) startLiveClockTicker(); } /* >> TN-JS-0274 | _pollLiveGameClocksImpl > else-block | 1 line */ else stopLiveClockTicker();
     if (ended) setTimeout(() => autoSettle(true), 2000);
   } catch (err) { engineDebug("live game status update failed", { error: err && err.message || String(err) }); }
-  finally { _liveClockPollInFlight = false; scheduleLiveClockPoll(); }
+  finally { _liveClockPollInFlight = false; scheduleLiveClockPoll(document.hidden ? 120000 : g_liveGameStatus.size ? 28000 : 90000); } /* [TN-CF-BUDGET] 28 s while a match is live, 90 s while waiting for one to start */
 }
 /* >> TN-JS-0275 | function tnLiveBlockHtml | 6 lines */
 /* ===== [TN-AUDIT-SECTION 00699] JS | AREA=TRACKER-SETTLEMENT-STORAGE | CALC=NO | function tnLiveBlockHtml ===== */

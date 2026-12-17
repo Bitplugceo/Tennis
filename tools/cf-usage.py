@@ -23,6 +23,19 @@ def show(title, r, rows_of):
     rows = rows_of(r["data"]["viewer"]["accounts"][0]) if r.get("data") and r["data"]["viewer"]["accounts"] else []
     return rows
 
+if len(sys.argv) > 2 and sys.argv[1] == "--guard":
+    # used before every whole-slate run: today's worker requests for the whole tennis account (UTC day, as Cloudflare counts)
+    cap = int(sys.argv[2]); d0 = now.strftime("%Y-%m-%dT00:00:00Z")
+    r = gql("""query($a:String!,$s:Time!,$u:Time!){viewer{accounts(filter:{accountTag:$a}){
+      workersInvocationsAdaptive(limit:1000,filter:{datetime_geq:$s,datetime_leq:$u}){sum{requests}}}}}""", {"a": A, "s": d0, "u": until})
+    if r.get("errors") or not (r.get("data") or {}).get("viewer"):
+        print("usage unreadable, run allowed:", [e.get("message") for e in r.get("errors") or []]); sys.exit(0)
+    used = sum(x["sum"]["requests"] for x in r["data"]["viewer"]["accounts"][0]["workersInvocationsAdaptive"])
+    print(f"tennis worker requests today (UTC): {used} of 100,000; this job stops at {cap}")
+    gh = os.environ.get("GITHUB_OUTPUT")
+    if gh: open(gh, "a").write(f"over={'1' if used >= cap else '0'}\nused={used}\n")
+    sys.exit(0)
+
 V = {"a": A, "s": since, "u": until}
 w = gql("""query($a:String!,$s:Time!,$u:Time!){viewer{accounts(filter:{accountTag:$a}){
   workersInvocationsAdaptive(limit:1000,filter:{datetime_geq:$s,datetime_leq:$u}){sum{requests subrequests errors} dimensions{date scriptName}}}}}""", V)
