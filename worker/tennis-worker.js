@@ -1,6 +1,7 @@
 /* thebetceo-tennis — the tennis engine's backend.
-   Lines and prices: Cloudbet (SportyBet is no longer used for lines).
-   Fixtures, live scores, results, stored finals, player history, ratings, picks and the prediction ledger:
+   Lines and prices: the SportyBet line snapshot (sporty.js + sb-lines.js), rebuilt by the cron every 5 minutes; every
+   SportyBet request goes through one gate (gate.js, Durable Object SbGate). Cloudbet routes stay as a backup.
+   Fixtures, live scores, results, stored finals, player history, ratings, picks, booking and the prediction ledger:
    backend.js (replaces the old tennis-engine worker, which no longer exists). A cron settles picks 24/7.
 
    Routes (GET, JSON, CORS *):
@@ -12,11 +13,12 @@
      /tn-cb/keys?date=YYYY-MM-DD&limit=12      diagnostic: every tennis market key seen and how it was classified
    + every route listed in backend.js (/sporty/*, /sr/gismo/*, /tn/*, /lock/v1/check)
    Secrets: CLOUDBET_API_KEY (same secret the basketball worker uses); optional TN_ENGINE_PIN.
-   Bindings: BRAIN_BUCKET (R2 bucket thebetceobrain, keys under tennis/v2/). */
+   Bindings: BRAIN_BUCKET (R2 bucket thebetceobrain, keys under tennis/v2/), SB_GATE (Durable Object SbGate). */
 import { mapEvent, orient, pickMain, matchFixture } from "./cloudbet-map.js";
 import { backendRoute, cronPass } from "./backend.js";
+export { SbGate } from "./gate.js";
 
-const BUILD = "tn-backend-v2.0.0";
+const BUILD = "tn-backend-v2.1.0";
 const CB_BASE = "https://sports-api.cloudbet.com/pub/v2/odds";
 const FRESH = { fixtures: 5 * 60e3, event: 60e3 };
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, X-TN-Lock" };

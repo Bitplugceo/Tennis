@@ -1,27 +1,32 @@
 /* The tennis data backend that the old tennis-engine worker used to provide (that worker is gone: every route
-   answers Cloudflare error 1042). Same routes and response shapes the page already reads:
+   answers Cloudflare error 1042). Same response shapes the page already reads:
 
-     /sporty/tournaments            [{id, name: "Category - Tournament", cat}]          (from upcoming events)
-     /sporty/list?tids=a,b          {tournaments:[...]} upcoming events of those tournaments
-     /sporty/event?id=sr:match:N    SportyBet event pass-through
-     /sporty/results?start&end&page eventResultList page pass-through
-     /sporty/live                   in-play rows of eventResultList, status set to 1
+     /sporty/snapshot               the SportyBet line snapshot (whole slate, 9 markets, packed; see sb-lines.js)
+     /sporty/tournaments            [{id, name: "Category - Tournament", cat, n}]       (from the snapshot)
+     /sporty/list?tids=a,b          {tournaments:[...]} not-started events of those tournaments (from the snapshot)
+     /sporty/event?id=sr:match:N    one snapshot event in SportyBet shape + its packed lines (data.tn)
+     /sporty/results?start&end&page stored finals in eventResultList shape (no SportyBet request)
+     /sporty/live                   in-play rows of eventResultList, status set to 1 (gate, 90 s reuse)
+     POST /sporty/book {selections} one booking code through the gate (PIN token needed when a PIN is set)
      /sr/gismo/<path>               Sportradar gismo pass-through (cached)
-     /tn/health                     store + collector status
+     /tn/health                     store, gate, snapshot and collector status
      /tn/picks       GET ?since     {ok, rows:[{sig, status, actual, settled, p}]}
                      POST {picks}   upsert by signature
      /tn/ledger      GET ?since     {ok, rows:[ledger records]}   POST {rows} upsert by eventId
      /tn/cats                       per-category stats from stored finals (only categories with >= 150 matches)
-     /tn/ratings?names=A|B          {rows:{name:[rating, matches]}, elo:{name:[elo, matches]}, at}
-     /tn/history?name=              {rows:[{id, t, lg, h, a, s, gender, bestOf}]} newest first
+     /tn/ratings?names=A|B&ids=a|b  {rows:{name:[rating, matches]}, elo:{name:[elo, matches]}, at}
+     /tn/history?name=&id=          {rows:[{id, t, lg, h, a, hid, aid, s, gender, bestOf}]} newest first
      /lock/v1/check?pin=            PIN gate (only when the TN_ENGINE_PIN secret is set)
 
-   Cron (every 15 min): store new finals, settle stored picks and ledger rows from validated finals, backfill
-   one older day, and rebuild category stats + ratings every 2 hours. */
+   Cron (every 5 min): rebuild the line snapshot; every 15 min store new finals and settle stored picks and ledger
+   rows from validated finals; hourly backfill older finals; every 2 hours rebuild category stats + ratings + Elo.
+   ITF, doubles and Simulated Reality are dropped everywhere (sb-lines.js leagueBlockReason). */
 import TNEngine from "../engine/tn-engine.js";
-import { upcomingAll, resultsWindow, sbCached, liveOnly, SPORT } from "./sporty.js";
+import { refreshSnapshot, loadSnapshot, loadSnapshotText, resultsWindow, liveOnly, bookSelections, cleanSelections, edgeGet, edgePut, SPORT } from "./sporty.js";
+import { leagueAllowed, sportyShape } from "./sb-lines.js";
+import { gateStatus, gateMode } from "./gate.js";
 import { getJson, putJson, update, list, hasStore } from "./store.js";
-import { compactEvent, isTerminal, isEnded, isDoubles, isSimulated, finalOf, historyRow, settleFromRow, ledgerResultOf, catStats, fitRatings, normName, shardOf, genderOf } from "./results.js";
+import { compactEvent, isTerminal, isEnded, isDoubles, isSimulated, finalOf, historyRow, settleFromRow, ledgerResultOf, catStats, fitRatings, normName, nameKey, shardOf, genderOf } from "./results.js";
 
 const GISMO = "https://stats.fn.sportradar.com/sportradar/en/Etc:UTC/gismo/";
 const DAY = 864e5;
@@ -47,34 +52,70 @@ async function lockRoute(url, env, json) {
   return json({ ok: true, locked: true, valid: true, token: await lockToken(env) });
 }
 
-/* ---------------- SportyBet routes ---------------- */
-async function sportyRoute(sub, url, env, ctx, json) {
-  const sb = (body, stale, extra) => json(Object.assign({ bizCode: 10000, data: body, stale: !!stale }, extra || {}));
-  const fail = (r) => json({ bizCode: -1, error: r.error || "sportybet_failed", message: r.error || "SportyBet failed", detail: r.detail || null }, 502);
-  if (sub === "tournaments" || sub === "list") {
-    const u = await upcomingAll(ctx); if (u.error && !u.tournaments.length) return fail(u);
-    if (sub === "tournaments") return sb(u.tournaments.map((t) => ({ id: String(t.id), name: String(t.categoryName || "") + " - " + String(t.name || ""), cat: String(t.categoryName || "") })), u.stale);
-    const want = new Set(String(url.searchParams.get("tids") || "").split(",").map((x) => x.trim()).filter(Boolean));
-    return sb({ tournaments: u.tournaments.filter((t) => want.has(String(t.id))), totalNum: u.totalNum }, u.stale);
+/* ---------------- SportyBet routes ----------------
+   Nothing here calls SportyBet except /sporty/live (at most once per 90 s for everyone, through the gate) and
+   /sporty/book (one POST per booking, through the gate). Fixtures, leagues and lines all come from the snapshot
+   the cron stores every 5 minutes; results come from the finals the cron stores. */
+function snapEvents(snap) { return (snap && Array.isArray(snap.events)) ? snap.events : []; }
+function groupTournaments(events) {
+  const by = new Map();
+  events.forEach((c) => { const k = c.tid || c.cat + "|" + c.tn; if (!by.has(k)) by.set(k, { id: c.tid, name: c.tn, categoryName: c.cat, categoryId: c.catId, events: [] }); by.get(k).events.push(sportyShape(c)); });
+  return [...by.values()];
+}
+function rowToSporty(r) {
+  return { eventId: r.id, estimateStartTime: r.t, status: r.code, matchStatus: r.st, homeTeamName: r.h, awayTeamName: r.a, homeTeamId: r.hid, awayTeamId: r.aid, setScore: r.ss,
+    gameScore: (r.g || []).map((x) => x.join(":")), sport: { id: SPORT, name: "Tennis", category: { name: r.cat, tournament: { id: r.tid, name: r.tn } } } };
+}
+async function sportyRoute(sub, request, url, env, ctx, json) {
+  const sb = (body, extra) => json(Object.assign({ bizCode: 10000, data: body }, extra || {}));
+  const noSnap = () => json({ bizCode: -1, error: "no_snapshot", message: "The line snapshot has not been built yet (the cron builds it every 5 minutes)." }, 503);
+  if (sub === "snapshot") {
+    const text = await loadSnapshotText(env); if (!text) return noSnap();
+    return new Response(text, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
   }
-  if (sub === "event") {
-    const id = String(url.searchParams.get("id") || ""); if (!/^sr:match:\d{1,12}$/.test(id)) return json({ bizCode: -1, error: "bad_id" }, 400);
-    const r = await sbCached("event?eventId=" + encodeURIComponent(id), { fresh: 15e3, staleMax: 10 * 60e3 }, ctx);
-    return r.body ? json(Object.assign({}, r.body, { stale: !!r.stale })) : fail(r);
+  if (sub === "tournaments" || sub === "list" || sub === "event") {
+    const snap = await loadSnapshot(env); if (!snap) return noSnap(); const ev = snapEvents(snap), meta = { snapshotAt: snap.at, source: "snapshot" };
+    if (sub === "tournaments") {
+      const by = new Map(); ev.forEach((c) => { const k = c.tid; if (!by.has(k)) by.set(k, { id: String(c.tid), name: c.cat + " - " + c.tn, cat: c.cat, n: 0, first: c.t }); by.get(k).n++; });
+      return sb([...by.values()], meta);
+    }
+    if (sub === "list") {
+      const want = new Set(String(url.searchParams.get("tids") || "").split(",").map((x) => x.trim()).filter(Boolean));
+      return sb({ tournaments: groupTournaments(ev.filter((c) => want.has(String(c.tid)))), totalNum: ev.length }, meta);
+    }
+    const id = String(url.searchParams.get("id") || ""); if (!/^sr:match:\d{1,20}$/.test(id)) return json({ bizCode: -1, error: "bad_id" }, 400);
+    const c = ev.find((x) => x.id === id); if (!c) return json({ bizCode: -1, error: "not_in_snapshot", message: "This match is not in the SportyBet line snapshot (started, removed, or not offered).", snapshotAt: snap.at }, 404);
+    return sb(Object.assign(sportyShape(c), { tn: c }), meta);
   }
   if (sub === "results") {
     const s = Number(url.searchParams.get("start")), e = Number(url.searchParams.get("end")), page = Math.max(1, Math.min(50, Number(url.searchParams.get("page")) || 1));
     if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s || e - s > 8 * DAY) return json({ bizCode: -1, error: "bad_window" }, 400);
-    const r = await sbCached("eventResultList?sportId=" + encodeURIComponent(SPORT) + "&startTime=" + Math.floor(s) + "&endTime=" + Math.floor(e) + "&pageNum=" + page + "&pageSize=100", { fresh: 120e3, staleMax: 3600e3 }, ctx);
-    return r.body ? json(Object.assign({}, r.body, { stale: !!r.stale })) : fail(r);
+    if (!hasStore(env)) return sb({ tournaments: [], totalNum: 0 }, { source: "stored finals", store: false });
+    const days = []; for (let t = Date.parse(utcDay(s) + "T00:00:00Z"); t <= e; t += DAY) days.push(utcDay(t));
+    const rows = [...(await loadDays(env, days, new Map())).values()].filter((r) => r.t >= s && r.t <= e).sort((x, y) => x.t - y.t || (x.id < y.id ? -1 : 1));
+    const slice = rows.slice((page - 1) * 100, page * 100);
+    return sb({ tournaments: [{ id: "stored", name: "stored finals", events: slice.map(rowToSporty) }], totalNum: rows.length }, { source: "stored finals (collected every 15 min)" });
   }
   if (sub === "live") {
-    const now = Math.floor(Date.now() / 300e3) * 300e3; /* 5-minute steps so the cache key is shared between calls */
-    const r = await resultsWindow(now - 10 * 3600e3, now + 35 * 60e3, { fresh: 25e3, swr: 120e3, staleMax: 10 * 60e3 }, ctx, 6);
-    if (r.error && !r.tournaments.length) return fail(r);
-    return sb({ tournaments: liveOnly(r.tournaments) }, r.stale, { source: "eventResultList (in-play rows)" });
+    const fresh = await edgeGet("live", 30e3); if (fresh) return sb(fresh.data, { source: "eventResultList (in-play rows)", at: fresh.at, cached: true });
+    const w = Math.floor(Date.now() / 300e3) * 300e3; /* stable path so the gate can reuse its last answer */
+    const r = await resultsWindow(env, w - 10 * 3600e3, w + 35 * 60e3, 2, { kind: "live", reuseMs: 90e3, maxWaitMs: 12e3 });
+    if (r.error && !r.tournaments.length) {
+      const old = await edgeGet("live-stale", 15 * 60e3); if (old) return sb(old.data, { source: "eventResultList (in-play rows)", at: old.at, stale: true, gate: r.error });
+      return json({ bizCode: -1, error: r.error, message: r.reason || "live rows unavailable", retryAt: r.retryAt }, 503);
+    }
+    const data = { tournaments: liveOnly(r.tournaments, (e, t) => { const c = (e.sport && e.sport.category) || {}; return leagueAllowed(c.name || t.categoryName, (c.tournament || {}).name || t.name, e.homeTeamName, e.awayTeamName); }) };
+    const rec = { at: Date.now(), data }; await edgePut("live", rec, 60); await edgePut("live-stale", rec, 900);
+    return sb(data, { source: "eventResultList (in-play rows)", at: rec.at });
   }
-  if (sub === "book") return json({ ok: false, error: "not_supported", message: "booking codes are not built by this worker" }, 404);
+  if (sub === "book") {
+    if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
+    if (!(await writeAllowed(request, env))) return json({ ok: false, error: "locked", message: "PIN required" }, 401);
+    let body; try { body = await request.json(); } catch (_e) { return json({ ok: false, error: "invalid_json" }, 400); }
+    const c = cleanSelections(body && body.selections); if (c.error) return json({ ok: false, error: c.error }, 400);
+    const r = await bookSelections(env, c.selections); const status = r.status; delete r.status;
+    return json(Object.assign(r, { selections: c.selections.length }), status);
+  }
   return json({ ok: false, error: "not_found" }, 404);
 }
 
@@ -146,7 +187,7 @@ async function ledgerRoute(request, url, env, json) {
 /* ---------------- stored finals ---------------- */
 async function storeRows(env, tournaments) {
   const byDay = new Map();
-  tournaments.forEach((t) => (t.events || []).forEach((e) => { const row = compactEvent(e, t); if (!row.id || !row.t || !isTerminal(row)) return; const d = utcDay(row.t); if (!byDay.has(d)) byDay.set(d, []); byDay.get(d).push(row); }));
+  tournaments.forEach((t) => (t.events || []).forEach((e) => { const row = compactEvent(e, t); if (!row.id || !row.t || !isTerminal(row) || !leagueAllowed(row.cat, row.tn, row.h, row.a)) return; const d = utcDay(row.t); if (!byDay.has(d)) byDay.set(d, []); byDay.get(d).push(row); }));
   const fresh = []; let stored = 0;
   for (const [d, rows] of byDay) {
     await update(env, "finals/" + d + ".json", () => ({ day: d, rows: {} }), (v) => {
@@ -157,7 +198,10 @@ async function storeRows(env, tournaments) {
   }
   /* player history shards: real singles finals only */
   const shards = new Map();
-  fresh.forEach((r) => { if (isDoubles(r.h, r.a) || isSimulated(r.cat)) return; const hr = historyRow(r); if (!hr) return; [r.h, r.a].forEach((nm) => { const s = shardOf(nm); if (!shards.has(s)) shards.set(s, []); shards.get(s).push([normName(nm), hr]); }); });
+  /* each match is filed under both players' order-insensitive name key AND their SportyBet competitor id, so a
+     player is found even when one list writes "Last, First" and another "First Last" */
+  const file = (k, hr) => { const s = shardOf(k); if (!shards.has(s)) shards.set(s, []); shards.get(s).push([k, hr]); };
+  fresh.forEach((r) => { if (isDoubles(r.h, r.a) || isSimulated(r.cat)) return; const hr = historyRow(r); if (!hr) return; [[r.h, r.hid], [r.a, r.aid]].forEach(([nm, id]) => { file(nameKey(nm), hr); if (id) file("id:" + id, hr); }); });
   for (const [s, items] of shards) {
     await update(env, "players/" + s + ".json", { p: {} }, (v) => {
       v.p = v.p || {};
@@ -189,42 +233,58 @@ export async function settleStored(env) {
   return { picks, ledger, pendingChecked: pending.length, ledgerChecked: open.length };
 }
 
-const levelOf = (cat) => /^(atp|wta)$/i.test(cat) ? "main" : /challenger|125k/i.test(cat) ? "challenger" : /itf/i.test(cat) ? "itf" : "other";
+const levelOf = (cat) => /^(atp|wta)$/i.test(cat) ? "main" : /challenger|125k/i.test(cat) ? "challenger" : "other";
 export async function rebuildDerived(env) {
   const keys = (await list(env, "finals/")).filter((k) => /finals\/\d{4}-\d{2}-\d{2}\.json$/.test(k)).sort().slice(-BACKFILL_DAYS);
   const rows = [];
-  for (const k of keys) { const { value } = await getJson(env, k, { rows: {} }); Object.values(value.rows || {}).forEach((r) => rows.push(r)); }
+  for (const k of keys) { const { value } = await getJson(env, k, { rows: {} }); Object.values(value.rows || {}).forEach((r) => { if (leagueAllowed(r.cat, r.tn, r.h, r.a)) rows.push(r); }); }
   const catCut = Date.now() - 60 * DAY;
   const cats = catStats(rows.filter((r) => r.t >= catCut));
   const ratingsRaw = fitRatings(rows);
-  const ratings = {}; Object.entries(ratingsRaw).forEach(([nm, v]) => { ratings[normName(nm)] = v; });
+  const ratings = {}; Object.entries(ratingsRaw).forEach(([nm, v]) => { ratings[nameKey(nm)] = v; });
+  const ids = {}; rows.forEach((r) => { if (r.hid) ids[r.hid] = nameKey(r.h); if (r.aid) ids[r.aid] = nameKey(r.a); }); /* competitor id -> name key */
   /* Elo per gender from the same finals, chronological (shown on the page as a cross-check; not used in the price until backtested) */
   const elo = {}; const pools = new Map();
   rows.filter((r) => !isDoubles(r.h, r.a) && !isSimulated(r.cat)).map((r) => ({ r, f: finalOf(r) })).filter((x) => x.f).sort((a, b) => a.r.t - b.r.t).forEach(({ r, f }) => {
     const g = genderOf(r.cat, r.tn) || "x"; if (!pools.has(g)) pools.set(g, TNEngine.createEloPool()); const P = pools.get(g);
-    try { P.update({ t: r.t, a: normName(r.h), b: normName(r.a), winner: f.sa > f.sb ? "a" : "b", level: levelOf(r.cat), slam: false, retired: false, walkover: false }); } catch (_e) { /* equal timestamps out of order: skip */ }
+    try { P.update({ t: r.t, a: nameKey(r.h), b: nameKey(r.a), winner: f.sa > f.sb ? "a" : "b", level: levelOf(r.cat), slam: false, retired: false, walkover: false }); } catch (_e) { /* equal timestamps out of order: skip */ }
   });
   pools.forEach((P) => P.players.forEach((pl, id) => { elo[id] = [Math.round(pl.r * 10) / 10, pl.n]; }));
-  const derived = { at: Date.now(), days: keys.length, from: keys.length ? keys[0].slice(7, 17) : null, matches: rows.length, cats, ratings, elo };
+  const derived = { at: Date.now(), days: keys.length, from: keys.length ? keys[0].slice(7, 17) : null, matches: rows.length, cats, ratings, elo, ids };
   await putJson(env, "derived.json", derived);
   return { days: keys.length, matches: rows.length, cats: Object.keys(cats).length, players: Object.keys(ratings).length };
 }
 
-/* One cron pass. Each step is independent: a failure in one is recorded in meta and the next still runs. */
+/* One cron pass (every 5 minutes). Each step is independent: a failure in one is recorded in meta and the next
+   still runs. SportyBet requests per pass: 2-3 for the snapshot, plus 1-8 every 15 min for results, plus up
+   to 5 once an hour for backfill. All of them go through the gate (10 s apart, paused on any rate-limit answer). */
+const COLLECT_EVERY = 14 * 60e3, BACKFILL_EVERY = 55 * 60e3, BACKFILL_PAGES = 5;
 export async function cronPass(env, ctx) {
   if (!hasStore(env)) return { ok: false, error: "no_store" };
   const meta = (await getJson(env, "meta.json", {})).value || {}; const now = Date.now(); const log = {};
-  try { const w = Math.floor(now / 300e3) * 300e3; const r = await resultsWindow(w - 36 * 3600e3, w + 300e3, { fresh: 60e3, staleMax: 30 * 60e3 }, ctx, 12); log.collect = Object.assign({ pages: r.pages, error: r.error }, await storeRows(env, r.tournaments)); meta.lastCollect = now; meta.lastCollectErr = r.error || null; }
-  catch (e) { log.collect = { error: String(e && e.message || e) }; meta.lastCollectErr = log.collect.error; }
-  try { log.settle = await settleStored(env); meta.lastSettle = now; } catch (e) { log.settle = { error: String(e && e.message || e) }; }
-  try {
-    const startDay = meta.backfillDay ? Date.parse(meta.backfillDay + "T00:00:00Z") - DAY : Date.parse(utcDay(now - 2 * DAY) + "T00:00:00Z");
-    if (startDay > now - BACKFILL_DAYS * DAY && (meta.backfillEmpty || 0) < 3) {
-      const r = await resultsWindow(startDay, startDay + DAY, { fresh: 12 * 3600e3, staleMax: 12 * 3600e3 }, ctx, 15);
-      if (!r.error) { const s = await storeRows(env, r.tournaments); meta.backfillDay = utcDay(startDay); meta.backfillEmpty = r.totalNum ? 0 : (meta.backfillEmpty || 0) + 1; log.backfill = Object.assign({ day: meta.backfillDay, total: r.totalNum }, s); }
-      else log.backfill = { day: utcDay(startDay), error: r.error };
-    }
-  } catch (e) { log.backfill = { error: String(e && e.message || e) }; }
+  try { const r = await refreshSnapshot(env); log.snapshot = r; if (r.ok) meta.lastSnapshot = now; meta.lastSnapshotErr = r.ok ? (r.partial ? "partial" : null) : (r.error || "failed"); }
+  catch (e) { log.snapshot = { error: String(e && e.message || e) }; meta.lastSnapshotErr = log.snapshot.error; }
+  if (!meta.lastCollect || now - meta.lastCollect >= COLLECT_EVERY) {
+    try { const w = Math.floor(now / 300e3) * 300e3; const r = await resultsWindow(env, w - 12 * 3600e3, w + 300e3, 8, { kind: "results", reuseMs: 60e3, maxWaitMs: 120e3 }); log.collect = Object.assign({ pages: r.pages, error: r.error }, await storeRows(env, r.tournaments)); if (r.pages) meta.lastCollect = now; meta.lastCollectErr = r.error || null; }
+    catch (e) { log.collect = { error: String(e && e.message || e) }; meta.lastCollectErr = log.collect.error; }
+    try { log.settle = await settleStored(env); meta.lastSettle = now; } catch (e) { log.settle = { error: String(e && e.message || e) }; }
+  }
+  if (!meta.lastBackfill || now - meta.lastBackfill >= BACKFILL_EVERY) {
+    try {
+      /* walk back one UTC day at a time, BACKFILL_PAGES pages per pass, resuming at meta.backfillPage */
+      const dayStart = meta.backfillCur ? Date.parse(meta.backfillCur + "T00:00:00Z") : Date.parse(utcDay(now - 2 * DAY) + "T00:00:00Z");
+      if (dayStart > now - BACKFILL_DAYS * DAY && (meta.backfillEmpty || 0) < 3) {
+        const from = meta.backfillPage || 1;
+        const r = await resultsWindow(env, dayStart, dayStart + DAY, BACKFILL_PAGES, { kind: "backfill", reuseMs: 0, maxWaitMs: 120e3, fromPage: from });
+        const s = await storeRows(env, r.tournaments); meta.lastBackfill = now;
+        log.backfill = Object.assign({ day: utcDay(dayStart), fromPage: from, pages: r.pages, total: r.totalNum, error: r.error }, s);
+        if (!r.error) {
+          if (r.complete) { meta.backfillDay = utcDay(dayStart); meta.backfillCur = utcDay(dayStart - DAY); meta.backfillPage = 1; meta.backfillEmpty = r.totalNum ? 0 : (meta.backfillEmpty || 0) + 1; }
+          else meta.backfillPage = from + r.pages;
+        }
+      }
+    } catch (e) { log.backfill = { error: String(e && e.message || e) }; }
+  }
   if (!meta.derivedAt || now - meta.derivedAt > DERIVED_EVERY) { try { log.derived = await rebuildDerived(env); meta.derivedAt = now; } catch (e) { log.derived = { error: String(e && e.message || e) }; } }
   meta.lastPass = now; meta.lastLog = log; await putJson(env, "meta.json", meta);
   return { ok: true, log };
@@ -236,14 +296,16 @@ async function derived(env) { return (await getJson(env, "derived.json", null)).
 export async function backendRoute(request, url, env, ctx, json) {
   const p = url.pathname;
   if (p === "/lock/v1/check") return lockRoute(url, env, json);
-  if (p.startsWith("/sporty/")) { if (request.method !== "GET" && p !== "/sporty/book") return json({ ok: false, error: "method_not_allowed" }, 405); return sportyRoute(p.slice(8), url, env, ctx, json); }
+  if (p.startsWith("/sporty/")) { if (request.method !== "GET" && p !== "/sporty/book") return json({ ok: false, error: "method_not_allowed" }, 405); return sportyRoute(p.slice(8), request, url, env, ctx, json); }
   if (p.startsWith("/sr/gismo/")) return gismoRoute(p.slice(10), ctx);
   if ((p === "/tn/picks" || p === "/tn/ledger") && request.method === "POST" && !(await writeAllowed(request, env))) return json({ ok: false, error: "locked", message: "PIN required" }, 401);
   if (p === "/tn/picks") return picksRoute(request, url, env, json);
   if (p === "/tn/ledger") return ledgerRoute(request, url, env, json);
   if (p === "/tn/health") {
     const meta = hasStore(env) ? (await getJson(env, "meta.json", {})).value || {} : {};
-    return json({ ok: true, store: hasStore(env), locked: !!pinOf(env), lastCollect: meta.lastCollect || null, lastCollectErr: meta.lastCollectErr || null, lastSettle: meta.lastSettle || null, backfilledTo: meta.backfillDay || null, derivedAt: meta.derivedAt || null, lastLog: meta.lastLog || null });
+    const snap = await loadSnapshot(env); let gate = null; try { gate = await gateStatus(env); } catch (e) { gate = { error: String(e && e.message || e) }; }
+    const snapInfo = snap ? { at: snap.at, ageMs: Date.now() - snap.at, n: snap.n, pages: snap.pages, totalNum: snap.totalNum, partial: !!snap.partial, skipped: snap.skipped, issues: (snap.issues || []).length } : null;
+    return json({ ok: true, store: hasStore(env), locked: !!pinOf(env), gateMode: gateMode(env), gate, snapshot: snapInfo, lastSnapshot: meta.lastSnapshot || null, lastSnapshotErr: meta.lastSnapshotErr || null, lastCollect: meta.lastCollect || null, lastCollectErr: meta.lastCollectErr || null, lastSettle: meta.lastSettle || null, backfilledTo: meta.backfillDay || null, derivedAt: meta.derivedAt || null, lastLog: meta.lastLog || null });
   }
   if (p === "/tn/cats") {
     const d = hasStore(env) ? await derived(env) : null; const cats = {};
@@ -251,16 +313,19 @@ export async function backendRoute(request, url, env, ctx, json) {
     return json({ ok: true, at: d && d.at || null, minN: CATS_MIN_N, cats, held: Object.keys((d && d.cats) || {}).length - Object.keys(cats).length });
   }
   if (p === "/tn/ratings") {
-    const names = String(url.searchParams.get("names") || "").split("|").map((x) => x.trim()).filter(Boolean).slice(0, 20);
+    const names = String(url.searchParams.get("names") || "").split("|").map((x) => x.trim()).slice(0, 20);
+    const ids = String(url.searchParams.get("ids") || "").split("|").map((x) => x.trim()).slice(0, 20);
     const d = hasStore(env) ? await derived(env) : null; const rows = {}, elo = {};
-    names.forEach((nm) => { const k = normName(nm); if (d && d.ratings && d.ratings[k]) rows[nm] = d.ratings[k]; if (d && d.elo && d.elo[k]) elo[nm] = d.elo[k]; });
+    names.forEach((nm, i) => { if (!nm) return; const byId = ids[i] && d && d.ids && d.ids[ids[i]]; const k = byId || nameKey(nm); if (d && d.ratings && d.ratings[k]) rows[nm] = d.ratings[k]; if (d && d.elo && d.elo[k]) elo[nm] = d.elo[k]; });
     return json({ ok: true, at: d && d.at || null, rows, elo, basis: "opponent-adjusted game-share log-odds from stored SportyBet finals", window: d ? { days: d.days, from: d.from, matches: d.matches } : null });
   }
   if (p === "/tn/history") {
-    const name = String(url.searchParams.get("name") || "").trim(); if (!name) return json({ ok: false, error: "name_required" }, 400);
+    const name = String(url.searchParams.get("name") || "").trim(), id = String(url.searchParams.get("id") || "").trim();
+    if (!name && !id) return json({ ok: false, error: "name_required" }, 400);
     if (!hasStore(env)) return json({ ok: true, rows: [] });
-    const { value } = await getJson(env, "players/" + shardOf(name) + ".json", { p: {} });
-    return json({ ok: true, rows: (value.p && value.p[normName(name)]) || [] });
+    if (id) { const k = "id:" + id; const { value } = await getJson(env, "players/" + shardOf(k) + ".json", { p: {} }); const rows = (value.p && value.p[k]) || []; if (rows.length || !name) return json({ ok: true, by: "id", rows }); }
+    const k = nameKey(name); const { value } = await getJson(env, "players/" + shardOf(k) + ".json", { p: {} });
+    return json({ ok: true, by: "name", rows: (value.p && value.p[k]) || [] });
   }
   if (p === "/tn/cron" && request.method === "POST") {
     if (!(await writeAllowed(request, env))) return json({ ok: false, error: "locked" }, 401);

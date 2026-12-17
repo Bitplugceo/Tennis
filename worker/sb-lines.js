@@ -1,0 +1,147 @@
+/* SportyBet tennis lines: which leagues are allowed, and how SportyBet markets map onto the engine's markets.
+   Every rule here was checked against real SportyBet replies (17 Dec 2026, sr:match:77651972 and the
+   pcUpcomingEvents list); tests/sb-lines.test.mjs replays those replies.
+
+   Market map (SportyBet market id -> engine market):
+     186 Winner                         -> mw   outcomes 4 Home / 5 Away
+     187 Game handicap  hcp=X           -> gh   X is Player A's (home) line: "Home (+3.5)"
+     188 Set handicap   hcp=X           -> sh   X is Player A's line: hcp=-1.5 -> "Home (-1.5)"
+     189 Total games    total=X         -> tg   outcomes 12 Over / 13 Under
+     190 Competitor1 total games        -> pa
+     191 Competitor2 total games        -> pb
+     202 Set winner     setnr=1 only    -> fw   (setnr=2 and later are ignored)
+     203 Set game hcp   setnr=1|hcp=X   -> fh
+     204 Set total      setnr=1|total=X -> ft
+   Total sets (ts) is not offered by SportyBet: the engine shows its projection only, never an invented price.
+   Handicap outcomes are 1714 Home / 1715 Away. A line is usable only when the market status is 0 and the
+   outcome isActive is 1 and the price is above 1. */
+
+export const SB_MARKET_IDS = ["186", "187", "188", "189", "190", "191", "202", "203", "204"];
+export const TN_KEYS = ["mw", "tg", "gh", "pa", "pb", "sh", "fw", "ft", "fh"];
+const AB_KEYS = new Set(["mw", "gh", "sh", "fw", "fh"]);
+
+/* ---------- allowed leagues: no ITF, no doubles, no simulations; everything else is welcome ---------- */
+export function leagueBlockReason(cat, tn, home, away, source) {
+  const c = String(cat || ""), t = String(tn || "");
+  if (/^itf\b/i.test(c) || /^itf\b/i.test(t)) return "itf";
+  if (/simulated|^srl\b|\bsrl\b/i.test(c) || /simulated|^srl\b|\bsrl\b/i.test(t)) return "simulated";
+  if (/doubles/i.test(t) || /doubles/i.test(c) || /\//.test(String(home || "") + String(away || ""))) return "doubles";
+  if (String(source || "").toUpperCase() === "BET_GENIUS") return "itf"; /* the non-Sportradar ITF feed */
+  return "";
+}
+export const leagueAllowed = (cat, tn, home, away, source) => !leagueBlockReason(cat, tn, home, away, source);
+
+/* ---------- specifier and outcome helpers ---------- */
+export function parseSpec(s) { const o = {}; String(s || "").split("|").forEach((kv) => { const i = kv.indexOf("="); if (i > 0) o[kv.slice(0, i).trim()] = kv.slice(i + 1).trim(); }); return o; }
+const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : NaN; };
+function outcomeOf(m, ids, descRe) {
+  const list = Array.isArray(m.outcomes) ? m.outcomes : [];
+  return list.find((o) => ids.includes(String(o.id))) || list.find((o) => descRe.test(String(o.desc || ""))) || null;
+}
+function sideOf(o, marketOpen) {
+  if (!o) return null;
+  const odds = num(o.odds), active = marketOpen && Number(o.isActive) === 1 && odds > 1;
+  return { odds: active ? odds : null, rawOdds: Number.isFinite(odds) ? odds : null, outcomeId: String(o.id), desc: String(o.desc || ""), active };
+}
+/* "Home (+3.5)" / "Home (-1.5)" -> 3.5 / -1.5 ; checks the specifier sign really is Player A's */
+const descLine = (d) => { const m = String(d || "").match(/\(([+-]?\d+(?:\.\d+)?)\)/); return m ? Number(m[1]) : NaN; };
+
+/* One SportyBet market -> one engine line, or { issue } when the market is not what we expect. */
+export function mapMarket(m) {
+  const id = String(m && m.id || ""); if (!SB_MARKET_IDS.includes(id)) return null;
+  const spec = parseSpec(m.specifier); const open = Number(m.status) === 0;
+  let tnKey = null, line = null, kind = null;
+  if (id === "186") { tnKey = "mw"; kind = "winner"; }
+  else if (id === "187" || id === "188") { tnKey = id === "187" ? "gh" : "sh"; kind = "hcp"; line = num(spec.hcp); }
+  else if (id === "189" || id === "190" || id === "191") { tnKey = { 189: "tg", 190: "pa", 191: "pb" }[id]; kind = "total"; line = num(spec.total); }
+  else {
+    if (String(spec.setnr) !== "1") return null; /* only the first set is an engine market */
+    if (id === "202") { tnKey = "fw"; kind = "winner"; }
+    else if (id === "203") { tnKey = "fh"; kind = "hcp"; line = num(spec.hcp); }
+    else { tnKey = "ft"; kind = "total"; line = num(spec.total); }
+  }
+  if (kind !== "winner" && !Number.isFinite(line)) return { issue: `market ${id} ${m.specifier || ""}: no line in the specifier` };
+  let a, b;
+  if (kind === "winner") { a = outcomeOf(m, ["4"], /^home\b/i); b = outcomeOf(m, ["5"], /^away\b/i); }
+  else if (kind === "hcp") { a = outcomeOf(m, ["1714"], /^home\b/i); b = outcomeOf(m, ["1715"], /^away\b/i); }
+  else { a = outcomeOf(m, ["12"], /^over\b/i); b = outcomeOf(m, ["13"], /^under\b/i); }
+  if (!a || !b) return { issue: `market ${id} ${m.specifier || ""}: outcomes not recognised` };
+  if (kind === "hcp") { const da = descLine(a.desc), db = descLine(b.desc); if (!(Math.abs(da - line) < 1e-9 && Math.abs(db + line) < 1e-9)) return { issue: `market ${id} ${m.specifier}: outcome labels "${a.desc}" / "${b.desc}" do not match the line` }; }
+  if (kind === "total") { const da = descLine(a.desc.replace(/^over\s+/i, "(") + ")"), db = descLine(b.desc.replace(/^under\s+/i, "(") + ")"); if (!(Math.abs(da - line) < 1e-9 && Math.abs(db - line) < 1e-9)) return { issue: `market ${id} ${m.specifier}: outcome labels "${a.desc}" / "${b.desc}" do not match the line` }; }
+  const s1 = sideOf(a, open), s2 = sideOf(b, open);
+  return { tnKey, line: kind === "winner" ? null : line, marketId: id, specifier: String(m.specifier || ""), s1, s2, suspended: !(s1.odds && s2.odds), favourite: Number(m.favourite) === 1, verified: true, source: "SportyBet", changedAt: Number(m.lastOddsChangeTime) || null };
+}
+
+/* Main line per engine market: SportyBet's own main line (favourite:1) when it is open; otherwise the open
+   line with the two prices closest together; otherwise (all suspended) the favourite, shown as suspended. */
+export function pickMain(lines) {
+  const by = {}; lines.forEach((l) => { (by[l.tnKey] = by[l.tnKey] || []).push(l); });
+  const main = {};
+  Object.entries(by).forEach(([k, arr]) => {
+    const open = arr.filter((l) => !l.suspended);
+    let m = open.find((l) => l.favourite) || (arr.length === 1 ? open[0] : null), how = "SportyBet main line"; /* a one-line market (winner) is its own main line */
+    if (!m && open.length) { m = open.slice().sort((x, y) => Math.abs(x.s1.odds - x.s2.odds) - Math.abs(y.s1.odds - y.s2.odds))[0]; how = "closest prices (no open main line)"; }
+    if (!m) { m = arr.find((l) => l.favourite) || arr[0]; how = "suspended"; }
+    main[k] = Object.assign({}, m, { mainBy: how });
+  });
+  return main;
+}
+
+/* One SportyBet event -> compact snapshot event (or null when the league is not allowed / not pre-match). */
+export function compactSbEvent(e, t) {
+  if (!e || !e.eventId) return { skip: "no id" };
+  const c = (e.sport && e.sport.category) || {}; const tour = c.tournament || {};
+  const cat = String(c.name || (t && t.categoryName) || ""), tn = String(tour.name || (t && t.name) || "");
+  const src = e.eventSource && e.eventSource.preMatchSource && e.eventSource.preMatchSource.sourceType;
+  const block = leagueBlockReason(cat, tn, e.homeTeamName, e.awayTeamName, src); if (block) return { skip: block };
+  if (Number(e.status) !== 0) return { skip: "not pre-match" };
+  const lines = [], issues = [];
+  (Array.isArray(e.markets) ? e.markets : []).forEach((m) => { const r = mapMarket(m); if (!r) return; if (r.issue) issues.push(r.issue); else lines.push(r); });
+  return { ev: {
+    eventId: String(e.eventId), start: Number(e.estimateStartTime) || 0, cat, catId: String(c.id || (t && t.categoryId) || ""), tid: String(tour.id || (t && t.id) || ""), tn,
+    league: cat + " - " + tn, h: String(e.homeTeamName || ""), a: String(e.awayTeamName || ""), hid: e.homeTeamId || null, aid: e.awayTeamId || null,
+    src: src || "", nMarkets: Number(e.totalMarketSize) || null, main: pickMain(lines), all: lines, issues,
+  } };
+}
+
+/* ---------- packed form: what the snapshot stores and the page downloads (about 1.7 KB per match) ----------
+   event: { id, t, cat, catId, tid, tn, h, a, hid, aid, src, nm, L: [line...], M: { tnKey: [index into L, mainBy] } }
+   line:  [tnKey, line|null, marketId, specifier, outcomeId1, price1|null, outcomeId2, price2|null, favourite 0/1, changedAt]
+   A price is null when that outcome cannot be bet (market not open, outcome inactive, or price <= 1). */
+const MAIN_BY = { "SportyBet main line": "main", "closest prices (no open main line)": "closest", suspended: "suspended" };
+const MAIN_BY_TEXT = { main: "SportyBet main line", closest: "closest prices (no open main line)", suspended: "suspended" };
+export function packLine(l) { return [l.tnKey, l.line, l.marketId, l.specifier, l.s1.outcomeId, l.s1.odds, l.s2.outcomeId, l.s2.odds, l.favourite ? 1 : 0, l.changedAt || null]; }
+export function unpackLine(x) {
+  const s1 = { odds: x[5], outcomeId: x[4], active: x[5] != null }, s2 = { odds: x[7], outcomeId: x[6], active: x[7] != null };
+  return { tnKey: x[0], line: x[1], marketId: x[2], specifier: x[3], s1, s2, suspended: !(x[5] && x[7]), favourite: x[8] === 1, changedAt: x[9] || null, verified: true, source: "SportyBet" };
+}
+const lineKey = (l) => l.marketId + "|" + l.specifier;
+export function packEvent(ev) {
+  const L = ev.all.map(packLine), idx = new Map(ev.all.map((l, i) => [lineKey(l), i])), M = {};
+  Object.entries(ev.main).forEach(([k, m]) => { M[k] = [idx.get(lineKey(m)), MAIN_BY[m.mainBy] || "main"]; });
+  return { id: ev.eventId, t: ev.start, cat: ev.cat, catId: ev.catId, tid: ev.tid, tn: ev.tn, h: ev.h, a: ev.a, hid: ev.hid, aid: ev.aid, src: ev.src, nm: ev.nMarkets, L, M };
+}
+export function unpackEvent(c) {
+  const all = (c.L || []).map(unpackLine), main = {};
+  Object.entries(c.M || {}).forEach(([k, v]) => { if (all[v[0]]) main[k] = Object.assign({}, all[v[0]], { mainBy: MAIN_BY_TEXT[v[1]] || v[1] }); });
+  return { eventId: c.id, start: c.t, cat: c.cat, catId: c.catId, tid: c.tid, tn: c.tn, league: c.cat + " - " + c.tn, h: c.h, a: c.a, hid: c.hid, aid: c.aid, src: c.src, nMarkets: c.nm, main, all };
+}
+
+/* Several list pages -> one snapshot (packed events, sorted by start time). */
+export function buildSnapshot(pages, meta) {
+  const events = new Map(), skipped = { itf: 0, doubles: 0, simulated: 0, "not pre-match": 0, "no id": 0 }, issues = [];
+  pages.forEach((body) => {
+    const d = body && body.data; const tours = Array.isArray(d) ? d : (d && Array.isArray(d.tournaments) ? d.tournaments : []);
+    tours.forEach((t) => (t.events || []).forEach((e) => { const r = compactSbEvent(e, t); if (r.skip) { skipped[r.skip] = (skipped[r.skip] || 0) + 1; return; } events.set(r.ev.eventId, r.ev); r.ev.issues.forEach((x) => issues.push(r.ev.eventId + ": " + x)); }));
+  });
+  const list = [...events.values()].sort((x, y) => x.start - y.start).map(packEvent);
+  return Object.assign({ ok: true, v: 2, at: Date.now(), n: list.length, skipped, issues: issues.slice(0, 50), events: list }, meta || {});
+}
+
+/* Snapshot event -> the SportyBet event shape the page's older readers expect (fixture lists, booking checks). */
+export function sportyShape(ev) {
+  if (ev && ev.id && !ev.eventId) ev = unpackEvent(ev);
+  return { eventId: ev.eventId, estimateStartTime: ev.start, status: 0, matchStatus: "Not start", homeTeamName: ev.h, awayTeamName: ev.a, homeTeamId: ev.hid, awayTeamId: ev.aid,
+    sport: { id: "sr:sport:5", name: "Tennis", category: { id: ev.catId, name: ev.cat, tournament: { id: ev.tid, name: ev.tn } } } };
+}
+export const isAB = (k) => AB_KEYS.has(k);

@@ -1,85 +1,108 @@
-/* SportyBet factsCenter (fixtures, results, live scores) for the tennis engine.
-   Tested from a real response on 17 Dec 2026:
-     pcUpcomingEvents?sportId=sr:sport:5&marketId=1&pageSize=100&pageNum=N  -> data.tournaments[].events[] (status 0, "Not start")
-     eventResultList?sportId=sr:sport:5&startTime=&endTime=&pageNum=&pageSize=100 -> data.tournaments[].events[] with
-        status/matchStatus ("Ended", "set 2", "Retired", "Cancelled"), setScore "2:0", gameScore ["6:2","6:4"], pointScore
-     pcLiveEvents -> 404 (bizCode 19001), so live scores come from eventResultList (in-play rows have status 3, "set N").
-   SportyBet rate-limits with bizCode 19411 after a few quick calls: calls are spaced (1.5 s per isolate) and
-   cached, and a stale copy is served (marked stale) rather than an error when SportyBet refuses. */
+/* SportyBet factsCenter for the tennis engine. Every request goes through the gate (gate.js); nothing a user
+   does in the app reaches SportyBet directly. Real replies checked on 17 Dec 2026:
+     pcUpcomingEvents?sportId=sr:sport:5&marketId=186,187,...&pageSize=100&pageNum=N
+        -> data.tournaments[].events[] with markets[] for every requested market id (one request, many matches)
+     eventResultList?sportId=sr:sport:5&startTime=&endTime=&pageNum=&pageSize=100
+        -> finals AND in-play rows (in-play: status 3, matchStatus "set N"); pcLiveEvents is 404 */
+import { sbJson, sbGate } from "./gate.js";
+import { SB_MARKET_IDS, buildSnapshot } from "./sb-lines.js";
+import { putJson, hasStore, PREFIX } from "./store.js";
 
-const SB = "https://www.sportybet.com/api/ng/factsCenter/";
-const HEADERS = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36", Accept: "application/json", Referer: "https://www.sportybet.com/ng/", clientid: "web", operid: "2", platform: "web" };
 export const SPORT = "sr:sport:5";
-const GAP_MS = 1500;
-let nextSlot = 0;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-export function _resetPacing() { nextSlot = 0; }
-
-async function paced() { const now = Date.now(); const at = Math.max(now, nextSlot); nextSlot = at + GAP_MS; if (at > now) await sleep(at - now); }
-
-/* Raw SportyBet GET: { body } or { error }. A body with bizCode != 10000 is an error (19411 = rate limit). */
-export async function sbFetch(path, opt) {
-  if (!(opt && opt.noPace) && !globalThis.__TN_SB_NOPACE) await paced(); /* tests switch pacing off */
-  let res, text;
-  try {
-    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 12000);
-    res = await fetch(SB + path, { headers: HEADERS, signal: ctl.signal }); text = await res.text(); clearTimeout(t);
-  } catch (e) { return { error: "sportybet_fetch_failed", detail: String(e && e.message || e) }; }
-  let body; try { body = JSON.parse(text); } catch (_e) { return { error: "sportybet_http_" + res.status + (res.ok ? "_not_json" : ""), detail: String(text || "").slice(0, 160) }; }
-  if (!body || body.bizCode !== 10000) return { error: body && body.bizCode === 19411 ? "sportybet_rate_limited" : "sportybet_bizcode_" + (body && body.bizCode), detail: body && (body.message || body.innerMsg) || null, raw: body };
-  return { body };
-}
-
-/* Edge-cached GET with stale-while-revalidate:
-     age < fresh        -> cached copy
-     age < swr          -> cached copy now, refreshed in the background (ctx.waitUntil)
-     otherwise          -> live fetch; on failure a copy up to `staleMax` old is served with stale:true */
-export async function sbCached(path, o, ctx) {
-  const cache = caches.default, ck = new Request("https://tn-sb-cache.local/" + path);
-  const hit = await cache.match(ck); let at = 0, cached = null;
-  if (hit) { at = Number(hit.headers.get("X-At")) || 0; cached = await hit.json(); }
-  const age = Date.now() - at;
-  const put = (body) => cache.put(ck, new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", "X-At": String(Date.now()), "Cache-Control": "max-age=" + Math.ceil((o.staleMax || 3600e3) / 1000) } }));
-  const refresh = async () => { const r = await sbFetch(path); if (r.body) await put(r.body); return r; };
-  if (cached && age < o.fresh) return { body: cached, ageMs: age, cached: true };
-  if (cached && o.swr && age < o.swr && ctx && ctx.waitUntil) { ctx.waitUntil(refresh().catch(() => {})); return { body: cached, ageMs: age, cached: true, revalidating: true }; }
-  const r = await refresh();
-  if (r.body) return { body: r.body, ageMs: 0, cached: false };
-  if (cached && age < (o.staleMax || 3600e3)) return { body: cached, ageMs: age, cached: true, stale: true, staleReason: r.error };
-  return r;
-}
-
 const tournamentsOf = (body) => { const d = body && body.data; return Array.isArray(d) ? d : (d && Array.isArray(d.tournaments) ? d.tournaments : []); };
 export { tournamentsOf };
 
-/* Every upcoming tennis event, all pages, merged by tournament. */
-export async function upcomingAll(ctx) {
-  const tours = new Map(); let total = 0, pages = 0, stale = false, err = null;
-  for (let page = 1; page <= 8; page++) {
-    const r = await sbCached("pcUpcomingEvents?sportId=" + encodeURIComponent(SPORT) + "&marketId=1&pageSize=100&pageNum=" + page, { fresh: 10 * 60e3, swr: 30 * 60e3, staleMax: 6 * 3600e3 }, ctx);
-    if (!r.body) { err = r.error; break; } pages++; if (r.stale) stale = true;
-    total = Number(r.body.data && r.body.data.totalNum) || total;
-    tournamentsOf(r.body).forEach((t) => { const k = String(t.id); const cur = tours.get(k) || Object.assign({}, t, { events: [] }); (t.events || []).forEach((e) => { if (!cur.events.some((x) => x.eventId === e.eventId)) cur.events.push(e); }); tours.set(k, cur); });
+/* ---------- the line snapshot: the whole tennis slate with all 9 markets, built by the cron only ---------- */
+export const SNAPSHOT_KEY = "sb/snapshot.json";
+export async function refreshSnapshot(env) {
+  const pages = []; let total = 0, err = null, firstAt = 0;
+  for (let page = 1; page <= 6; page++) {
+    const r = await sbJson(env, "factsCenter/pcUpcomingEvents?sportId=" + encodeURIComponent(SPORT) + "&marketId=" + SB_MARKET_IDS.join(",") + "&pageSize=100&pageNum=" + page, { kind: "snapshot", reuseMs: 0, maxWaitMs: 120e3 });
+    if (!r.body) { err = r; break; }
+    pages.push(r.body); firstAt = firstAt || r.at || Date.now(); total = Number(r.body.data && r.body.data.totalNum) || 0;
     if (page * 100 >= total) break;
   }
-  return { tournaments: [...tours.values()], totalNum: total, pages, stale, error: pages ? null : err };
+  if (!pages.length) return { ok: false, error: err && err.error, reason: err && err.reason, retryAt: err && err.retryAt };
+  const snap = buildSnapshot(pages, { pages: pages.length, totalNum: total, partial: !!err, partialReason: err ? (err.reason || err.error) : null, at: firstAt }); /* "at" = when SportyBet answered */
+  if (hasStore(env)) await putJson(env, SNAPSHOT_KEY, snap);
+  await edgePutText("snapshot", JSON.stringify(snap), 300);
+  return { ok: true, n: snap.n, pages: pages.length, totalNum: total, skipped: snap.skipped, issues: snap.issues.length, partial: snap.partial };
+}
+/* Read the snapshot: edge copy (60 s) -> R2. Never calls SportyBet. loadSnapshotText skips JSON parsing
+   (the page downloads the snapshot as it is stored), loadSnapshot parses it for the worker's own routes. */
+export async function loadSnapshotText(env) {
+  const e = await edgeGetText("snapshot", 60e3); if (e) return e;
+  if (!hasStore(env)) return null;
+  const obj = await env.BRAIN_BUCKET.get(PREFIX + SNAPSHOT_KEY); if (!obj) return null;
+  const text = await obj.text(); await edgePutText("snapshot", text, 300);
+  return text;
+}
+export async function loadSnapshot(env) { const t = await loadSnapshotText(env); if (!t) return null; try { return JSON.parse(t); } catch (_e) { return null; } }
+
+/* ---------- booking: one POST to orders/share through the gate ---------- */
+export const MAX_BOOK_SELECTIONS = 50;
+export function cleanSelections(sels) {
+  if (!Array.isArray(sels) || sels.length < 1 || sels.length > MAX_BOOK_SELECTIONS) return { error: "selections_must_be_1_to_" + MAX_BOOK_SELECTIONS };
+  const out = [], seen = new Set();
+  for (let i = 0; i < sels.length; i++) {
+    const s = sels[i]; if (!s || typeof s !== "object") return { error: "invalid_selection_at_index_" + i };
+    let eventId = String(s.eventId || "").trim(); const marketId = String(s.marketId || "").trim(), outcomeId = String(s.outcomeId || "").trim(), specifier = s.specifier != null ? String(s.specifier).trim() : "";
+    if (!eventId || !marketId || !outcomeId) return { error: "selection_" + i + "_missing_required_field" };
+    if (/^\d+$/.test(eventId)) eventId = "sr:match:" + eventId;
+    if (!/^sr:match:\d{1,20}$/.test(eventId) || !/^\d{1,6}$/.test(marketId) || !/^\d{1,8}$/.test(outcomeId) || specifier.length > 80 || /[^\w=|.+\-:]/.test(specifier)) return { error: "selection_" + i + "_malformed" };
+    const k = eventId + "|" + marketId + "|" + specifier; if (seen.has(k)) return { error: "selection_" + i + "_duplicate_market" }; seen.add(k);
+    const sel = { eventId, marketId, outcomeId, specifier }; if (s.productId != null && String(s.productId) !== "") sel.productId = String(s.productId);
+    out.push(sel);
+  }
+  return { selections: out };
+}
+export function bookReason(bizCode, message) {
+  const m = String(message || "").toLowerCase();
+  if (bizCode === 10000) return "ok"; if (bizCode === 19411) return "rate_limited";
+  if (/suspend|closed|not open|inactive/.test(m)) return "market_suspended"; if (/odds|price|change/.test(m)) return "odds_changed";
+  if (/stake|amount|limit|maximum|minimum/.test(m)) return "stake_limit"; if (/not exist|invalid|not found|unknown/.test(m)) return "selection_not_found";
+  if (/login|auth|token|session/.test(m)) return "auth_required"; if (/event.*end|finished|result/.test(m)) return "event_finished";
+  return "upstream_rejected";
+}
+export async function bookSelections(env, selections) {
+  const r = await sbGate(env, { path: "orders/share", method: "POST", body: JSON.stringify({ selections }), kind: "book", reuseMs: 0, maxWaitMs: 25e3 });
+  if (r.gate === "paused" || r.gate === "limited" || r.gate === "busy" || r.gate === "cap") return { ok: false, status: 429, error: "rate_limited", reason: "gate_" + r.gate, message: r.reason || null, retryAt: r.retryAt || null };
+  if (r.gate !== "ok") return { ok: false, status: 502, error: "upstream_fetch_failed", message: r.error || null };
+  let data = null; try { data = JSON.parse(r.text); } catch (_e) {}
+  if (!data) return { ok: false, status: 502, error: "upstream_not_json", upstreamStatus: r.status };
+  const bizCode = data.bizCode != null ? Number(data.bizCode) : null, message = data.message != null ? String(data.message) : "";
+  if (bizCode === 10000 && data.data && data.data.shareCode) return { ok: true, status: 200, bizCode, data: { shareCode: String(data.data.shareCode), shareURL: String(data.data.shareURL || data.data.shareUrl || "") } };
+  return { ok: false, status: r.status >= 200 && r.status < 300 ? 422 : 502, error: message || "upstream_error", reason: bookReason(bizCode, message), bizCode, upstreamStatus: r.status };
 }
 
-/* eventResultList pages for a window (newest data SportyBet holds: finals AND in-play rows). */
-export async function resultsWindow(start, end, cacheOpt, ctx, maxPages) {
-  const tours = []; let total = 0, pages = 0, stale = false, err = null;
-  for (let page = 1; page <= (maxPages || 10); page++) {
-    const r = await sbCached("eventResultList?sportId=" + encodeURIComponent(SPORT) + "&startTime=" + Math.floor(start) + "&endTime=" + Math.floor(end) + "&pageNum=" + page + "&pageSize=100", cacheOpt, ctx);
-    if (!r.body) { err = r.error; break; } pages++; if (r.stale) stale = true;
+/* ---------- results list (finals + in-play rows) ---------- */
+export async function resultsWindow(env, start, end, maxPages, opt) {
+  const o = Object.assign({ kind: "results", reuseMs: 60e3, maxWaitMs: 120e3 }, opt || {}); const from = Math.max(1, Number(o.fromPage) || 1); delete o.fromPage;
+  const tours = []; let total = 0, pages = 0, err = null, done = false;
+  for (let page = from; page < from + (maxPages || 10); page++) {
+    const r = await sbJson(env, "factsCenter/eventResultList?sportId=" + encodeURIComponent(SPORT) + "&startTime=" + Math.floor(start) + "&endTime=" + Math.floor(end) + "&pageNum=" + page + "&pageSize=100", o);
+    if (!r.body) { err = r; break; } pages++;
     total = Number(r.body.data && r.body.data.totalNum) || 0;
     tours.push(...tournamentsOf(r.body));
-    if (page * 100 >= total) break;
+    if (page * 100 >= total) { done = true; break; }
   }
-  return { tournaments: tours, totalNum: total, pages, stale, error: err };
+  /* complete: every page of the window has been read (false when stopped by maxPages or an error) */
+  return { tournaments: tours, totalNum: total, pages, error: err ? err.error : null, reason: err ? err.reason : null, retryAt: err ? err.retryAt : null, complete: done && !err };
 }
 
-/* Rows that are in play: SportyBet reports them in the results list with status 3 and "set N" / break text. */
+/* In-play rows: status 3 with "set N" / break text in the results list. */
 export const IN_PLAY = /^(set \d|1st set|2nd set|3rd set|4th set|5th set|break|pause|interrupt|tiebreak|started|in progress)/i;
-export function liveOnly(tournaments) {
-  return tournaments.map((t) => Object.assign({}, t, { events: (t.events || []).filter((e) => IN_PLAY.test(String(e.matchStatus || "")) && !/ended|cancel|retired|walkover|abandon/i.test(String(e.matchStatus || ""))).map((e) => Object.assign({}, e, { status: 1, sbStatus: e.status })) })).filter((t) => t.events.length);
+export function liveOnly(tournaments, allowed) {
+  return tournaments.map((t) => Object.assign({}, t, { events: (t.events || []).filter((e) => IN_PLAY.test(String(e.matchStatus || "")) && !/ended|cancel|retired|walkover|abandon/i.test(String(e.matchStatus || "")) && (!allowed || allowed(e, t))).map((e) => Object.assign({}, e, { status: 1, sbStatus: e.status })) })).filter((t) => t.events.length);
 }
+
+/* ---------- edge cache helpers (per Cloudflare location; R2 is the shared copy) ---------- */
+async function edgeGetText(name, maxAgeMs) {
+  try { const hit = await caches.default.match(new Request("https://tn-cache.local/" + name)); if (!hit) return null; const at = Number(hit.headers.get("X-At")) || 0; if (Date.now() - at > maxAgeMs) return null; return await hit.text(); } catch (_e) { return null; }
+}
+async function edgePutText(name, text, ttlSec) {
+  try { await caches.default.put(new Request("https://tn-cache.local/" + name), new Response(text, { headers: { "Content-Type": "application/json", "X-At": String(Date.now()), "Cache-Control": "max-age=" + ttlSec } })); } catch (_e) {}
+}
+async function edgeGet(name, maxAgeMs) { const t = await edgeGetText(name, maxAgeMs); if (!t) return null; try { return JSON.parse(t); } catch (_e) { return null; } }
+async function edgePut(name, body, ttlSec) { return edgePutText(name, JSON.stringify(body), ttlSec); }
+export { edgeGet, edgePut, edgeGetText, edgePutText };

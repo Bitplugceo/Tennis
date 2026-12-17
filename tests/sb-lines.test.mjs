@@ -1,0 +1,129 @@
+/* SportyBet line mapping and the SportyBet gate, replayed on REAL SportyBet replies captured on 17 Dec 2026:
+     tests/fixtures/sb-event-77651972.json   event reply, 24 markets (Fernandez v Ambrogi, Challenger La Paz 2)
+     tests/fixtures/sb-list-186-187-189.json pcUpcomingEvents list with marketId=186,187,189 (trimmed to 5 events)
+   Run: node tests/sb-lines.test.mjs */
+import { readFileSync } from "node:fs";
+import * as L from "../worker/sb-lines.js";
+import { SbGate, sbJson, _resetLocalGate, DAILY_CAP } from "../worker/gate.js";
+
+let pass = 0, fail = 0; const failures = [];
+const ok = (n, c, d) => { if (c) pass++; else { fail++; failures.push(n + (d ? " — " + d : "")); } };
+const EV = JSON.parse(readFileSync(new URL("./fixtures/sb-event-77651972.json", import.meta.url)));
+const LIST = JSON.parse(readFileSync(new URL("./fixtures/sb-list-186-187-189.json", import.meta.url)));
+const e = EV.data || EV;
+
+/* ---- one event, every market ---- */
+const r = L.compactSbEvent(e, null);
+ok("event kept (Challenger singles, pre-match)", r.ev && r.ev.eventId === "sr:match:77651972" && r.ev.h === "Fernandez, Bruno" && r.ev.a === "Ambrogi, Luciano Emanuel");
+ok("league text exact", r.ev.league === "Challenger - ATP Challenger La Paz 2, Bolivia Men Singles", r.ev.league);
+ok("no mapping issues on the real reply", r.ev.issues.length === 0, JSON.stringify(r.ev.issues));
+const M = r.ev.main;
+ok("all 9 engine markets found", L.TN_KEYS.every((k) => M[k]), Object.keys(M).join(","));
+ok("total sets (ts) not invented", !M.ts);
+const chk = (k, line, p1, p2, mid, spec, o1, o2) => ok(`${k}: line ${line} @ ${p1}/${p2}`, M[k] && M[k].line === line && M[k].s1.odds === p1 && M[k].s2.odds === p2 && M[k].marketId === mid && M[k].specifier === spec && M[k].s1.outcomeId === o1 && M[k].s2.outcomeId === o2 && M[k].mainBy === "SportyBet main line" && !M[k].suspended, JSON.stringify(M[k]));
+chk("mw", null, 3.5, 1.27, "186", "", "4", "5");
+chk("fw", null, 2.9, 1.36, "202", "setnr=1", "4", "5");
+chk("sh", 1.5, 1.96, 1.75, "188", "hcp=1.5", "1714", "1715");
+chk("gh", 3.5, 2.1, 1.65, "187", "hcp=3.5", "1714", "1715");
+chk("tg", 22.5, 2, 1.72, "189", "total=22.5", "12", "13");
+chk("pa", 9.5, 1.78, 1.93, "190", "total=9.5", "12", "13");
+chk("pb", 12.5, 1.75, 1.96, "191", "total=12.5", "12", "13");
+chk("fh", 1.5, 2.2, 1.61, "203", "setnr=1|hcp=1.5", "1714", "1715");
+chk("ft", 9.5, 1.78, 1.97, "204", "setnr=1|total=9.5", "12", "13");
+ok("set 2 winner ignored (setnr=2)", !r.ev.all.some((l) => l.specifier === "setnr=2"));
+ok("markets 192/193/1055 ignored", !r.ev.all.some((l) => ["192", "193", "1055"].includes(l.marketId)));
+ok("alternative total lines kept (7 game totals)", r.ev.all.filter((l) => l.tnKey === "tg").length === 7);
+const negSh = r.ev.all.find((l) => l.tnKey === "sh" && l.line === -1.5);
+ok("negative set handicap kept with sign: Home (-1.5) = A -1.5", negSh && negSh.s1.odds === 5.9 && negSh.s2.odds === 1.1);
+
+/* ---- safety: wrong labels, suspended markets, inactive outcomes ---- */
+const clone = (x) => JSON.parse(JSON.stringify(x));
+const gh = clone(e.markets.find((m) => m.id === "187")); gh.outcomes[0].desc = "Home (-3.5)";
+ok("handicap whose label disagrees with the specifier is refused", L.mapMarket(gh).issue);
+const tg = clone(e.markets.find((m) => m.id === "189" && m.specifier === "total=22.5")); tg.outcomes[1].desc = "Under 23.5";
+ok("total whose label disagrees is refused", L.mapMarket(tg).issue);
+const sus = clone(e.markets.find((m) => m.id === "186")); sus.status = 2;
+let ml = L.mapMarket(sus); ok("suspended market: no prices, flagged suspended", ml.suspended && ml.s1.odds === null && ml.s2.odds === null);
+const ina = clone(e.markets.find((m) => m.id === "186")); ina.outcomes[1].isActive = 0;
+ml = L.mapMarket(ina); ok("inactive outcome: that side has no price", ml.suspended && ml.s1.odds === 3.5 && ml.s2.odds === null);
+const e2 = clone(e); e2.markets.find((m) => m.id === "189" && m.specifier === "total=22.5").status = 2;
+const m2 = L.compactSbEvent(e2, null).ev.main.tg;
+ok("main line suspended -> closest open prices (21.5 at 1.72/2.00)", m2.line === 21.5 && m2.mainBy === "closest prices (no open main line)", JSON.stringify(m2));
+const e3 = clone(e); e3.markets.filter((m) => m.id === "189").forEach((m) => { m.status = 2; });
+const m3 = L.compactSbEvent(e3, null).ev.main.tg;
+ok("all totals suspended -> main shown as suspended, no price", m3.line === 22.5 && m3.suspended && m3.mainBy === "suspended" && m3.s1.odds === null);
+const e4 = clone(e); e4.status = 1;
+ok("started match is not in the snapshot", L.compactSbEvent(e4, null).skip === "not pre-match");
+
+/* ---- leagues: ITF, doubles and simulations removed; everything else welcome ---- */
+const B = L.leagueBlockReason;
+ok("ITF category blocked", B("ITF", "ITF M15 Antalya") === "itf");
+ok("ITF tournament name blocked", B("International", "ITF W35 Monastir") === "itf");
+ok("BET_GENIUS feed blocked as ITF", B("Other", "Something", "A", "B", "BET_GENIUS") === "itf");
+ok("doubles by tournament name", B("Challenger", "ATP Challenger La Paz 2, Bolivia Men Doubles") === "doubles");
+ok("doubles by slash in names", B("ATP", "Cup", "Covato M / Voelzke G", "Brown P / Cooper S") === "doubles");
+ok("Simulated Reality blocked", B("Simulated Reality Men", "SRL Doha") === "simulated");
+ok("ATP / WTA / Challenger / WTA 125K / UTR / exhibitions allowed", ["ATP", "WTA", "Challenger", "WTA 125K", "UTR", "Exhibition", "Davis Cup", "Billie Jean King Cup"].every((c) => L.leagueAllowed(c, c + " Event Singles", "A, B", "C, D")));
+
+/* ---- the real list page -> snapshot ---- */
+const snap = L.buildSnapshot([LIST], { pages: 1, totalNum: 200 });
+ok("snapshot keeps only the 2 La Paz singles matches", snap.n === 2 && snap.events.every((x) => /Singles$/.test(x.tn)), JSON.stringify(snap.events.map((x) => x.tn)));
+ok("snapshot counts what it dropped", snap.skipped.itf === 2 && snap.skipped.doubles === 1, JSON.stringify(snap.skipped));
+ok("snapshot sorted by start time", snap.events[0].t <= snap.events[1].t);
+ok("snapshot carries meta", snap.v === 2 && snap.totalNum === 200 && snap.pages === 1 && snap.at > 0);
+const fe = L.unpackEvent(snap.events.find((x) => x.id === "sr:match:77651972"));
+ok("list: total 25.5 at status 2 is not usable", fe.all.find((l) => l.line === 25.5).suspended === true);
+ok("list: main total is the favourite 22.5", fe.main.tg.line === 22.5 && fe.main.tg.s1.odds === 2 && fe.main.tg.s2.odds === 1.72, JSON.stringify(fe.main.tg));
+ok("list: winner prices", fe.main.mw.s1.odds === 3.5 && fe.main.mw.s2.odds === 1.27);
+
+/* ---- packed form is lossless for what the engine and booking use ---- */
+const P = L.packEvent(r.ev), U = L.unpackEvent(P);
+ok("packed event under 2 KB", JSON.stringify(P).length < 2000, String(JSON.stringify(P).length));
+ok("pack/unpack round trip on every main line", L.TN_KEYS.every((k) => { const a = M[k], b = U.main[k]; return a.line === b.line && a.marketId === b.marketId && a.specifier === b.specifier && a.s1.outcomeId === b.s1.outcomeId && a.s2.outcomeId === b.s2.outcomeId && a.s1.odds === b.s1.odds && a.s2.odds === b.s2.odds && a.suspended === b.suspended && a.mainBy === b.mainBy; }));
+ok("pack/unpack keeps every alternative line", U.all.length === r.ev.all.length);
+const sh = L.sportyShape(P);
+ok("SportyBet shape for the fixture list", sh.eventId === "sr:match:77651972" && sh.homeTeamName === "Fernandez, Bruno" && sh.sport.category.tournament.name === "ATP Challenger La Paz 2, Bolivia Men Singles" && sh.status === 0);
+
+/* ---- the gate ---- */
+let calls = 0, mode = "ok"; const stamps = [];
+globalThis.fetch = async (u, o) => {
+  calls++; stamps.push(Date.now());
+  if (mode === "limited") return new Response(JSON.stringify({ bizCode: 19411, message: "Rate limit exceeded" }), { status: 200 });
+  if (mode === "blocked") return new Response("<html>Request blocked. The request could not be satisfied.</html>", { status: 403 });
+  if (o && o.method === "POST") return new Response(JSON.stringify({ bizCode: 10000, data: { shareCode: "ABC123", shareURL: "https://www.sportybet.com/?shareCode=ABC123" } }), { status: 200 });
+  return new Response(JSON.stringify({ bizCode: 10000, data: { totalNum: 0, tournaments: [] } }), { status: 200 });
+};
+globalThis.__TN_GATE_GAP_MS = 120;
+const G = new SbGate(null, {});
+await Promise.all([G.run({ path: "a" }), G.run({ path: "b" }), G.run({ path: "c" })]);
+ok("gate: three callers at once -> one at a time, gap respected", calls === 3 && stamps[1] - stamps[0] >= 115 && stamps[2] - stamps[1] >= 115, JSON.stringify(stamps.map((x) => x - stamps[0])));
+let g = await G.run({ path: "a", reuseMs: 60e3 }); const c1 = calls; g = await G.run({ path: "a", reuseMs: 60e3 });
+ok("gate: identical GET within reuse -> no new request", calls === c1 && g.reused === true);
+g = await G.run({ path: "a", reuseMs: 0 }); ok("gate: reuse 0 -> real request", calls === c1 + 1 && !g.reused);
+G.s.nextAt = Date.now() + 5000; g = await G.run({ path: "z", maxWaitMs: 1000 });
+ok("gate: caller that cannot wait gets busy, no request", g.gate === "busy" && calls === c1 + 1); G.s.nextAt = 0;
+mode = "limited"; g = await G.run({ path: "x" }); const c2 = calls;
+ok("gate: bizCode 19411 pauses everything for 10 min", g.gate === "limited" && G.s.pausedUntil - Date.now() > 9 * 60e3 && G.s.pausedUntil - Date.now() <= 10 * 60e3);
+g = await G.run({ path: "y" }); ok("gate: while paused no request is sent", g.gate === "paused" && calls === c2);
+G.s.pausedUntil = 0; g = await G.run({ path: "y" }); ok("gate: second rate limit doubles the pause (20 min)", g.gate === "limited" && G.s.pauseMs === 20 * 60e3);
+G.s.pausedUntil = 0; mode = "blocked"; g = await G.run({ path: "y" }); ok("gate: CloudFront 403 'Request blocked' also pauses (40 min)", g.gate === "limited" && G.s.pauseMs === 40 * 60e3);
+G.s.pausedUntil = 0; mode = "ok"; g = await G.run({ path: "y" }); ok("gate: a clean answer resets the backoff", g.gate === "ok" && G.s.pauseMs === 0);
+for (let i = 0; i < 6; i++) { G.s.pausedUntil = 0; G.s.pauseMs = G.s.pauseMs ? G.s.pauseMs * 2 : 10 * 60e3; }
+G.s.pauseMs = 3 * 3600e3; mode = "limited"; await G.run({ path: "q" }); ok("gate: pause never longer than 4 h", G.s.pauseMs === 4 * 3600e3);
+G.s.pausedUntil = 0; G.s.pauseMs = 0; mode = "ok";
+G.s.count = DAILY_CAP; const c3 = calls; g = await G.run({ path: "cap" }); ok("gate: daily ceiling never exceeded", g.gate === "cap" && calls === c3);
+G.s.day = "2000-01-01"; g = await G.run({ path: "cap" }); ok("gate: new day resets the count", g.gate === "ok" && G.s.count === 1);
+g = await G.run({ path: "orders/share", method: "POST", body: "{}", reuseMs: 60e3 }); const c4 = calls; await G.run({ path: "orders/share", method: "POST", body: "{}", reuseMs: 60e3 });
+ok("gate: a booking POST is never answered from memory", calls === c4 + 1);
+/* storage survives a restart (Durable Object storage) */
+const store = new Map(); const st = { storage: { get: async (k) => store.get(k), put: async (k, v) => { store.set(k, JSON.parse(JSON.stringify(v))); } } };
+const G1 = new SbGate(st, {}); mode = "limited"; await G1.run({ path: "p" });
+const G2 = new SbGate(st, {}); mode = "ok"; const c5 = calls; g = await G2.run({ path: "p2" });
+ok("gate: a pause survives a restart", g.gate === "paused" && calls === c5);
+/* sbJson: business errors are errors, never data */
+_resetLocalGate(); mode = "limited"; let j = await sbJson({}, "factsCenter/x");
+ok("sbJson: rate limit -> error, no body", !j.body && j.error === "gate_limited");
+_resetLocalGate(); mode = "ok"; j = await sbJson({}, "factsCenter/x"); ok("sbJson: ok -> body", j.body && j.body.bizCode === 10000);
+
+console.log(`sb-lines + gate tests: ${pass} passed, ${fail} failed`);
+if (fail) { failures.forEach((x) => console.log("  FAIL " + x)); process.exitCode = 1; }

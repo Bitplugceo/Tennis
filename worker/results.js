@@ -8,6 +8,8 @@ export const MARKET_KEYS = ["mw", "tg", "gh", "pa", "pb", "sh", "ts", "fw", "ft"
 const AB = new Set(["mw", "gh", "sh", "fw", "fh"]);
 
 export function normName(n) { return String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
+/* Order-insensitive name key: "Djokovic, Novak" and "Novak Djokovic" give the same key ("djokovic novak"). */
+export function nameKey(n) { return normName(n).split(" ").filter(Boolean).sort().join(" "); }
 export const isDoubles = (h, a) => /\//.test(String(h || "") + String(a || ""));
 export const isSimulated = (cat) => /simulated/i.test(String(cat || ""));
 export function genderOf(cat, tour) {
@@ -104,7 +106,7 @@ export function ledgerResultOf(row) {
 /* History row in the shape the page's loadPlayerHistory reads from /tn/history. */
 export function historyRow(row) {
   const f = finalOf(row); if (!f) return null;
-  return { id: row.id, t: row.t, lg: row.cat + " - " + row.tn, category: row.cat, h: row.h, a: row.a, s: f.sets, gender: genderOf(row.cat, row.tn), bestOf: f.bestOf };
+  return { id: row.id, t: row.t, lg: row.cat + " - " + row.tn, category: row.cat, h: row.h, a: row.a, hid: row.hid || null, aid: row.aid || null, s: f.sets, gender: genderOf(row.cat, row.tn), bestOf: f.bestOf };
 }
 
 /* Category stats in the TN_DATA.cats shape, on the best-of-3 tiebreak-set basis the page calibrates on
@@ -146,7 +148,7 @@ export function fitRatings(rows, opt) {
   rows.forEach((row) => {
     if (isDoubles(row.h, row.a) || isSimulated(row.cat)) return; const f = finalOf(row); if (!f) return;
     const g = genderOf(row.cat, row.tn) || "x"; const P = pools.get(g) || { m: [], idx: new Map(), names: [] }; pools.set(g, P);
-    const id = (nm) => { const k = normName(nm); if (!P.idx.has(k)) { P.idx.set(k, P.names.length); P.names.push(nm); } return P.idx.get(k); };
+    const id = (nm) => { const k = nameKey(nm); if (!P.idx.has(k)) { P.idx.set(k, P.names.length); P.names.push(nm); } return P.idx.get(k); };
     P.m.push([id(row.h), id(row.a), Math.log((f.gA + 0.5) / (f.gB + 0.5))]);
   });
   const out = {};
@@ -159,5 +161,5 @@ export function fitRatings(rows, opt) {
   return out;
 }
 
-/* Player history shard: 32 shards keyed by a hash of the normalised name. */
-export function shardOf(name) { const k = normName(name); let h = 2166136261; for (let i = 0; i < k.length; i++) { h ^= k.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 32).toString().padStart(2, "0"); }
+/* Player history shard: 32 shards keyed by a hash of the order-insensitive name key (or an "id:<competitor id>" key). */
+export function shardOf(name) { const k = /^id:/.test(String(name)) ? String(name) : nameKey(name); let h = 2166136261; for (let i = 0; i < k.length; i++) { h ^= k.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 32).toString().padStart(2, "0"); }

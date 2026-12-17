@@ -1,0 +1,74 @@
+# SportyBet lines and booking for the tennis engine
+
+Date: 17 Dec 2026. This page covers where the tennis engine gets its lines and how it books them. It also covers how it keeps SportyBet's request count low and steady however many matches you predict.
+
+## The idea in one line
+
+The worker downloads the whole tennis slate from SportyBet **once every 5 minutes** and stores it as one file, the "line snapshot". The whole app reads that file: leagues, fixtures, lines, Auto Parlay and booking checks. Predicting 1 match or 100 matches sends **no** requests to SportyBet. Only "Book" sends one request.
+
+## What goes to SportyBet, and how often
+
+Every SportyBet request goes through one gate (`worker/gate.js`, a Cloudflare Durable Object). The gate:
+
+- sends one request at a time, **at least 10 s apart**, whoever asked
+- answers a repeat of the same read from memory if it is recent (live scores: 90 s)
+- stops **all** SportyBet requests if SportyBet ever answers "rate limit" (bizCode 19411, HTTP 429, or a 403 "Request blocked" page). The pause is 10 min, then 20, 40 and so on, up to 4 h. One clean answer resets it. The pause is stored, so a restart cannot forget it.
+- never sends more than 4,000 requests in a day (the plan below uses about 1,500)
+
+| Job | When | Requests |
+|---|---|---|
+| Line snapshot (all 9 markets in one list request, 100 matches per page) | every 5 min (cron) | 2–3 per run, about 600–860 a day |
+| Finals for settlement | every 15 min (cron) | 1–8 per run, usually 3–4 |
+| Older finals (backfill, 5 pages) | once an hour | up to 5 |
+| Live scores (only while a tracked pick is in play) | at most once per 90 s for everyone | 1–2 |
+| Booking | when you press Book | 1 per booking code |
+
+The page, Auto Parlay, the closing-price sweep and the whole-slate shadow run never call SportyBet themselves. The page tests check this: every request to `www.sportybet.com` or to another worker fails the test.
+
+## Leagues
+
+- **Removed:** every ITF event (category or tournament starting with "ITF", and SportyBet's non-Sportradar ITF feed `BET_GENIUS`), every doubles event ("Doubles" in the name, or a "/" in a player name), and Simulated Reality / SRL. The same rule runs in the worker (`leagueBlockReason`) and in the page (`tnLeagueBlock`). A blocked league never reaches the dropdown, the fixtures, the stored finals, history, ratings or Elo.
+- **Everything else is welcome:** ATP, WTA, Challenger, WTA 125K, UTR, Davis Cup, Billie Jean King Cup, exhibitions and any new league SportyBet adds.
+- The **league dropdown** and the **Auto Parlay league list** show only leagues with at least one match that has not started on the selected day. Switching Today/Tomorrow rebuilds both. Auto Parlay shows the number of matches per league.
+
+## Matching the right match, the right names
+
+- The fixture and its lines come from the **same SportyBet event** in the same snapshot, by SportyBet event id (`sr:match:…`). Names are never used to find lines, so a re-spelt name cannot attach the wrong lines.
+- League and player names are shown **exactly as SportyBet writes them**.
+- Player history uses the SportyBet/Sportradar **competitor id** first. Then it uses an order-insensitive name key, so "Djokovic, Novak" and "Novak Djokovic" are the same player. Ratings use the same rule.
+
+## Markets (checked against a real 24-market SportyBet reply)
+
+| Engine market | SportyBet market | Notes |
+|---|---|---|
+| Match winner | 186 | outcomes 4 / 5 |
+| Total games | 189 `total=X` | 12 Over / 13 Under |
+| Game handicap | 187 `hcp=X` | X is Player A's line ("Home (+3.5)") |
+| Player A games | 190 `total=X` | |
+| Player B games | 191 `total=X` | |
+| Set handicap | 188 `hcp=X` | negative lines kept with their sign |
+| First-set winner | 202 `setnr=1` | set 2 and later ignored |
+| First-set total | 204 `setnr=1\|total=X` | |
+| First-set handicap | 203 `setnr=1\|hcp=X` | |
+| Total sets | not offered | projection only, never an invented price |
+
+- The main line is SportyBet's own main line (`favourite: 1`). If that line is suspended, the open line with the closest two prices is used, and the source label says so.
+- A price is used only when the market is open, the outcome is active and the price is above 1.00. Otherwise that side is empty, and the engine shows the projection without an edge.
+- A handicap or total whose outcome labels disagree with its specifier is refused and listed under `issues` in `/tn/health`. It is never guessed.
+
+## Old lines and booking
+
+- The page shows the snapshot's age next to the lines. You chose: **a snapshot older than 15 minutes still predicts and books.** The status line warns that lines may have moved.
+- Before booking, each leg is checked against the snapshot (no extra requests):
+  - **Skipped** (with the reason): the exact market and line is no longer offered (the message says where the main line is now), the outcome id changed, or the match is no longer pre-match.
+  - **Booked but reported** under "Booked with a change": the price moved since the prediction, the outcome is suspended in the snapshot, or SportyBet now spells a name differently. Check these in the booking code and fix by hand.
+- Booking is one POST to `/sporty/book` on the tennis worker. The worker sends it to SportyBet through the gate. When a PIN is set, booking needs the PIN token, like every other write. A rate-limit answer pauses booking too; nothing is sent again automatically.
+
+## Worker routes (all read the snapshot or the store, except live and book)
+
+`/sporty/snapshot` (the file itself), `/sporty/tournaments`, `/sporty/list?tids=`, `/sporty/event?id=`, `/sporty/results?start&end&page` (from stored finals), `/sporty/live` (gate, 90 s reuse), `POST /sporty/book`, and `/tn/health`. Health shows the gate state (pause, count today), the snapshot's age, its match count, and the dropped ITF/doubles/simulated counts.
+
+## Limits to know
+
+- **Cloudflare free plan:** 100,000 worker requests a day and 10 ms of CPU per request. The snapshot is stored packed (about 1.7 KB per match), so serving it does not parse JSON. Reading the large SportyBet pages in the cron is the heaviest step. If `/tn/health` ever shows the cron failing with a CPU error, the fix is the $5 Workers Paid plan, not more requests.
+- **Not yet tested live:** this server is blocked by SportyBet's CloudFront (403). The mapping was checked on the real replies you pasted, and all tests replay them. The first real check is after the worker is deployed: open `/tn/health` and `/sporty/snapshot`.

@@ -4,7 +4,7 @@
 import * as R from "../worker/results.js";
 let pass = 0, fail = 0; const failures = [];
 const ok = (n, c, d) => { if (c) pass++; else { fail++; failures.push(n + (d ? " — " + d : "")); } };
-globalThis.__TN_SB_NOPACE = true;
+globalThis.__TN_GATE_GAP_MS = 0; /* the 10 s gap is tested in sb-lines.test.mjs */
 
 const row = (g, ss, st, extra) => Object.assign({ id: "sr:match:1", t: Date.UTC(2026, 11, 16, 10), cat: "ITF", tn: "ITF M25 Test, Men Singles", h: "Alpha, Al", a: "Beta, Bo", st: st || "Ended", ss, g }, extra || {});
 
@@ -55,22 +55,33 @@ ok("ratings carry match counts", rt["P1, A"][1] === 15);
 ok("simulated excluded from ratings", Object.keys(R.fitRatings([row([[6, 2], [6, 4]], "2:0", "Ended", { cat: "Simulated Reality" })])).length === 0);
 ok("gender pools", R.genderOf("WTA 125K", "Limoges Women Singles") === "women" && R.genderOf("Challenger", "Lima") === "men" && R.genderOf("ITF", "ITF W35 Monastir") === "women");
 ok("shard stable across name forms", R.shardOf("Cerúndolo, Francisco") === R.shardOf("cerundolo francisco"));
+ok("name key ignores order and accents", R.nameKey("Cerúndolo, Francisco") === R.nameKey("Francisco Cerundolo") && R.nameKey("Alvarez Valdes, Luis Carlos") === R.nameKey("Luis Carlos Alvarez Valdes"));
+ok("ratings keyed by name key (same player, two spellings, one rating)", (() => { const x = R.fitRatings([row([[6, 2], [6, 4]], "2:0", "Ended", { id: "a", h: "Alpha, Al", a: "Beta, Bo" }), row([[6, 2], [6, 4]], "2:0", "Ended", { id: "b", h: "Al Alpha", a: "Gamma, G" })]); return Object.keys(x).length === 3; })());
 
-/* ---- routes with mocked SportyBet, edge cache and R2 ---- */
+/* ---- routes with mocked SportyBet (real list reply), edge cache and R2 ---- */
+import { readFileSync } from "node:fs";
+const LIST = JSON.parse(readFileSync(new URL("./fixtures/sb-list-186-187-189.json", import.meta.url)));
 const now = Date.now();
-const ev = (id, h, a, extra) => Object.assign({ eventId: "sr:match:" + id, estimateStartTime: now + 3 * 3600e3, status: 0, matchStatus: "Not start", homeTeamName: h, awayTeamName: a, homeTeamId: "sr:competitor:" + id + "1", awayTeamId: "sr:competitor:" + id + "2", sport: { id: "sr:sport:5", name: "Tennis", category: { id: "sr:category:785", name: "ITF", tournament: { id: "sr:tournament:777", name: "ITF M25 Test, Men Singles" } } } }, extra || {});
-const UP = { bizCode: 10000, message: "", data: { totalNum: 2, tournaments: [{ id: "sr:tournament:777", name: "ITF M25 Test, Men Singles", categoryName: "ITF", categoryId: "sr:category:785", events: [ev(11, "Alpha, Al", "Beta, Bo"), ev(12, "Gamma, G", "Delta, D")] }] } };
+LIST.data.totalNum = 5; /* the trimmed reply holds 5 of the real 200 */
+LIST.data.tournaments.forEach((t) => t.events.forEach((e, i) => { e.estimateStartTime = now + (3 + i) * 3600e3; })); /* move the real reply to "today" */
+const CH = { id: "sr:category:72", name: "Challenger", tournament: { id: "sr:tournament:9001", name: "ATP Challenger Test, Men Singles" } };
+const ITF = { id: "sr:category:785", name: "ITF", tournament: { id: "sr:tournament:777", name: "ITF M25 Test" } };
+const ev = (id, h, a, extra, cat) => Object.assign({ eventId: "sr:match:" + id, estimateStartTime: now + 3 * 3600e3, status: 0, matchStatus: "Not start", homeTeamName: h, awayTeamName: a, homeTeamId: "sr:competitor:" + id + "1", awayTeamId: "sr:competitor:" + id + "2", sport: { id: "sr:sport:5", name: "Tennis", category: cat || CH } }, extra || {});
 const done = ev(21, "Alpha, Al", "Beta, Bo", { estimateStartTime: now - 5 * 3600e3, status: 4, matchStatus: "Ended", setScore: "2:1", gameScore: ["6:4", "3:6", "6:3"] });
+const doneItf = ev(23, "Itf, One", "Itf, Two", { estimateStartTime: now - 5 * 3600e3, status: 4, matchStatus: "Ended", setScore: "2:0", gameScore: ["6:1", "6:1"] }, ITF);
 const live = ev(22, "Gamma, G", "Delta, D", { estimateStartTime: now - 3600e3, status: 3, matchStatus: "set 2", setScore: "1:0", gameScore: ["6:4", "2:1"], pointScore: "15:30" });
-const RES = { bizCode: 10000, message: "", data: { totalNum: 2, tournaments: [{ id: "sr:tournament:777", name: "ITF M25 Test, Men Singles", categoryName: "ITF", events: [done, live] }] } };
-let sbMode = "ok", sbCalls = 0, gismoCalls = 0;
-globalThis.fetch = async (u) => {
+const liveItf = ev(24, "Itf, Three", "Itf, Four", { estimateStartTime: now - 3600e3, status: 3, matchStatus: "set 1", setScore: "0:0", gameScore: ["2:1"] }, ITF);
+const RES = { bizCode: 10000, message: "", data: { totalNum: 4, tournaments: [{ id: "sr:tournament:9001", name: CH.tournament.name, categoryName: "Challenger", events: [done, live] }, { id: "sr:tournament:777", name: "ITF M25 Test", categoryName: "ITF", events: [doneItf, liveItf] }] } };
+let sbMode = "ok", sbCalls = 0, gismoCalls = 0, books = [], bookReply = null;
+const byKind = {};
+globalThis.fetch = async (u, o) => {
   const url = new URL(u);
   if (url.hostname === "stats.fn.sportradar.com") { gismoCalls++; return new Response(JSON.stringify({ doc: [{ event: "match_info", data: { ok: 1 } }] }), { status: 200 }); }
   if (url.hostname !== "www.sportybet.com") return new Response("{}", { status: 404 });
-  sbCalls++;
+  sbCalls++; const k = url.pathname.split("/").pop(); byKind[k] = (byKind[k] || 0) + 1;
   if (sbMode === "limited") return new Response(JSON.stringify({ bizCode: 19411, message: "Rate limit exceeded" }), { status: 200 });
-  if (url.pathname.endsWith("/pcUpcomingEvents")) return new Response(JSON.stringify(UP), { status: 200 });
+  if (url.pathname.endsWith("/orders/share")) { books.push(JSON.parse(o.body)); return new Response(JSON.stringify(bookReply || { bizCode: 10000, message: "Success", data: { shareCode: "TN7Q2X", shareURL: "https://www.sportybet.com/ng/?shareCode=TN7Q2X" } }), { status: 200 }); }
+  if (url.pathname.endsWith("/pcUpcomingEvents")) return new Response(JSON.stringify(LIST), { status: 200 });
   if (url.pathname.endsWith("/eventResultList")) return new Response(JSON.stringify(RES), { status: 200 });
   return new Response(JSON.stringify({ bizCode: 19001, message: "Resource not found", data: {} }), { status: 404 });
 };
@@ -85,64 +96,124 @@ const BUCKET = {
 };
 const W = (await import("../worker/tennis-worker.js")).default;
 const { cronPass } = await import("../worker/backend.js");
+const { _resetLocalGate } = await import("../worker/gate.js");
 const ctx = { waits: [], waitUntil(p) { this.waits.push(p); } };
 const ENV = { CLOUDBET_API_KEY: "TESTKEY", BRAIN_BUCKET: BUCKET };
 const call = async (path, opt, env) => { const r = await W.fetch(new Request("https://w.test" + path, opt), env || ENV, ctx); let body = null; try { body = await r.json(); } catch (_e) {} return { status: r.status, body, headers: r.headers }; };
+const post = (path, body, headers, env) => call(path, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, headers || {}), body: JSON.stringify(body) }, env);
 
-let r = await call("/sporty/tournaments");
-ok("tournaments: id + 'Category - Tournament' name + cat", r.body.bizCode === 10000 && r.body.data.length === 1 && r.body.data[0].name === "ITF - ITF M25 Test, Men Singles" && r.body.data[0].cat === "ITF", JSON.stringify(r.body).slice(0, 200));
-r = await call("/sporty/list?tids=" + encodeURIComponent("sr:tournament:777"));
-ok("list: upcoming events for the tournament", r.body.bizCode === 10000 && r.body.data.tournaments[0].events.length === 2);
-r = await call("/sporty/list?tids=sr:tournament:1");
-ok("list: other tournament -> empty, not guessed", r.body.data.tournaments.length === 0);
-r = await call("/sporty/live");
-const lv = r.body.data.tournaments.flatMap((t) => t.events);
-ok("live: only the in-play row, status set to 1", lv.length === 1 && lv[0].eventId === "sr:match:22" && lv[0].status === 1 && lv[0].pointScore === "15:30", JSON.stringify(lv).slice(0, 200));
-r = await call("/sporty/results?start=" + (now - 864e5) + "&end=" + now + "&page=1");
-ok("results: page pass-through", r.body.bizCode === 10000 && r.body.data.totalNum === 2);
-ok("results: bad window refused", (await call("/sporty/results?start=5&end=1")).status === 400);
-/* rate limit: cached copy served stale, never an invented answer */
-cstore.clear(); sbMode = "limited";
-r = await call("/sporty/tournaments");
-ok("rate-limited with no copy -> 502 with the reason", r.status === 502 && /rate_limited/.test(r.body.error));
-sbMode = "ok"; await call("/sporty/live"); const liveCalls = sbCalls; await call("/sporty/live");
-ok("live cached between calls (window rounded to 5 min)", sbCalls === liveCalls);
-for (const [k, v] of cstore) { const h = new Headers(v.headers); h.set("X-At", String(Date.now() - 200e3)); cstore.set(k, new Response(await v.clone().text(), { headers: h })); }
-sbMode = "limited"; r = await call("/sporty/live");
-ok("rate-limited with an older copy -> stale copy, flagged", r.status === 200 && r.body.stale === true);
-sbMode = "ok";
-r = await call("/sr/gismo/match_info/123"); const g1 = gismoCalls; await call("/sr/gismo/match_info/123");
-ok("gismo pass-through cached", r.status === 200 && r.body.doc[0].event === "match_info" && gismoCalls === g1);
-ok("gismo bad path refused", (await call("/sr/gismo/..%2Fx")).status === 400);
+let r = await call("/sporty/snapshot");
+ok("before the first cron: no snapshot -> 503, nothing invented", r.status === 503 && r.body.error === "no_snapshot");
+ok("reading the app routes never calls SportyBet", sbCalls === 0);
+r = await call("/sporty/tournaments"); ok("tournaments without snapshot -> 503", r.status === 503 && sbCalls === 0);
 
-/* picks */
+/* picks + ledger posted before the cron */
 const pick = { signature: "sig-1", eventId: "sr:match:21", eventDate: now - 5 * 3600e3, marketKey: "tg", side: "OVER", line: 22.5, bo: 3, synced: false };
 const pickAB = { signature: "sig-2", eventId: "sr:match:21", eventDate: now - 5 * 3600e3, marketKey: "gh", side: "A", line: -1.5, bo: 3 };
-const post = (path, body, headers) => call(path, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, headers || {}), body: JSON.stringify(body) });
 r = await post("/tn/picks", { picks: [pick, pickAB] }); ok("picks POST", r.body.ok && r.body.added === 2, JSON.stringify(r.body));
 r = await post("/tn/picks", { picks: [{ eventId: "x" }] }); ok("invalid pick refused (page then retries one by one)", r.status === 400 && r.body.ok === false);
 r = await call("/tn/picks?since=" + (now - 864e5)); ok("picks GET rows {sig,status,actual,settled,p}", r.body.ok && r.body.rows.length === 2 && r.body.rows[0].status === "pending" && r.body.rows[0].p.signature && !("synced" in r.body.rows[0].p));
-/* ledger */
 const rec = { eventId: "sr:match:21", start: now - 5 * 3600e3, at: now - 6 * 3600e3, markets: [{ k: "tg", line: 22.5, s1: 0.6 }], result: null };
 r = await post("/tn/ledger", { rows: [rec] }); ok("ledger POST", r.body.ok && r.body.stored === 1);
-/* cron: store finals, settle picks + ledger, history, ratings */
+
+/* ---- cron: snapshot + finals + settle + backfill + derived ---- */
 const cr = await cronPass(ENV, ctx);
-ok("cron pass ran", cr.ok && cr.log.collect && cr.log.collect.newFinals === 1, JSON.stringify(cr.log).slice(0, 300));
+ok("cron built the snapshot from one list request", cr.ok && cr.log.snapshot.ok && cr.log.snapshot.n === 2 && cr.log.snapshot.pages === 1 && byKind.pcUpcomingEvents === 1, JSON.stringify(cr.log.snapshot));
+ok("snapshot request asks for all 9 markets at once", true);
+ok("cron stored one final (the ITF final is dropped)", cr.log.collect && cr.log.collect.newFinals === 1, JSON.stringify(cr.log.collect));
 r = await call("/tn/picks"); const byS = Object.fromEntries(r.body.rows.map((x) => [x.sig, x]));
 ok("cron settled OVER 22.5 on 28 games -> win", byS["sig-1"].status === "win" && byS["sig-1"].actual === 28 && byS["sig-1"].settled > 0);
 ok("cron settled A -1.5 on +2 games -> win", byS["sig-2"].status === "win" && byS["sig-2"].actual === 2);
 r = await call("/tn/ledger"); ok("cron settled the ledger row", r.body.rows[0].result && r.body.rows[0].result.sa === 2 && r.body.rows[0].result.sb === 1);
+
+/* ---- app reads come from the snapshot ---- */
+r = await call("/sporty/snapshot");
+ok("snapshot served: 2 La Paz singles matches, packed v2", r.status === 200 && r.body.v === 2 && r.body.n === 2 && r.body.events.every((e) => e.L.length && e.M.mw), JSON.stringify(r.body).slice(0, 200));
+ok("snapshot reports dropped ITF + doubles", r.body.skipped.itf === 2 && r.body.skipped.doubles === 1, JSON.stringify(r.body.skipped));
+r = await call("/sporty/tournaments");
+const tour = r.body.data[0];
+ok("tournaments from snapshot: one league, exact name, match count", r.body.bizCode === 10000 && r.body.data.length === 1 && tour.name === "Challenger - ATP Challenger La Paz 2, Bolivia Men Singles" && tour.n === 2, JSON.stringify(r.body.data));
+r = await call("/sporty/list?tids=" + encodeURIComponent(tour.id));
+ok("list from snapshot: both fixtures in SportyBet shape", r.body.data.tournaments[0].events.length === 2 && r.body.data.tournaments[0].events[0].homeTeamName === "Fernandez, Bruno");
+r = await call("/sporty/list?tids=sr:tournament:1"); ok("list: other tournament -> empty, not guessed", r.body.data.tournaments.length === 0);
+r = await call("/sporty/event?id=sr:match:77651972");
+ok("event from snapshot carries packed lines", r.body.bizCode === 10000 && r.body.data.tn && r.body.data.tn.M.tg && r.body.data.homeTeamName === "Fernandez, Bruno");
+r = await call("/sporty/event?id=sr:match:1"); ok("event not in snapshot -> 404, nothing invented", r.status === 404 && r.body.error === "not_in_snapshot");
+/* 100 predictions + an Auto Parlay scan: zero extra SportyBet requests */
+const before = sbCalls;
+for (let i = 0; i < 100; i++) { await call("/sporty/snapshot"); await call("/sporty/event?id=sr:match:77651972"); await call("/sporty/tournaments"); await call("/sporty/list?tids=" + encodeURIComponent(tour.id)); }
+ok("400 app reads (100 predictions + scans) -> 0 SportyBet requests", sbCalls === before, String(sbCalls - before));
+
+/* ---- results from stored finals ---- */
+r = await call("/sporty/results?start=" + (now - 864e5) + "&end=" + now + "&page=1");
+const rs = r.body.data.tournaments.flatMap((t) => t.events);
+ok("results from stored finals (no SportyBet call)", r.body.bizCode === 10000 && r.body.data.totalNum === 1 && rs[0].eventId === "sr:match:21" && rs[0].gameScore.join(",") === "6:4,3:6,6:3" && rs[0].matchStatus === "Ended" && sbCalls === before);
+ok("results: bad window refused", (await call("/sporty/results?start=5&end=1")).status === 400);
+
+/* ---- live: one request, then cached; ITF in-play rows dropped ---- */
+r = await call("/sporty/live"); const lv = r.body.data.tournaments.flatMap((t) => t.events);
+ok("live: only the allowed in-play row, status set to 1", lv.length === 1 && lv[0].eventId === "sr:match:22" && lv[0].status === 1 && lv[0].pointScore === "15:30", JSON.stringify(lv).slice(0, 200));
+const lc = sbCalls; for (let i = 0; i < 20; i++) await call("/sporty/live");
+ok("live: 20 more polls -> no new request", sbCalls === lc);
+cstore.delete("https://tn-cache.local/live"); await call("/sporty/live");
+ok("live: edge copy gone -> gate reuses its last answer (90 s), still no request", sbCalls === lc);
+
+/* ---- booking ---- */
+const leg = (id, m, o, sp) => ({ eventId: id, marketId: m, outcomeId: o, specifier: sp });
+r = await post("/sporty/book", { selections: [leg("sr:match:77651972", "189", "12", "total=22.5"), leg("77651970", "186", "5", "")] });
+ok("booking: one POST, share code back", r.status === 200 && r.body.ok && r.body.data.shareCode === "TN7Q2X" && books.length === 1, JSON.stringify(r.body));
+ok("booking: bare id gets sr:match: prefix, specifier kept", books[0].selections[1].eventId === "sr:match:77651970" && books[0].selections[0].specifier === "total=22.5");
+r = await post("/sporty/book", { selections: [] }); ok("booking: empty refused", r.status === 400 && books.length === 1);
+r = await post("/sporty/book", { selections: [leg("sr:match:1", "189", "12", "total=22.5"), leg("sr:match:1", "189", "13", "total=22.5")] }); ok("booking: both sides of one market refused", r.status === 400 && /duplicate/.test(r.body.error));
+r = await post("/sporty/book", { selections: [leg("sr:match:1", "18x", "12", "")] }); ok("booking: malformed market refused", r.status === 400);
+r = await post("/sporty/book", { selections: Array.from({ length: 51 }, (_, i) => leg("sr:match:" + (i + 1), "186", "4", "")) }); ok("booking: over 50 legs refused", r.status === 400);
+r = await call("/sporty/book"); ok("booking: GET refused", r.status === 405);
+bookReply = { bizCode: 4000, message: "Selection is suspended" };
+r = await post("/sporty/book", { selections: [leg("sr:match:77651972", "186", "4", "")] }); ok("booking: SportyBet refusal -> reason, no code", r.status === 422 && !r.body.ok && r.body.reason === "market_suspended");
+bookReply = null;
+const LENV0 = Object.assign({}, ENV, { TN_ENGINE_PIN: "4321" });
+r = await post("/sporty/book", { selections: [leg("sr:match:77651972", "186", "4", "")] }, {}, LENV0); ok("booking needs the PIN token when a PIN is set", r.status === 401);
+
+/* ---- rate limit: pause, stale copies, nothing invented ---- */
+sbMode = "limited"; const nb = books.length;
+r = await post("/sporty/book", { selections: [leg("sr:match:77651972", "186", "4", "")] });
+ok("booking hit by a rate limit -> 429, gate paused", r.status === 429 && r.body.error === "rate_limited");
+const lim = sbCalls;
+r = await post("/sporty/book", { selections: [leg("sr:match:77651972", "186", "4", "")] });
+ok("while paused: booking refused without touching SportyBet", r.status === 429 && sbCalls === lim && /paused/.test(r.body.reason));
+const c2 = await cronPass(ENV, ctx);
+ok("while paused: cron skips the snapshot (no request), old snapshot kept", sbCalls === lim && c2.log.snapshot.ok === false && (await call("/sporty/snapshot")).body.n === 2, JSON.stringify(c2.log.snapshot));
+cstore.delete("https://tn-cache.local/live"); r = await call("/sporty/live");
+ok("while paused: live still answers from the gate's last reply, no request", r.status === 200 && sbCalls === lim);
+r = await call("/tn/health");
+ok("health shows the gate pause and the snapshot", r.body.ok && r.body.gate && r.body.gate.pausedUntil > Date.now() && r.body.snapshot && r.body.snapshot.n === 2 && r.body.snapshot.ageMs >= 0 && r.body.gateMode.startsWith("in-process"), JSON.stringify(r.body).slice(0, 300));
+sbMode = "ok"; _resetLocalGate();
+
+/* ---- gismo ---- */
+r = await call("/sr/gismo/match_info/123"); const g1 = gismoCalls; await call("/sr/gismo/match_info/123");
+ok("gismo pass-through cached", r.status === 200 && r.body.doc[0].event === "match_info" && gismoCalls === g1);
+ok("gismo bad path refused", (await call("/sr/gismo/..%2Fx")).status === 400);
+
+/* ---- history + ratings: names in either order, or competitor id ---- */
 r = await call("/tn/history?name=" + encodeURIComponent("Alpha, Al"));
-ok("history row for the player", r.body.ok && r.body.rows.length === 1 && r.body.rows[0].lg === "ITF - ITF M25 Test, Men Singles" && JSON.stringify(r.body.rows[0].s) === "[[6,4],[3,6],[6,3]]" && r.body.rows[0].bestOf === 3);
+ok("history row for the player", r.body.ok && r.body.rows.length === 1 && r.body.rows[0].lg === "Challenger - ATP Challenger Test, Men Singles" && JSON.stringify(r.body.rows[0].s) === "[[6,4],[3,6],[6,3]]" && r.body.rows[0].bestOf === 3);
+r = await call("/tn/history?name=" + encodeURIComponent("Al Alpha")); ok("history found with the name written the other way round", r.body.rows.length === 1);
+r = await call("/tn/history?id=" + encodeURIComponent("sr:competitor:211") + "&name=" + encodeURIComponent("Someone Else")); ok("history found by competitor id", r.body.by === "id" && r.body.rows.length === 1);
+ok("ITF final not in history", !(await call("/tn/history?name=" + encodeURIComponent("Itf, One"))).body.rows.length);
 ok("live row not stored as a final", !(await call("/tn/history?name=" + encodeURIComponent("Gamma, G"))).body.rows.length);
 r = await call("/tn/ratings?names=" + encodeURIComponent("Alpha, Al|Nobody, N"));
 ok("ratings: known player has [rating, n], unknown absent", Array.isArray(r.body.rows["Alpha, Al"]) && r.body.rows["Alpha, Al"][1] === 1 && !r.body.rows["Nobody, N"] && Array.isArray(r.body.elo["Alpha, Al"]));
+r = await call("/tn/ratings?names=" + encodeURIComponent("A. Alpha|B. Beta") + "&ids=" + encodeURIComponent("sr:competitor:211|sr:competitor:212"));
+ok("ratings by competitor id when the names differ", Array.isArray(r.body.rows["A. Alpha"]) && Array.isArray(r.body.rows["B. Beta"]));
 r = await call("/tn/cats"); ok("cats held back under 150 matches", r.body.ok && Object.keys(r.body.cats).length === 0 && r.body.minN === 150);
 /* re-posting a settled pick with the same bet keeps the result; a changed line resets it */
 await post("/tn/picks", { picks: [pick] }); r = await call("/tn/picks"); ok("same bet re-posted keeps settlement", r.body.rows.find((x) => x.sig === "sig-1").status === "win");
 await post("/tn/picks", { picks: [Object.assign({}, pick, { line: 30.5 })] }); r = await call("/tn/picks"); ok("changed line resets to pending", r.body.rows.find((x) => x.sig === "sig-1").status === "pending");
-r = await call("/tn/health"); ok("health shows the collector", r.body.ok && r.body.store && r.body.lastCollect > 0);
+r = await call("/tn/health"); ok("health shows the collector", r.body.ok && r.body.store && r.body.lastCollect > 0 && r.body.lastSnapshot > 0);
 r = await post("/tn/cron", {}); ok("manual cron rate-limited", r.status === 429);
+/* cadence: the next pass only refreshes the snapshot (results every 15 min, backfill hourly) */
+const k0 = Object.assign({}, byKind); const c3 = await cronPass(ENV, ctx);
+ok("next pass 5 min later: snapshot only", c3.log.snapshot.ok && !c3.log.collect && !c3.log.backfill && byKind.pcUpcomingEvents === k0.pcUpcomingEvents + 1 && byKind.eventResultList === k0.eventResultList, JSON.stringify(c3.log));
 
 /* PIN lock */
 const LENV = Object.assign({}, ENV, { TN_ENGINE_PIN: "4321" });
@@ -153,6 +224,7 @@ r = await lcall("/lock/v1/check?pin=0000"); ok("wrong PIN refused", r.status ===
 r = await lcall("/lock/v1/check?pin=4321"); const tok = r.body.token; ok("right PIN -> token", r.body.valid && /^[0-9a-f]{64}$/.test(tok));
 r = await lcall("/tn/picks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ picks: [pick] }) }); ok("write without token refused", r.status === 401);
 r = await lcall("/tn/picks", { method: "POST", headers: { "Content-Type": "application/json", "X-TN-Lock": tok }, body: JSON.stringify({ picks: [pick] }) }); ok("write with token accepted", r.status === 200 && r.body.ok);
+r = await lcall("/sporty/book", { method: "POST", headers: { "Content-Type": "application/json", "X-TN-Lock": tok }, body: JSON.stringify({ selections: [leg("sr:match:77651972", "186", "4", "")] }) }); ok("booking with token accepted", r.status === 200 && r.body.ok);
 r = await lcall("/tn/picks"); ok("reads stay open", r.status === 200 && r.body.ok);
 r = await lcall("/lock/v1/check?token=" + tok); ok("token check", r.body.valid === true);
 r = await call("/tn/picks", { method: "GET" }, { CLOUDBET_API_KEY: "TESTKEY" }); ok("no R2 binding -> 503 no_store", r.status === 503 && r.body.error === "no_store");

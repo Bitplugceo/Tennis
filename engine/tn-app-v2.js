@@ -3,7 +3,7 @@
    multiplier, the fixed 0.6 probability shrink, the 1.87 default price, the tier-X league block and
    SportyBet line fetching. Copied into index.html by tools/build.js. */
 const TN_V2 = Object.freeze({
-  build: "tn-engine-v2.0.0-cloudbet-20261217", /* keep equal to TN_BUILD in index.html: tracked picks are stamped with it */
+  build: "tn-engine-v2.1.0-sportybet-20261217", /* keep equal to TN_BUILD in index.html: tracked picks are stamped with it */
   cbUrl: "https://thebetceo-tennis.ridwantunde636.workers.dev",
   window: 10,               /* history window used until the forward test can choose: 5/10/15/20 are all logged for every prediction */
   windowMinN: 200,          /* settled, non-push market predictions each window needs before the ledger may switch windows */
@@ -39,12 +39,12 @@ function tnV2Odds(id) { const n = tnV2Num(id, false); return n === null ? null :
 /* ---------------- category baselines (no league is blocked; thin categories shrink to their gender pool) ---------------- */
 function tnV2CatGender(cat) {
   if (/women|wta|billie jean/i.test(cat)) return "women";
-  if (/^(atp|challenger|utr men|simulated reality|davis cup|itf men)$/i.test(cat)) return "men";
+  if (/^(atp|challenger|utr men|davis cup)$/i.test(cat)) return "men";
   return "";
 }
 function tnV2Pool(gender) {
   let n = 0, t = 0, p = 0, m = 0;
-  Object.entries(TN_DATA.cats || {}).forEach(([k, c]) => { if (!c || !(c.n > 0) || /simulated/i.test(k) || (gender && tnV2CatGender(k) !== gender)) return; n += c.n; t += c.n * c.avgTotal; p += c.n * c.p3; m += c.n * (Number(c.mtb) || 0); });
+  Object.entries(TN_DATA.cats || {}).forEach(([k, c]) => { if (!c || !(c.n > 0) || /simulated|^itf/i.test(k) || (gender && tnV2CatGender(k) !== gender)) return; n += c.n; t += c.n * c.avgTotal; p += c.n * c.p3; m += c.n * (Number(c.mtb) || 0); });
   return n ? { n, avgTotal: t / n, p3: p / n, mtb: m / n } : null;
 }
 function tnV2Category(lg) {
@@ -135,12 +135,12 @@ function tnV2Evaluate(M, inputs, conf) {
     const best = r.edge.best, sideIdx = best === r.edge.s1 ? 0 : 1, side = m.s[sideIdx];
     Object.assign(row, { side, pSide: best.pModel, pFair: best.pFair, diff: best.diff, ev: best.ev, odds: best.odds, push: r.model.push, pRaw: best.pModel, priced: true, noVig: best.pFair, mEdge: best.diff });
     row.edge = TN_V2_AB.has(m.k) ? (m.k === "mw" || m.k === "fw" ? best.diff : (sideIdx === 0 ? 1 : -1) * ((m.k === "sh" ? TNEngine.meanOf(M.SM) : m.k === "fh" ? TNEngine.meanOf(M.FM) : TNEngine.meanOf(M.M)) + inp.line)) : r.projection - inp.line;
-    if (inp.meta && inp.meta.suspended) { row.reason = "Cloudbet lists this line as suspended: no live price."; return row; }
+    if (inp.meta && inp.meta.suspended) { row.reason = (inp.meta.source || "The bookmaker") + " lists this line as suspended: no live price."; return row; }
     const verdict = [];
     if (best.diff < TN_V2.minEdge) verdict.push(`edge ${(best.diff * 100).toFixed(1)} pts is below ${(TN_V2.minEdge * 100).toFixed(0)} pts`);
     if (best.ev < TN_V2.minEV) verdict.push(`EV ${(best.ev * 100).toFixed(1)}% is below ${(TN_V2.minEV * 100).toFixed(0)}%`);
     if (conf.level === "Very low" || conf.level === "Low") verdict.push(`${conf.level.toLowerCase()} confidence`);
-    if (inp.meta && inp.meta.verified === false) verdict.push("Cloudbet market mapping not yet verified");
+    if (inp.meta && inp.meta.verified === false) verdict.push((inp.meta.source || "bookmaker") + " market mapping not yet verified");
     const sideText = side === "A" ? (AppState.nameA || "Player A") : side === "B" ? (AppState.nameB || "Player B") : side;
     const lineText = m.line ? " " + (TN_V2_AB.has(m.k) ? (side === "B" ? (inp.line > 0 ? "-" : "+") + Math.abs(inp.line) : (inp.line > 0 ? "+" : "") + inp.line) : inp.line) : "";
     const desc = `${sideText}${lineText}: model ${(best.pModel * 100).toFixed(1)}% vs bookmaker fair ${(best.pFair * 100).toFixed(1)}% at ${best.odds}; EV ${(best.ev * 100).toFixed(1)}%`;
@@ -235,8 +235,45 @@ function tnV2Explain(p, m) {
   const b = document.createElement("div"); b.className = "why-pick-body"; b.appendChild(ul); d.appendChild(b); return d;
 }
 
-/* ---------------- Cloudbet lines (replaces SportyBet line fetching) ---------------- */
+/* ---------------- SportyBet lines from the line snapshot [TN-SB-SNAP] ----------------
+   The worker's cron stores the whole tennis slate with all 9 SportyBet markets every 5 minutes; this reads THAT file
+   (shared with fixtures, Auto Parlay and booking), so selecting or predicting a match never sends a request to SportyBet.
+   The fixture and its lines come from the same snapshot by SportyBet event id, so the match is always the right one.
+   An old snapshot still fills the lines (the age is shown): a moved line shows up in the booking code and is fixed by hand. */
 async function tnV2FetchLines() {
+  const f = AppState.fixture; const lg = curLeague();
+  if (!lg || !f) { marketStatus("Choose the matching fixture above.", true); return; }
+  marketStatus("SportyBet lines: reading the line snapshot for " + f.home + " v " + f.away + "…");
+  let snap = null, err = "";
+  try { snap = await tnSbSnapshot(); } catch (e) { err = String(e && e.message || e); }
+  if (AppState.fixture !== f) return;
+  if (!snap) { marketStatus("SportyBet lines unavailable (" + err + "). Type the lines and prices you have; edges only appear for priced lines.", true); return; }
+  let c = tnSbEvent(snap, f.eventId);
+  if (!c && Date.now() - g_sbSnapAt > 60000) { try { snap = await tnSbSnapshot(true); } catch (_e) {} if (AppState.fixture !== f) return; c = tnSbEvent(snap, f.eventId); }
+  if (!c) { marketStatus("This match is not in the SportyBet line snapshot (it has started, or SportyBet took it off). Type lines manually if you have them.", true); return; }
+  const lines = tnSbLines(c), main = lines.main, at = snap.at, age = tnSbAgeMin(snap);
+  AppState.cloudbet = null;
+  AppState.sportyEvent = { eventId: c.id, homeTeamName: c.h, awayTeamName: c.a, status: 0 };
+  window.__bbSportyRaw = { eventId: c.id, homeTeamName: c.h, awayTeamName: c.a, status: 0, sbMain: main, sbAll: lines.all, at };
+  AppState.lineMeta = {}; AppState.autoLines = {}; AppState.autoOdds = {};
+  const filled = [], missing = [], susp = [];
+  TN_V2_MARKETS.forEach((m) => {
+    const L = main[m.k];
+    if (!L) { if (m.k !== "ts") missing.push(m.label); return; }
+    if (m.line) { setVal(m.line, L.line); AppState.autoLines[m.k] = L.line; }
+    setVal(m.k + "O1", L.s1.odds || ""); setVal(m.k + "O2", L.s2.odds || "");
+    AppState.autoOdds[m.k] = [L.s1.odds || null, L.s2.odds || null];
+    AppState.lineMeta[m.k] = { source: "SportyBet", at, verified: true, suspended: !!L.suspended, mainBy: L.mainBy, sb: { eventId: c.id, marketId: L.marketId, specifier: L.specifier, line: L.line, o1: L.s1.outcomeId, o2: L.s2.outcomeId } };
+    if (L.suspended) susp.push(m.label);
+    tnV2SetSrc(m.k); filled.push(m.label + (m.line ? " " + L.line : ""));
+  });
+  setTag("mAutoTag", filled.length > 0);
+  const ageText = age === null ? "" : age > 15 ? " (snapshot " + age + " min old: lines may have moved, check the booking code)" : " (snapshot " + age + " min old)";
+  marketStatus((filled.length ? "SportyBet lines loaded" + ageText + ": " + filled.join("; ") + "." : "SportyBet lists this match without any of the engine's markets.") + (susp.length ? " Suspended (no price): " + susp.join(", ") + "." : "") + (missing.length ? " Not offered: " + missing.join(", ") + "." : "") + " Total sets: SportyBet does not offer it, projection only.", !filled.length);
+}
+
+/* ---------------- Cloudbet lines (kept as a backup reader; not wired: SportyBet is the line source) ---------------- */
+async function tnV2FetchLinesCloudbet() {
   const f = AppState.fixture; const lg = curLeague();
   if (!lg || !f) { marketStatus("Choose the matching fixture above.", true); return; }
   marketStatus("Cloudbet: looking up " + f.home + " v " + f.away + "…");
@@ -263,7 +300,7 @@ async function tnV2FetchLines() {
 }
 function tnV2SetSrc(k) {
   const el = tnV2El(k + "Src"); if (!el) return; const m = (AppState.lineMeta || {})[k];
-  el.textContent = m ? m.source + (m.at ? " · " + fmtT(m.at) : "") + (m.suspended ? " · suspended" : "") + (m.verified === false && m.source.indexOf("Cloudbet") === 0 ? " · mapping unverified" : "") : "";
+  el.textContent = m ? m.source + (m.at ? " · " + fmtT(m.at) : "") + (m.suspended ? " · suspended" : "") + (m.mainBy && m.mainBy !== "main" && !m.suspended ? " · " + (m.mainBy === "closest" ? "nearest open line" : m.mainBy) : "") + (m.verified === false && m.source.indexOf("Cloudbet") === 0 ? " · mapping unverified" : "") : "";
 }
 /* A typed change makes that market "manual" with its own time stamp; a Cloudbet price is never kept for a changed line. */
 function tnV2BindInputs() {
@@ -413,26 +450,24 @@ function tnV2ReportCards(settledAll) {
     ${_card("Calibration of tracked picks", "When the model said 60%, did it happen 60% of the time? (pushes left out)", tnV2Calib(cal))}`;
 }
 
-/* ---------------- closing prices (CLV): the last Cloudbet quote before the start, for every pending priced pick ---------------- */
+/* ---------------- closing prices (CLV): the last SportyBet snapshot price before the start, for every pending priced pick ---------------- */
 let g_tnV2ClvBusy = false;
-async function tnV2ClosingSweep() {
+async function tnV2ClosingSweep() { /* [TN-SB-SNAP] closing prices from the line snapshot: no request per pick */
   if (g_tnV2ClvBusy || typeof g_tracker === "undefined") return; g_tnV2ClvBusy = true;
   try {
-    const now = Date.now(), due = g_tracker.picks.filter((p) => p.resultStatus === "pending" && p.cbId && Number(p.odds) > 1 && Number(p.eventDate) > now && Number(p.eventDate) - now < 30 * 60000 && !(now - (p.closeCheckedAt || 0) < 4 * 60000));
-    const byEvent = tnV2Group(due, (p) => p.cbId); let changed = false;
-    for (const [cbId, picks] of byEvent.slice(0, 6)) {
-      let j = null; try { j = await fetchJson(TN_V2.cbUrl + "/tn-cb/event?id=" + encodeURIComponent(cbId) + "&home=" + encodeURIComponent(picks[0].homeTeam) + "&away=" + encodeURIComponent(picks[0].awayTeam), "Cloudbet(close)", 1, 15000); } catch (_e) { continue; }
-      if (!j || !j.ok || !Array.isArray(j.all)) continue;
-      picks.forEach((p) => {
-        p.closeCheckedAt = Date.now(); changed = true;
-        const L = j.all.find((x) => x.tnKey === p.marketKey && (TN_V2_LINELESS.has(p.marketKey) || Math.abs(Number(x.line) - Number(p.line)) < 1e-9));
-        const o1 = L && L.s1 && L.s1.odds, o2 = L && L.s2 && L.s2.odds, fair = L && !L.suspended ? TNEngine.noVig(o1, o2) : null;
-        if (!fair) { p.closeNote = L ? "line listed without two live prices" : "this exact line is no longer offered"; return; }
-        const first = p.side === "OVER" || p.side === "A";
-        Object.assign(p, { closeOdds: first ? o1 : o2, closeFair: first ? fair.p1 : fair.p2, closeAt: j.quoteFetchedAt || Date.now(), closeNote: "" , synced: false });
-      });
-    }
-    if (changed) { try { trackerSave(); } catch (_e) {} }
+    const now = Date.now(), due = g_tracker.picks.filter((p) => p.resultStatus === "pending" && p.eventId && Number(p.odds) > 1 && Number(p.eventDate) > now && Number(p.eventDate) - now < 30 * 60000 && !(now - (p.closeCheckedAt || 0) < 4 * 60000));
+    if (!due.length) return;
+    let snap = null; try { snap = await tnSbSnapshot(); } catch (_e) { return; }
+    due.forEach((p) => {
+      p.closeCheckedAt = Date.now();
+      const c = tnSbEvent(snap, p.eventId); if (!c) { p.closeNote = "not in the SportyBet line snapshot (started or taken off)"; return; }
+      const L = tnSbLines(c).all.find((x) => x.tnKey === p.marketKey && (TN_V2_LINELESS.has(p.marketKey) || Math.abs(Number(x.line) - Number(p.line)) < 1e-9));
+      const o1 = L && L.s1.odds, o2 = L && L.s2.odds, fair = L && !L.suspended ? TNEngine.noVig(o1, o2) : null;
+      if (!fair) { p.closeNote = L ? "line listed without two live prices" : "this exact line is no longer offered"; return; }
+      const first = p.side === "OVER" || p.side === "A";
+      Object.assign(p, { closeOdds: first ? o1 : o2, closeFair: first ? fair.p1 : fair.p2, closeAt: snap.at || Date.now(), closeNote: "", synced: false });
+    });
+    try { trackerSave(); } catch (_e) {}
   } finally { g_tnV2ClvBusy = false; }
 }
 const TN_V2_LINELESS = new Set(["mw", "fw"]);

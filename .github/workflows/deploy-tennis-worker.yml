@@ -23,6 +23,7 @@ jobs:
         run: |
           node tests/worker.test.mjs
           node tests/backend.test.mjs
+          node tests/sb-lines.test.mjs
 
       - name: Check the Cloudflare token (prints only its length and Cloudflare's verdict, never the token)
         env:

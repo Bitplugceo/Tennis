@@ -11,6 +11,17 @@ workers_dev = true
 binding = "BRAIN_BUCKET"
 bucket_name = "thebetceobrain"
 
-# Collect finals, settle picks + ledger, backfill one older day, rebuild ratings every 2 h.
+# The SportyBet gate: one Durable Object that every SportyBet request goes through (10 s apart, pauses on
+# any rate-limit answer, daily ceiling). SQLite-backed, so it is available on the free plan.
+[[durable_objects.bindings]]
+name = "SB_GATE"
+class_name = "SbGate"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SbGate"]
+
+# Every 5 min: rebuild the SportyBet line snapshot. Every 15 min: collect finals and settle picks + ledger.
+# Hourly: backfill older finals. Every 2 h: rebuild category stats, ratings and Elo.
 [triggers]
-crons = ["*/15 * * * *"]
+crons = ["*/5 * * * *"]
