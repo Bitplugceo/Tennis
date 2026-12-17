@@ -7818,6 +7818,8 @@ const TN_V2 = Object.freeze({
   windows: [10],
   serveMinMatches: 3,       /* matches with Sportradar serve statistics each player needs (in the last 10) for the serve & return model */
   serveK: 300,              /* serve / return point rates shrink toward the category average with this many pseudo-points */
+  holdK: 30,                /* "h10" candidate: service games of the category hold rate added to each player's own (shrinkage) */
+  eloMinN: 10,              /* "e10" candidate: rated matches each player needs before the pool Elo is logged as a candidate */
   priorN: 300,              /* category averages shrink toward their gender pool with this many pseudo-matches */
   n0: 4, h2hK: 8, ratingMinN: 5, /* strength constants carried over from v1: starting values (game share, rating and H2H are all
                             in game-share log-odds and converted to the hold-logit gap exactly by TNEngine.gapForShareLogit) */
@@ -7942,13 +7944,49 @@ function tnV2ServeModel(cal) {
   return { c: (lA + lB) / 2, d: (lA - lB) / 2, n: [a.n, b.n], pA: sr.pA, pB: sr.pB, rates: sr.rates };
 }
 
+/* [TN-HOLD] candidate "h10": service games held and broken in the last 10 (the same Sportradar statistics, fields 10-11:
+   service games won / played). A player's hold rate is his own service games; his break rate is his opponents' service
+   games in those matches. Both are shrunk toward the category hold sigm(c) with TN_V2.holdK games, then
+     logit hold(A serving v B) = c + (logit holdA - c) - (logit breakB - logit(1 - sigm(c))),  and the same for B. */
+function tnV2HoldSide(list, S) {
+  let hw = 0, hp = 0, bw = 0, bp = 0, n = 0;
+  (list || []).slice(0, TN_V2.window).forEach((v) => {
+    if (typeof v.home !== "boolean") return; const id = String((v.m && v.m.id) || "").replace(/^sr:match:/, ""), r = S && S.rows && S.rows[id];
+    const x = r && (v.home ? r.h : r.a), o = r && (v.home ? r.a : r.h);
+    if (!x || !o || ![x[10], x[11], o[10], o[11]].every((y) => Number.isFinite(y)) || !(x[11] > 0 && o[11] > 0) || x[10] > x[11] || o[10] > o[11]) return;
+    hw += x[10]; hp += x[11]; bw += o[11] - o[10]; bp += o[11]; n++;
+  });
+  return n ? { hw, hp, bw, bp, n } : null;
+}
+function tnV2HoldModel(cal) {
+  const H = AppState.hist || {}, S = AppState.serve; if (!S || !S.rows || !cal || !Number.isFinite(cal.c)) return null;
+  const a = tnV2HoldSide(H.A, S), b = tnV2HoldSide(H.B, S); if (!a || !b || a.n < TN_V2.serveMinMatches || b.n < TN_V2.serveMinMatches) return null;
+  const h0 = TNEngine.util.sigm(cal.c), k = TN_V2.holdK, sh = (w, p, base) => (w + k * base) / (p + k);
+  const svA = logit(sh(a.hw, a.hp, h0)) - cal.c, svB = logit(sh(b.hw, b.hp, h0)) - cal.c;
+  const rtA = logit(sh(a.bw, a.bp, 1 - h0)) + cal.c, rtB = logit(sh(b.bw, b.bp, 1 - h0)) + cal.c;
+  const lA = cal.c + svA - rtB, lB = cal.c + svB - rtA; if (![lA, lB].every(Number.isFinite)) return null;
+  return { c: (lA + lB) / 2, d: (lA - lB) / 2, n: [a.n, b.n], holdA: TNEngine.util.sigm(lA), holdB: TNEngine.util.sigm(lB), raw: { a, b } };
+}
+/* [TN-ELO] candidate "e10": the pool Elo (fitted hourly in Node on 365 days of Sportradar finals, /tn/ratings) gives a
+   match-win probability; the gap d is the one whose exact match-win probability (same c and match-day spread) equals it.
+   Needs TN_V2.eloMinN rated matches for both players. Elo has no window: "e10" keeps the ledger keys uniform. */
+function tnV2EloModel(cal, sigR, fmt) {
+  const E = AppState.elo; if (!E || !Array.isArray(E.A) || !Array.isArray(E.B) || !cal || !Number.isFinite(cal.c)) return null;
+  const [rA, nA] = E.A.map(Number), [rB, nB] = E.B.map(Number); if (!(nA >= TN_V2.eloMinN && nB >= TN_V2.eloMinN) || ![rA, rB].every(Number.isFinite)) return null;
+  const p = TNEngine.eloExpected(rA, rB); if (!(p > 0.01 && p < 0.99)) return null;
+  let lo = -4, hi = 4; for (let i = 0; i < 22; i++) { const mid = (lo + hi) / 2; if (TNEngine.matchWinFromGap(cal.c, mid, sigR, fmt) < p) lo = mid; else hi = mid; }
+  return { c: cal.c, d: (lo + hi) / 2, n: [nA, nB], p, rA, rB };
+}
+
 /* Every strength model for this match, keyed as logged in the ledger:
      "10"  game share (or the worker's opponent-adjusted rating), last 10      — the default
      "s10" serve & return points won, last 10 (needs Sportradar statistics)
      "f10" as "10", a match on another surface / indoor-outdoor counts TN_V2.surfaceOther (needs this match's court)
      "r10" as "10", each match weighted 0.5 ^ (days ago / TN_V2.recencyHalfLifeDays)
+     "h10" service games held and broken, last 10 (needs Sportradar statistics)
+     "e10" pool Elo match-win probability (needs TN_V2.eloMinN rated matches each)
    Each returns { c, d, sigR, n, src } in hold-logit units. */
-function tnV2Candidates(cal) {
+function tnV2Candidates(cal, format) {
   const w = TN_V2.window, out = {}, sig = (st) => Math.sqrt(st.seD * st.seD + TN_V2.tau * TN_V2.tau);
   const pack = (st, src) => ({ st, c: cal.c, d: st.d, sigR: sig(st), n: [st.a.n, st.b.n], src: src || st.src });
   out[String(w)] = pack(tnV2Strength(w, cal));
@@ -7959,6 +7997,11 @@ function tnV2Candidates(cal) {
     out["f" + w] = pack(tnV2Strength(w, cal, wf), `game share weighted to ${g.g}, last ${w}`); }
   const now = Date.now(), hl = TN_V2.recencyHalfLifeDays * 864e5;
   out["r" + w] = pack(tnV2Strength(w, cal, (v) => (Number.isFinite(Number(v.t)) ? Math.pow(0.5, Math.max(0, now - Number(v.t)) / hl) : 1)), `recency-weighted game share (half-life ${TN_V2.recencyHalfLifeDays} days), last ${w}`);
+  const hb = tnV2HoldModel(cal), sigBase = out[String(w)].sigR;
+  if (hb) out["h" + w] = { c: hb.c, d: hb.d, sigR: sigBase, n: hb.n, hold: hb, src: `service games held / broken, last ${w} (${hb.n[0]} / ${hb.n[1]} matches with statistics)` };
+  const fmt = format && format.mix && format.mix.length ? format.mix.slice().sort((x, y) => y.w - x.w)[0].fmt : "bo3-tb7";
+  let el = null; try { el = tnV2EloModel(cal, sigBase, fmt); } catch (_e) { el = null; }
+  if (el) out["e" + w] = { c: el.c, d: el.d, sigR: sigBase, n: el.n, elo: el, src: `pool Elo ${Math.round(el.rA)} v ${Math.round(el.rB)} (${el.n[0]} / ${el.n[1]} rated matches): Player A ${(el.p * 100).toFixed(1)}%` };
   return out;
 }
 
@@ -8035,7 +8078,7 @@ function tnV2RunEngine() {
   const W = tnV2PickWindow();
   /* the default (game share or rating, key "10") and every candidate that has its data for this match; all are logged,
      the learner decides which one prices the match */
-  const cands = tnV2Candidates(cal), base = cands["10"], use = cands[W.use] ? W.use : "10", sel = cands[use], st = base.st;
+  const cands = tnV2Candidates(cal, format), base = cands["10"], use = cands[W.use] ? W.use : "10", sel = cands[use], st = base.st;
   if (use !== "10") st.src = sel.src;
   const sigR = sel.sigR, D = tnV2Distribution(Object.assign({}, cal, { c: sel.c }), sel.d, sigR, format), M = TNEngine.marginals(D);
   const conf = tnV2Confidence(st, C, format), inputs = tnV2ReadInputs();
@@ -8266,10 +8309,10 @@ function tnV2LedgerReport() {
 if (typeof document !== "undefined") { if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", tnV2BindInputs); else tnV2BindInputs(); }
 
 /* Model learner (last 10 only). The default "10" (game share / rating) stays in use until a candidate ("s10" serve & return,
-   "f10" surface-weighted, "r10" recency-weighted) has at least windowMinN settled predictions on the SAME matches and markets
+   "f10" surface-weighted, "r10" recency-weighted, "h10" hold / break, "e10" pool Elo) has at least windowMinN settled predictions on the SAME matches and markets
    AND its log loss is lower by more than twice the standard error of the paired difference (so noise cannot switch it).
    Among candidates that pass, the largest improvement wins. Old ledger rows with other windows (5/15/20) are ignored. */
-const TN_V2_CANDIDATES = [["s", "Serve & return points"], ["f", "Surface-weighted game share"], ["r", "Recency-weighted game share"]];
+const TN_V2_CANDIDATES = [["s", "Serve & return points"], ["f", "Surface-weighted game share"], ["r", "Recency-weighted game share"], ["h", "Service games held / broken"], ["e", "Pool Elo"]];
 function tnV2Paired(key) {
   const g = String(TN_V2.window), diffs = []; let llG = 0, llC = 0;
   tnV2LedgerLoad().forEach((rec) => {
@@ -8481,7 +8524,7 @@ function tnV2EloText() {
   const E = AppState.elo; if (!E || !E.A || !E.B) return "";
   const [rA, nA] = E.A, [rB, nB] = E.B; if (nA < 10 || nB < 10) return `Elo cross-check: not enough stored matches yet (${nA} / ${nB}; needs 10 each).`;
   const p = TNEngine.eloExpected(rA, rB);
-  return `Elo cross-check (stored finals, not used in the price): ${Math.round(rA)} v ${Math.round(rB)} → Player A wins ${tnV2Pct(p)} (${nA} / ${nB} matches).`;
+  return `Pool Elo (logged as learner candidate "e10"; prices only once the learner proves it): ${Math.round(rA)} v ${Math.round(rB)} → Player A wins ${tnV2Pct(p)} (${nA} / ${nB} matches).`;
 }
 function tnV2SyncText() {
   const x = window.__tnV2LedgerSync; if (!x) return "Worker sync: not run yet.";

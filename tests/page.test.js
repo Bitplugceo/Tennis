@@ -193,7 +193,7 @@ const CB = {
   const posts = globalThis.__ledgerPosts || [];
   ok(JSON.stringify(r6.ap) === "[true,true,true,false]" && JSON.stringify(r6.st) === JSON.stringify(["win", 3, "loss", "loss", "pending"]), "worker rows settle A/B markets with the local line and side: " + JSON.stringify(r6));
   ok(r6.txt[0] === "+3 games (A)" && r6.txt[1] === "-2 sets (A)" && r6.txt[2] === "21 games", "settled score text: " + JSON.stringify(r6.txt));
-  ok(/64\.0%/.test(r6.elo) && /not used in the price/.test(r6.elo) && /not enough stored matches/.test(r6.eloFew), "Elo cross-check text: " + r6.elo);
+  ok(/64\.0%/.test(r6.elo) && /learner candidate "e10"/.test(r6.elo) && /not enough stored matches/.test(r6.eloFew), "Elo cross-check text: " + r6.elo);
   ok(r6.autoRows === 1 && r6.badge && !r6.myBadge && r6.allRows >= 1, "All / My picks / Auto filter and AUTO badge: " + JSON.stringify([r6.allRows, r6.autoRows, r6.badge, r6.myBadge]));
   ok(r6.gate && r6.unlocked, "PIN gate shows when the worker is locked and stores the token");
   ok(r6.sync.pushed === 1 && r6.sync.results === 1 && r6.sync.pulled === 1 && !r6.sync.err, "ledger sync pushes, merges results, adds worker rows: " + JSON.stringify(r6.sync));
@@ -303,11 +303,19 @@ const CB = {
     const st = { h: [49, 78, 52, 108, 53, 78, 37, 53, 12, 25, 9, 12], a: [56, 108, 29, 78, 58, 108, 39, 58, 17, 50, 7, 13] };
     AppState.serve = { rows: Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((i) => [String(i), st])), ground: { g: "Hardcourt outdoor", main: "Hardcourt" } };
     const cal = { c: 1.2 }; const m = tnV2ServeModel(cal);
-    AppState.serve = { rows: { 1: st, 2: st, 5: st } }; const few = tnV2ServeModel(cal);
-    AppState.hist = keepH; AppState.serve = keepS; return { m, few }; });
+    const h = tnV2HoldModel(cal);
+    AppState.serve = { rows: { 1: st, 2: st, 5: st } }; const few = tnV2ServeModel(cal), hFew = tnV2HoldModel(cal);
+    const keepE = AppState.elo; AppState.elo = { A: [1600, 30], B: [1500, 25] }; const e = tnV2EloModel(cal, 0.45, "bo3-tb7"); const eWin = e && TNEngine.matchWinFromGap(1.2, e.d, 0.45, "bo3-tb7");
+    AppState.elo = { A: [1600, 30], B: [1500, 4] }; const eFew = tnV2EloModel(cal, 0.45, "bo3-tb7"); AppState.elo = keepE;
+    AppState.hist = keepH; AppState.serve = keepS; return { m, few, h, hFew, e, eWin, eFew }; });
   /* A (home side) won 49/78 on serve and 52/108 on return in each of 4 matches; B (away side) 56/108 and 29/78 in each of 3, so A is stronger; the untagged 4th row is skipped */
   ok(sv.m && sv.m.n[0] === 4 && sv.m.n[1] === 3 && sv.m.pA > sv.m.pB && sv.m.rates.sA > sv.m.rates.sB && sv.m.rates.rA > sv.m.rates.rB && Number.isFinite(sv.m.c) && sv.m.d > 0, "serve & return model reads each player's own side of the stored statistics: " + JSON.stringify(sv.m));
   ok(sv.few === null, "serve & return model needs 3 matches with statistics per player");
+  /* hold / break: A held 9/12 and broke 6/13 in each of 4 matches; B held 7/13 and broke 3/12 in each of 3 */
+  ok(sv.h && sv.h.raw.a.hw === 36 && sv.h.raw.a.hp === 48 && sv.h.raw.a.bw === 24 && sv.h.raw.a.bp === 52 && sv.h.raw.b.hw === 21 && sv.h.raw.b.hp === 39 && sv.h.raw.b.bw === 9 && sv.h.raw.b.bp === 36 && sv.h.d > 0 && sv.h.holdA > sv.h.holdB, "hold / break model (h10) counts own service games and the opponents' service games: " + JSON.stringify(sv.h));
+  ok(sv.hFew === null, "hold / break model needs 3 matches with statistics per player");
+  ok(sv.e && sv.e.d > 0 && Math.abs(sv.eWin - sv.e.p) < 1e-4 && Math.abs(sv.e.p - 1 / (1 + Math.pow(10, -100 / 400))) < 1e-9, "pool Elo model (e10): the gap reproduces the Elo match-win probability: " + JSON.stringify([sv.e && sv.e.p, sv.eWin]));
+  ok(sv.eFew === null, "pool Elo model needs 10 rated matches per player");
   console.log("run time", res.ms.toFixed(0), "ms");
   console.log(res.rows.map((r) => r.join(" | ")).join("\n"));
   /* Sportradar stats_team_lastx (REAL reply, 17 Dec 2026, trimmed): matches carry only ids; the join must
