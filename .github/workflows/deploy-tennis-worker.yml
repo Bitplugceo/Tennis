@@ -48,7 +48,7 @@ jobs:
               A="$(echo "$J" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"][0]["id"])')"
               echo "::add-mask::$A"; echo "CF_ACC_FOUND=$A" >> "$GITHUB_ENV"
               echo "No CLOUDFLARE_ACCOUNT_ID secret: using the one account this token can reach."
-            elif [ "$N" = "-1" ]; then echo "::error::Cloudflare rejected CLOUDFLARE_API_TOKEN (it cannot list accounts). Re-create it in the tennis account with the Edit Cloudflare Workers template and paste ONLY the token into the repo secret."; exit 1
+            elif [ "$N" = "-1" ]; then echo "::error::The CLOUDFLARE_ACCOUNT_ID secret is empty and this token cannot look the account up. Account API Tokens (Manage Account > Account API Tokens) only work together with the Account ID: add the CLOUDFLARE_ACCOUNT_ID secret (32 characters, Workers & Pages overview page) and re-run. If you already did, re-create the token with the Edit Cloudflare Workers template."; exit 1
             else echo "::error::The token reaches $N accounts, so the tennis one cannot be picked automatically. Add the CLOUDFLARE_ACCOUNT_ID secret (Workers & Pages overview page, right-hand side)."; exit 1; fi
           fi
           if ! printf '%s' "$A" | grep -Eq '^[0-9a-f]{32}$'; then echo "::error::CLOUDFLARE_ACCOUNT_ID is not a 32-character Account ID (length ${#A}). Copy it from the tennis account's Workers & Pages overview page."; exit 1; fi
