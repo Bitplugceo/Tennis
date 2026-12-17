@@ -31,6 +31,9 @@ ok("actuals", A("tg") === 28 && A("ts") === 3 && A("pa") === 15 && A("pb") === 1
 ok("over wins", R.gradeOf({ marketKey: "tg", side: "OVER", line: 22.5 }, 28) === "win");
 ok("under push on whole line", R.gradeOf({ marketKey: "tg", side: "UNDER", line: 28 }, 28) === "push");
 ok("winner A", R.gradeOf({ marketKey: "mw", side: "A", line: null }, 1) === "win" && R.gradeOf({ marketKey: "mw", side: "B", line: null }, 1) === "loss");
+ok("Winner & Total: signed total (+ when A won) and both legs graded", R.actualOf("wt", { sa: 2, sb: 0, total: 22, sets: [[7, 5], [6, 4]] }) === 22 && R.actualOf("wt", { sa: 1, sb: 2, total: 30, sets: [[6, 4], [4, 6], [4, 6]] }) === -30
+  && R.gradeOf({ marketKey: "wt", side: "A+OVER", line: 21.5 }, 22) === "win" && R.gradeOf({ marketKey: "wt", side: "A+UNDER", line: 21.5 }, 22) === "loss"
+  && R.gradeOf({ marketKey: "wt", side: "B+OVER", line: 21.5 }, 22) === "loss" && R.gradeOf({ marketKey: "wt", side: "B+OVER", line: 21.5 }, -30) === "win" && R.gradeOf({ marketKey: "wt", side: "A+OVER", line: 22 }, 22) === "push" && R.gradeOf({ marketKey: "wt", side: "OVER", line: 22 }, 22) === null);
 ok("A handicap -2.5 with +2 margin loses", R.gradeOf({ marketKey: "gh", side: "A", line: -2.5 }, 2) === "loss");
 ok("B side of A line -1.5 wins with +1 margin", R.gradeOf({ marketKey: "sh", side: "B", line: -1.5 }, 1) === "win");
 ok("handicap push", R.gradeOf({ marketKey: "gh", side: "A", line: -2 }, 2) === "push");

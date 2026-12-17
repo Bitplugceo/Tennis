@@ -97,14 +97,15 @@ const CB = {
   ok(/^SportyBet/.test(res.filled.src), "source label shows SportyBet: " + res.filled.src);
   ok(/snapshot 2 min old/.test(res.status) && /Total Games 22.5, Game Handicap 3.5/.test(res.status) && !/Match winner|odds|price/i.test(res.status), "status shows snapshot age and only the six visible lines: " + res.status);
   ok(res.meta.gh.sb.marketId === "187" && res.meta.gh.sb.specifier === "hcp=3.5" && res.meta.gh.sb.o1 === "1714" && res.meta.gh.sb.o2 === "1715", "selection ids kept for booking");
-  ok(res.rows.length === 11 && res.rows[0].join("|") === "Pick|Projection|Edge|Model Grade|Prediction", "basketball table: 5 columns, 10 markets, no notes row, got " + res.rows.length + " " + res.rows[0].join("|"));
+  ok(res.rows.length === 10 && res.rows[0].join("|") === "Pick|Projection|Edge|Model Grade|Prediction" && !res.rows.some((r) => /^(Match Winner|1st Set Winner)$/.test(r[0])), "basketball table: 5 columns, 9 markets (no plain winner rows), no notes row, got " + res.rows.length + " " + res.rows[0].join("|"));
   const by = Object.fromEntries(res.rows.slice(1, 11).map((r) => [r[0], r]));
   ok(by["Player A Games"] === undefined && Object.keys(by).some((k) => /Fernandez Games/.test(k)), "player names in market labels");
   const tsRow = res.rows.find((r) => /Total Sets/.test(r[0]));
   ok(tsRow && /^\d+\.\d$/.test(tsRow[1]) && tsRow[2] === "NaN" && tsRow[3] === "NaN" && /NO PLAY/.test(tsRow[4]), "total sets without a SportyBet line: projection only: " + (tsRow || []).join(" | "));
-  const mw = res.rows[1]; ok(mw[0] === "Match Winner" && /Fernandez|Ambrogi/.test(mw[1]) && /%$/.test(mw[2]), "match winner: favoured player and edge in % points: " + mw.join(" | "));
-  ok(res.picks.every((p) => p.pick === "NO PLAY" || p.marketPrice > 1), "every pick carries a real price");
-  const played = res.picks.filter((p) => p.pick !== "NO PLAY");
+  const wt = res.rows[1]; ok(wt[0] === "Winner & Total" && /^(Fernandez|Ambrogi) · \d+\.\d$/.test(wt[1]) && /^[+-]\d+\.\d$/.test(wt[2]) && /^(Fernandez|Ambrogi) & (OVER|UNDER) 22\.5/.test(wt[4]) && /winner \d+\.\d%/.test(wt[4]), "Winner & Total: favoured player joined with the Total Games line, model only: " + wt.join(" | "));
+  ok(!res.picks.some((p) => p.marketKey === "mw" || p.marketKey === "fw"), "no plain winner pick is published or tracked");
+  ok(res.picks.every((p) => p.pick === "NO PLAY" || p.marketKey === "wt" || p.marketPrice > 1), "every priced pick carries a real price (Winner & Total is model only)");
+  const played = res.picks.filter((p) => p.pick !== "NO PLAY" && p.marketKey !== "wt");
   ok(played.every((p) => p.sportyBook && p.sportyBook.eventId === "sr:match:77651972" && p.sportyBook.marketId === res.meta[p.marketKey].sb.marketId && p.sportyBook.outcomeId === ((p.side === "OVER" || p.side === "A") ? res.meta[p.marketKey].sb.o1 : res.meta[p.marketKey].sb.o2)), "every pick carries its exact SportyBet selection: " + JSON.stringify(played.map((p) => [p.marketKey, p.side, p.sportyBook])));
   ok(res.ms < 2000, "run time " + res.ms.toFixed(0) + " ms");
 
@@ -248,6 +249,7 @@ const CB = {
       g_tracker.picks = keep; trackerSave(); g_liveGameStatus.clear(); return out; });
     ok(m3.live === false && m3.ahead > 9 * 60e3 && m3.status === "pending", "tracked pick before kickoff: no LIVE, pick follows the new start time: " + JSON.stringify(m3));
     globalThis.__liveEvents = null; }
+  ok(await page.evaluate(() => actualOf("wt", { sa: 2, sb: 0, total: 22, sets: [[7, 5], [6, 4]] }) === 22 && gradeActual({ marketKey: "wt", side: "A+OVER", line: 21.5 }, 22) === "win" && gradeActual({ marketKey: "wt", side: "B+UNDER", line: 21.5 }, 22) === "loss" && gradeActual({ marketKey: "wt", side: "A+OVER", line: 22 }, 22) === "push"), "Winner & Total settles on the page like on the worker");
   ok(errors.length === 0, "page errors after moved-start checks: " + errors.join(" | "));
 
   /* window learner on a synthetic settled ledger (test data only; the key is cleared afterwards) */

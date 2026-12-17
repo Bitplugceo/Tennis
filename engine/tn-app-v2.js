@@ -152,6 +152,36 @@ function tnV2Evaluate(M, inputs, conf) {
   });
 }
 
+/* ---------------- Winner & Total Games (owner order 17 Dec 2026) ----------------
+   A plain Match Winner / 1st Set Winner pick is never shown or tracked (they are still evaluated and logged in the
+   ledger for the learner). Winner & Total joins the favoured player with the Total Games line, read jointly from the
+   same scoreline distribution (TNEngine.winnerTotal), like basketball's Winner & Total. It has no SportyBet price
+   in the line snapshot, so it is graded on model probabilities only and is never booked by Auto Parlay.
+   Thresholds are starting values (tune by forward test). */
+const TN_V2_WT = Object.freeze({ minWin: 0.60, minCond: 0.55, minJoint: 0.35, gradeA: 0.50, gradeB: 0.42 });
+function tnV2WinnerTotal(D, M, inputs, conf) {
+  const inp = inputs.tg || {}, L = Number.isFinite(inp.line) ? inp.line : null;
+  const row = { marketKey: "wt", name: "Winner & Total", line: L, proj: TNEngine.meanOf(M.T), eval: { projection: M.total > 0 ? M.win / M.total : NaN, notes: [] }, meta: inp.meta || null, conf: conf.level, pick: "NO PLAY", grade: "", side: "", reason: "", edge: NaNv };
+  if (L === null) { row.reason = "No Total Games line: Winner & Total needs it."; return row; }
+  const w = TNEngine.winnerTotal(D, L); if (!w) { row.reason = "Winner & Total could not be read from the distribution."; return row; }
+  const aFav = w.AO + w.AU >= w.BO + w.BU, win = aFav ? "A" : "B", pWin = aFav ? w.AO + w.AU : w.BO + w.BU;
+  const o = aFav ? w.AO : w.BO, u = aFav ? w.AU : w.BU, tot = o >= u ? "OVER" : "UNDER", joint = Math.max(o, u), cond = o + u > 0 ? joint / (o + u) : 0;
+  const name = win === "A" ? (AppState.nameA || "Player A") : (AppState.nameB || "Player B");
+  Object.assign(row, { side: win + "+" + tot, pSide: w.push < 1 ? joint / (1 - w.push) : NaNv, push: w.push, pWin, pCond: cond, pJoint: joint, edge: row.proj - L });
+  const desc = `${name} & ${tot} ${L}: model ${(joint * 100).toFixed(1)}% (winner ${(pWin * 100).toFixed(1)}%, ${tot.toLowerCase()} given that winner ${(cond * 100).toFixed(1)}%); no bookmaker price, model only`;
+  const verdict = [];
+  if (pWin < TN_V2_WT.minWin) verdict.push(`winner ${(pWin * 100).toFixed(1)}% is below ${(TN_V2_WT.minWin * 100).toFixed(0)}%`);
+  if (cond < TN_V2_WT.minCond) verdict.push(`${tot.toLowerCase()} given the winner ${(cond * 100).toFixed(1)}% is below ${(TN_V2_WT.minCond * 100).toFixed(0)}%`);
+  if (joint < TN_V2_WT.minJoint) verdict.push(`both legs together ${(joint * 100).toFixed(1)}% is below ${(TN_V2_WT.minJoint * 100).toFixed(0)}%`);
+  if (conf.level === "Very low" || conf.level === "Low") verdict.push(`${conf.level.toLowerCase()} confidence`);
+  if (inp.meta && inp.meta.suspended) verdict.push("the Total Games line is suspended");
+  if (verdict.length) { row.reason = desc + ". No pick: " + verdict.join("; ") + "."; return row; }
+  row.pick = name + " & " + tot + " " + L; row.grade = joint >= TN_V2_WT.gradeA ? "A" : joint >= TN_V2_WT.gradeB ? "B" : "C"; row.reason = desc + ".";
+  return row;
+}
+/* rows the page shows and tracks: no plain winner rows; Winner & Total first */
+function tnV2ShownRows(rows, D, M, inputs, conf) { return [tnV2WinnerTotal(D, M, inputs, conf)].concat(rows.filter((r) => r.marketKey !== "mw" && r.marketKey !== "fw")); }
+
 /* ---------------- run ---------------- */
 let g_tnV2Last = null;
 function tnV2RunEngine() {
@@ -170,16 +200,16 @@ function tnV2RunEngine() {
   const W = tnV2PickWindow(), st = tnV2Strength(W.window), sigR = Math.sqrt(st.seD * st.seD + TN_V2.tau * TN_V2.tau);
   const D = tnV2Distribution(cal, st.d, sigR, format), M = TNEngine.marginals(D);
   const conf = tnV2Confidence(st, C, format), inputs = tnV2ReadInputs();
-  const rows = tnV2Evaluate(M, inputs, conf);
+  const rows = tnV2Evaluate(M, inputs, conf), shown = tnV2ShownRows(rows, D, M, inputs, conf);
   const pts = TNEngine.pointsFromGap(cal.c, st.d);
   /* every history window, for the forward test (overlapping windows are logged, never pooled as evidence) */
   const byWindow = {};
   TN_V2.windows.forEach((w) => { const s2 = tnV2Strength(w); const D2 = tnV2Distribution(cal, s2.d, Math.sqrt(s2.seD * s2.seD + TN_V2.tau * TN_V2.tau), format); byWindow[w] = { d: s2.d, n: [s2.a.n, s2.b.n], probs: tnV2Evaluate(TNEngine.marginals(D2), inputs, conf).map((r) => ({ k: r.marketKey, s1: r.eval.model ? r.eval.model.s1 : null, push: r.eval.model ? r.eval.model.push : null, proj: r.proj })) }; });
   const model = { build: TN_V2.build, engine: TNEngine.VERSION, C, cal, format, st, sigR, pts, M, conf, byWindow, lost: D.lost, W };
-  g_tnV2Last = { lg, nameA, nameB, model, rows, at: Date.now() };
+  g_tnV2Last = { lg, nameA, nameB, model, rows: shown, all: rows, at: Date.now() };
   window.__tnLastModel = { league: lg.name, bo, model, C };
-  rows.forEach((r) => { r.model = model; });
-  tnV2RenderRows(table, rows, lg, nameA, nameB, model);
+  rows.forEach((r) => { r.model = model; }); shown.forEach((r) => { r.model = model; });
+  tnV2RenderRows(table, shown, lg, nameA, nameB, model);
   tnV2LedgerRecord(lg, nameA, nameB, model, rows, inputs);
   setTimeout(() => { try { table.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (_e) {} }, 300);
 }
@@ -188,25 +218,25 @@ const tnV2F1 = (x) => (x === null || x === undefined || !Number.isFinite(x) ? "�
 /* Output table: the basketball layout (owner order 17 Dec 2026): Pick | Projection | Edge | Model Grade | Prediction.
    Over / Player A picks are green, Under / Player B picks red; tap a prediction (or NO PLAY ⓘ) for its reason.
    No notes under the table. */
-const TN_V2_SHORT = { mw: "Match Winner", tg: "Total Games", gh: "Game Handicap", sh: "Set Handicap", ts: "Total Sets", fw: "1st Set Winner", ft: "1st Set Total Games", fh: "1st Set Handicap" };
+const TN_V2_SHORT = { wt: "Winner & Total", mw: "Match Winner", tg: "Total Games", gh: "Game Handicap", sh: "Set Handicap", ts: "Total Sets", fw: "1st Set Winner", ft: "1st Set Total Games", fh: "1st Set Handicap" };
 function tnV2RenderRows(table, rows, lg, nameA, nameB, model) {
   table.style.display = "table";
   table.innerHTML = "<tr><th>Pick</th><th>Projection</th><th>Edge</th><th>Model Grade</th><th>Prediction</th></tr>";
   const toTrack = [], sA = AppState.nameA || "Player A", sB = AppState.nameB || "Player B";
-  let lock = null; rows.forEach((p) => { if (p.pick !== "NO PLAY" && (!lock || p.ev > lock.ev)) lock = p; });
+  let lock = null; rows.forEach((p) => { if (p.pick !== "NO PLAY" && Number.isFinite(p.ev) && (!lock || p.ev > lock.ev)) lock = p; }); /* the lock is a priced pick */
   rows.forEach((p) => {
     const e = p.eval, tr = table.insertRow(), isNo = p.pick === "NO PLAY"; p.isLock = p === lock;
     const k = p.marketKey, winner = k === "mw" || k === "fw", hcp = k === "gh" || k === "sh" || k === "fh";
     const name = k === "pa" ? sA + " Games" : k === "pb" ? sB + " Games" : TN_V2_SHORT[k] || p.name;
     const pr = Number(e.projection);
-    const proj = !Number.isFinite(pr) ? "NaN" : winner ? (pr >= 0.5 ? sA : sB) : hcp ? (pr === 0 ? "Even" : pr > 0 ? sA : sB) : tnV2F1(pr);
+    const proj = k === "wt" ? (Number.isFinite(pr) ? (pr >= 0.5 ? sA : sB) + " · " + tnV2F1(p.proj) : "NaN") : !Number.isFinite(pr) ? "NaN" : winner ? (pr >= 0.5 ? sA : sB) : hcp ? (pr === 0 ? "Even" : pr > 0 ? sA : sB) : tnV2F1(pr);
     const ed = Number(p.edge);
     const edge = !Number.isFinite(ed) ? "NaN" : winner ? (ed > 0 ? "+" : "") + (ed * 100).toFixed(1) + "%" : (ed > 0 ? "+" : "") + ed.toFixed(1);
     const g = isNo ? "" : String(p.grade || "");
     [name, proj, edge].forEach((t) => { const td = document.createElement("td"); td.textContent = t; tr.appendChild(td); });
     const tdG = document.createElement("td"); tdG.textContent = /^[ABC]$/.test(g) ? g : "NaN"; tdG.className = /^[ABC]$/.test(g) ? "conf-" + g.toLowerCase() : "conf-none"; tr.appendChild(tdG);
     const td = document.createElement("td"); td.style.whiteSpace = "nowrap"; td.style.fontSize = "11px";
-    td.className = isNo ? "pred-noplay" : (p.side === "UNDER" || p.side === "B") ? "pred-under" : "pred-over";
+    td.className = isNo ? "pred-noplay" : (p.side === "UNDER" || p.side === "B" || /\+UNDER$/.test(p.side)) ? "pred-under" : "pred-over";
     const sp = document.createElement("span"); sp.style.cursor = "pointer";
     sp.textContent = isNo ? "NO PLAY ⓘ" : p.pick; if (p.isLock && !isNo) { sp.appendChild(document.createTextNode(" ")); const l = document.createElement("span"); l.className = "lock"; l.textContent = "🔒"; sp.appendChild(l); }
     const det = tnV2Explain(p, model); sp.addEventListener("click", (ev) => { ev.stopPropagation(); det.open = !det.open; });
@@ -320,6 +350,7 @@ function tnV2Actual(mk, r) {
   if (mk === "tg") return r.total; if (mk === "ts") return r.nsets; if (mk === "pa") return r.gA; if (mk === "pb") return r.gB;
   if (!Array.isArray(r.sets) || !r.sets.length) return NaNv;
   if (mk === "mw" || mk === "sh") return Number.isFinite(r.sa) ? r.sa - r.sb : NaNv;
+  if (mk === "wt") return Number.isFinite(r.sa) && Number.isFinite(r.total) && r.sa !== r.sb ? (r.sa > r.sb ? 1 : -1) * r.total : NaNv; /* signed total: + when A won */
   if (mk === "gh") return r.gA - r.gB;
   const f = r.sets[0]; if (!f || (r.mtb && r.sets.length === 1)) return NaNv;
   if (mk === "ft") return f[0] + f[1]; if (mk === "fw" || mk === "fh") return f[0] - f[1];
@@ -328,6 +359,7 @@ function tnV2Actual(mk, r) {
 function tnV2Grade(p, actual) {
   if (!Number.isFinite(Number(actual))) return null;
   const a = Number(actual);
+  if (p.marketKey === "wt") { const [w, t] = String(p.side).split("+"); if ((a > 0) !== (w === "A")) return "loss"; const T = Math.abs(a); if (Math.abs(T - p.line) < 1e-9) return "push"; return (T > p.line) === (t === "OVER") ? "win" : "loss"; }
   if (p.side === "OVER" || p.side === "UNDER") return Math.abs(a - p.line) < 1e-9 ? "push" : (a > p.line) === (p.side === "OVER") ? "win" : "loss";
   if (p.marketKey === "mw" || p.marketKey === "fw") return (a > 0) === (p.side === "A") ? "win" : "loss";
   const x = a + Number(p.line); if (Math.abs(x) < 1e-9) return "push"; return (x > 0) === (p.side === "A") ? "win" : "loss";
@@ -400,7 +432,7 @@ if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeo
    v2 learning, money and closing-price views (replace the retired Tennis GOD pages)
    ====================================================================================================== */
 if (typeof window !== "undefined") window.TN_GOD_RETIRED = true; /* Tennis GOD was built for 4 markets and the removed gates: not installed; its stored data stays on the device, unused */
-const TN_V2_LABEL = Object.fromEntries(TN_V2_MARKETS.map((m) => [m.k, m.label.replace(/ \(A line\)$/, "")]));
+const TN_V2_LABEL = Object.assign(Object.fromEntries(TN_V2_MARKETS.map((m) => [m.k, m.label.replace(/ \(A line\)$/, "")])), { wt: "Winner & Total Games" });
 const tnV2Esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tnV2Dash = (v, f) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? "—" : f(Number(v)));
 const tnV2Pc = (v, d = 1) => tnV2Dash(v, (x) => (x * 100).toFixed(d) + "%");

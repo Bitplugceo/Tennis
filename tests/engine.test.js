@@ -93,6 +93,20 @@ function mcMarg(pA, pB, f, N, seed) { const r = E.rng32(seed); const fm = E.getF
   ok("invalid odds rejected", E.noVig(1.0, 2) === null && E.noVig(NaN, 2) === null);
 }
 
+/* ---- Winner & Total Games: joint, from the same distribution ---- */
+{ const D = E.matchDistribution(0.66, 0.6, "bo3-tb7", null), M = E.marginals(D), w = E.winnerTotal(D, 21.5), ou = E.ouProbs(M.T, 21.5);
+  ok("W&T: four combinations sum to 1", near(w.AO + w.AU + w.BO + w.BU + w.push, 1, 1e-9));
+  ok("W&T: A wins = AO + AU (match winner)", near(w.AO + w.AU, M.win / M.total, 1e-9), JSON.stringify(w));
+  ok("W&T: over = AO + BO (total games)", near(w.AO + w.BO, ou.over / M.total, 1e-9));
+  ok("W&T: joint is not the product of marginals (dependence kept)", Math.abs(w.AU - (w.AO + w.AU) * (w.AU + w.BU)) > 1e-3, JSON.stringify(w));
+  const w22 = E.winnerTotal(D, 22); ok("W&T: whole-number line has a push", w22.push > 0 && near(w22.push, (M.T.get(22) || 0) / M.total, 1e-9));
+  ok("W&T: no line -> null", E.winnerTotal(D, null) === null);
+  const sets = [[7, 5, ""], [6, 4, ""]];
+  ok("W&T grade: A+OVER 21.5 on 7-5 6-4 = win", E.gradeWinnerTotal("A+OVER", 21.5, sets) === "win");
+  ok("W&T grade: A+UNDER 21.5 = loss", E.gradeWinnerTotal("A+UNDER", 21.5, sets) === "loss");
+  ok("W&T grade: B+OVER 21.5 = loss (wrong winner)", E.gradeWinnerTotal("B+OVER", 21.5, sets) === "loss");
+  ok("W&T grade: A+OVER 22 = push", E.gradeWinnerTotal("A+OVER", 22, sets) === "push");
+  ok("W&T grade: B+OVER 22 = loss (wrong winner beats push)", E.gradeWinnerTotal("B+OVER", 22, sets) === "loss"); }
 /* ---- the example scoreline from the spec: 7-5, 6-4 ---- */
 { const sets = [[7, 5, ""], [6, 4, ""]]; const s = E.summarizeSets(sets);
   ok("7-5 6-4: total 22", s.gA + s.gB === 22); ok("7-5 6-4: A 13, B 9", s.gA === 13 && s.gB === 9); ok("7-5 6-4: 2 sets", s.sA + s.sB === 2);
