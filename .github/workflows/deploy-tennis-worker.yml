@@ -26,23 +26,35 @@ jobs:
           node tests/sb-lines.test.mjs
 
       # The tennis engine has its own Cloudflare account. Two repo secrets point the deploy at it:
-      #   CLOUDFLARE_ACCOUNT_ID  the tennis account's Account ID (32 hex characters)
+      #   CLOUDFLARE_ACCOUNT_ID  optional: the tennis account's Account ID (32 hex). Without it the deploy uses the one account the token reaches.
       #   CLOUDFLARE_API_TOKEN   an API token made IN that account with the "Edit Cloudflare Workers" template
       - name: Check the Cloudflare account ID and token (prints only lengths and Cloudflare's verdict, never the token)
         env:
           RAW: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          A="$(printf '%s' "$ACC" | tr -d '[:space:]')"
-          if ! printf '%s' "$A" | grep -Eq '^[0-9a-f]{32}$'; then echo "::error::CLOUDFLARE_ACCOUNT_ID secret is missing or not a 32-character Account ID (length ${#A}). Copy it from the tennis account's Workers & Pages overview page."; exit 1; fi
           T="$(printf '%s' "$RAW" | tr -d '[:space:]')"
           echo "token length after trimming spaces/newlines: ${#T} (raw ${#RAW})"
           if [ -z "$T" ]; then echo "::error::CLOUDFLARE_API_TOKEN secret is empty"; exit 1; fi
           if printf '%s' "$T" | grep -Eq '^[0-9a-f]{37}$'; then echo "::error::This looks like the Global API Key (37 hex characters). Create an API Token instead (My Profile > API Tokens > Create Token > Edit Cloudflare Workers)."; exit 1; fi
+          V="$(curl -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/user/tokens/verify")"
+          echo "$V" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("user/tokens/verify:", "success" if d.get("success") else "FAILED", (d.get("result") or {}).get("status"), [e.get("message") for e in d.get("errors") or []])' || true
+          A="$(printf '%s' "$ACC" | tr -d '[:space:]')"
+          if [ -z "$A" ]; then
+            # No CLOUDFLARE_ACCOUNT_ID secret: read the account from the token itself (Edit Cloudflare Workers tokens can list their account).
+            J="$(curl -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/accounts?per_page=50")"
+            N="$(echo "$J" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(len(d.get("result") or []) if d.get("success") else -1)' 2>/dev/null || echo -1)"
+            if [ "$N" = "1" ]; then
+              A="$(echo "$J" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"][0]["id"])')"
+              echo "::add-mask::$A"; echo "CF_ACC_FOUND=$A" >> "$GITHUB_ENV"
+              echo "No CLOUDFLARE_ACCOUNT_ID secret: using the one account this token can reach."
+            elif [ "$N" = "-1" ]; then echo "::error::Cloudflare rejected CLOUDFLARE_API_TOKEN (it cannot list accounts). Re-create it in the tennis account with the Edit Cloudflare Workers template and paste ONLY the token into the repo secret."; exit 1
+            else echo "::error::The token reaches $N accounts, so the tennis one cannot be picked automatically. Add the CLOUDFLARE_ACCOUNT_ID secret (Workers & Pages overview page, right-hand side)."; exit 1; fi
+          fi
+          if ! printf '%s' "$A" | grep -Eq '^[0-9a-f]{32}$'; then echo "::error::CLOUDFLARE_ACCOUNT_ID is not a 32-character Account ID (length ${#A}). Copy it from the tennis account's Workers & Pages overview page."; exit 1; fi
           ok=0
           for EP in "user/tokens/verify" "accounts/$A/tokens/verify"; do
             V="$(curl -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/$EP")"
-            echo "$V" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("'"$EP"':", "success" if d.get("success") else "FAILED", (d.get("result") or {}).get("status"), [e.get("message") for e in d.get("errors") or []])' || true
             if echo "$V" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("success") else 1)'; then ok=1; fi
           done
           if [ "$ok" != 1 ]; then echo "::error::Cloudflare rejected CLOUDFLARE_API_TOKEN. Re-create it in the tennis account with the Edit Cloudflare Workers template and paste ONLY the token (about 40 characters) into the repo secret."; exit 1; fi
@@ -53,7 +65,7 @@ jobs:
           RAW: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "$ACC" | tr -d '[:space:]')"
+          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "${ACC:-$CF_ACC_FOUND}" | tr -d '[:space:]')"
           B="$(sed -n 's/^bucket_name = "\(.*\)"/\1/p' wrangler.toml | head -1)"
           if npx --yes wrangler@latest r2 bucket list 2>&1 | tee /tmp/r2.txt | grep -q "$B"; then echo "R2 bucket $B exists"; exit 0; fi
           if grep -qi "enable R2\|10042\|not entitled" /tmp/r2.txt; then echo "::error::R2 is not switched on in the tennis Cloudflare account. Open R2 Object Storage in the dashboard once and enable it (free tier), then re-run."; exit 1; fi
@@ -63,7 +75,7 @@ jobs:
         id: deploy
         working-directory: worker
         run: |
-          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "$ACC" | tr -d '[:space:]')"
+          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "${ACC:-$CF_ACC_FOUND}" | tr -d '[:space:]')"
           set +e +o pipefail
           npx --yes wrangler@latest deploy --config wrangler.toml 2>&1 | tee /tmp/deploy.txt
           rc=${PIPESTATUS[0]}
@@ -86,7 +98,7 @@ jobs:
           RAW: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "$ACC" | tr -d '[:space:]')"
+          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "${ACC:-$CF_ACC_FOUND}" | tr -d '[:space:]')"
           CB_KEY="$(printf '%s' "$CB_KEY" | tr -d '[:space:]')"
           if [ -n "$CB_KEY" ]; then printf '%s' "$CB_KEY" | npx --yes wrangler@latest secret put CLOUDBET_API_KEY --config wrangler.toml; else echo "CLOUDBET_API_KEY not set: the backup Cloudbet routes stay off (SportyBet is the line source)"; fi
           # optional PIN gate for writes (picks, ledger): add a TN_ENGINE_PIN repo secret to turn it on
