@@ -340,15 +340,25 @@ function tnV2Grade(p, actual) {
 /* ---------------- prediction ledger: every prematch prediction, graded after the match ---------------- */
 const TN_V2_LEDGER_KEY = "TN_V2_LEDGER";
 function tnV2LedgerLoad() { try { return JSON.parse(localStorage.getItem(TN_V2_LEDGER_KEY) || "[]") || []; } catch (_e) { return []; } }
-/* the ledger keeps 180 days (the worker's LEDGER_KEEP_DAYS) and at most 3000 matches */
-function tnV2LedgerSave(a) { const cut = Date.now() - 180 * 864e5; try { localStorage.setItem(TN_V2_LEDGER_KEY, JSON.stringify(a.filter((x) => !(Number(x && x.start) > 0 && Number(x.start) < cut)).slice(-3000))); } catch (_e) {} }
+/* This device keeps 180 days of the ledger and at most TN_V2_LEDGER_MAX_BYTES (a phone's storage for the whole site is
+   about 5 MB; the full history stays on the worker, 365 days). Numbers are stored rounded (tnV2Round), about 2 KB a match.
+   If the device copy is ever too big, the oldest SETTLED rows go first; open rows are kept. */
+const TN_V2_LEDGER_MAX_BYTES = 1800000;
+function tnV2Round(x) { return JSON.parse(JSON.stringify(x, (k, v) => (typeof v === "number" && !Number.isInteger(v) ? Math.round(v * 1e4) / 1e4 : v))); }
+function tnV2LedgerSave(a) {
+  const cut = Date.now() - 180 * 864e5;
+  let rows = a.filter((x) => !(Number(x && x.start) > 0 && Number(x.start) < cut)), txt = JSON.stringify(rows);
+  while (txt.length > TN_V2_LEDGER_MAX_BYTES && rows.length > 50) { const i = rows.findIndex((x) => x.result && x.synced); rows.splice(i >= 0 ? i : 0, Math.max(1, Math.ceil(rows.length * 0.05))); txt = JSON.stringify(rows); }
+  try { localStorage.setItem(TN_V2_LEDGER_KEY, txt); } catch (_e) { window.__tnV2LedgerSaveErr = String(_e && _e.message || _e); }
+}
 function tnV2LedgerRecord(lg, A, B, m, rows, inputs) {
   const f = AppState.fixture; if (TN_TEST_MODE || !f || !f.eventId || Number(f.start) <= Date.now()) return;
   const L = tnV2LedgerLoad(); const i = L.findIndex((x) => x.eventId === String(f.eventId));
   const rec = { eventId: String(f.eventId), start: Number(f.start), at: Date.now(), build: TN_V2.build, league: lg.name, cat: lg.cat, gender: m.C.gender, surface: (AppState.historyContext || {}).surface || "", bo: AppState.bo, format: m.format.mix, players: [A, B], conf: m.conf.level, src: m.st.src,
     markets: rows.map((r) => ({ k: r.marketKey, line: r.line, s1: r.eval.model ? r.eval.model.s1 : null, push: r.eval.model ? r.eval.model.push : null, proj: r.proj, o1: inputs[r.marketKey].o1, o2: inputs[r.marketKey].o2, fair1: r.eval.book ? r.eval.book.p1 : null, pick: r.pick, side: r.side })),
     windows: Object.fromEntries(Object.entries(m.byWindow).map(([w, x]) => [w, x.probs])), result: null };
-  if (i >= 0 && L[i].result) return; if (i >= 0) L[i] = rec; else L.push(rec); tnV2LedgerSave(L);
+  const recR = tnV2Round(rec); /* 4 decimals: plenty for log loss and calibration, half the size */
+  if (i >= 0 && L[i].result) return; if (i >= 0) L[i] = recR; else L.push(recR); tnV2LedgerSave(L);
 }
 /* Settle ledger rows from a validated final (same source the tracker uses). */
 async function tnV2LedgerSettle() {
@@ -615,13 +625,16 @@ async function tnV2LedgerSync() {
       if (r.ok && j && j.ok) { const ids = new Set(todo.map((x) => x.eventId)); const L2 = tnV2LedgerLoad(); L2.forEach((x) => { if (ids.has(x.eventId)) x.synced = true; }); tnV2LedgerSave(L2); out.pushed = todo.length; }
       else out.err = "push: " + (j && (j.error || j.message) || "HTTP " + r.status);
     }
-    const r2 = await fetch(TN_V2.cbUrl + "/tn/ledger?since=" + (Date.now() - 45 * 864e5), { cache: "no-store" }); const j2 = await r2.json().catch(() => null);
+    /* [TN-CF-BUDGET] 45 days once per page load (rows from other devices and the whole-slate run), then the last 8 days */
+    const since = Date.now() - (window.__tnV2LedgerFull ? 8 : 45) * 864e5;
+    const r2 = await fetch(TN_V2.cbUrl + "/tn/ledger?since=" + since, { cache: "no-store" }); const j2 = await r2.json().catch(() => null);
     if (j2 && j2.ok && Array.isArray(j2.rows)) {
       const L3 = tnV2LedgerLoad(); const byId = new Map(L3.map((x) => [x.eventId, x])); let changed = false;
       j2.rows.forEach((w) => { if (!w || !w.eventId) return; const mine = byId.get(w.eventId);
         if (!mine) { L3.push(Object.assign({}, w, { synced: true })); out.pulled++; changed = true; }
         else if (!mine.result && w.result) { mine.result = w.result; out.results++; changed = true; } });
       if (changed) { L3.sort((a, b) => a.start - b.start); tnV2LedgerSave(L3); }
+      window.__tnV2LedgerFull = true;
     } else if (!out.err) out.err = "pull: " + (j2 && (j2.error || j2.message) || "HTTP " + r2.status);
   } catch (e) { out.err = String(e && e.message || e); }
   finally { g_tnV2LedgerSyncBusy = false; }

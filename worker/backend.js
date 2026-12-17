@@ -28,6 +28,7 @@ import { leagueAllowed, sportyShape } from "./sb-lines.js";
 import { gateStatus, gateMode } from "./gate.js";
 import { srMatch, srRowOf, srLiveEvent } from "./sr.js";
 import { getJson, putJson, update, list, hasStore, remove } from "./store.js";
+import { readRange, writeRows, migrateLegacy, pruneShards } from "./shards.js";
 import { compactEvent, isTerminal, isEnded, isDoubles, isSimulated, finalOf, historyRow, settleFromRow, ledgerResultOf, catStats, fitRatings, normName, nameKey, shardOf, genderOf } from "./results.js";
 
 const GISMO = "https://stats.fn.sportradar.com/sportradar/en/Etc:UTC/gismo/";
@@ -35,8 +36,8 @@ const DAY = 864e5;
 /* Nothing grows forever: finished-match files older than FINALS_KEEP_DAYS are deleted, a player whose newest stored match is older
    than PLAYER_KEEP_DAYS is dropped, picks go after PICKS_KEEP_DAYS, the prediction ledger after LEDGER_KEEP_DAYS, fast-predict
    stats at kickoff, the watch list after 2 days. */
-export const FINALS_KEEP_DAYS = 130, PLAYER_KEEP_DAYS = 365;
-const CATS_MIN_N = 150, HISTORY_KEEP = 30, PICKS_KEEP_DAYS = 120, LEDGER_KEEP_DAYS = 180, BACKFILL_DAYS = 120, DERIVED_EVERY = 2 * 3600e3;
+export const FINALS_KEEP_DAYS = 730, PLAYER_KEEP_DAYS = 365; /* finals are tiny (one file a day) and are the backtest history */
+const CATS_MIN_N = 150, HISTORY_KEEP = 30, PICKS_KEEP_DAYS = 120, LEDGER_KEEP_DAYS = 365, BACKFILL_DAYS = 120, DERIVED_EVERY = 2 * 3600e3;
 const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 /* ---------------- PIN lock ---------------- */
@@ -138,12 +139,20 @@ async function gismoRoute(path, ctx) {
 const pickValid = (p) => p && typeof p === "object" && typeof p.signature === "string" && p.signature.length > 0 && p.signature.length <= 300 && typeof p.eventId === "string" && p.eventId.length <= 60 && Number.isFinite(Number(p.eventDate)) && typeof p.marketKey === "string" && p.marketKey.length <= 12;
 const sameBet = (a, b) => a && b && a.marketKey === b.marketKey && a.side === b.side && Number(a.line) === Number(b.line);
 
+/* picks and the prediction ledger live in day files (worker/shards.js), keyed by the match's start day */
+const PK = { kind: "picks", key: (r) => r.sig, time: (r) => Number(r.p && r.p.eventDate), at: (r) => Number(r.settled) || Number(r.at) || 0 };
+const LG = { kind: "ledger", key: (r) => r.eventId, time: (r) => Number(r.start), at: (r) => Number(r.at) || 0 };
+const sinceOf = (url, keepDays) => { const s = Number(url.searchParams.get("since")); const floor = Date.now() - keepDays * DAY; return Number.isFinite(s) && s > floor ? s : floor; };
+export async function migrateStores(env) {
+  const a = await migrateLegacy(env, PK.kind, "picks.json", PK.key, PK.time), b = await migrateLegacy(env, LG.kind, "ledger.json", LG.key, LG.time);
+  await remove(env, ["fast.json"]); /* the old single fast-predict file (now one file per match) */
+  return { picks: a, ledger: b };
+}
 async function picksRoute(request, url, env, json) {
   if (!hasStore(env)) return json({ ok: false, error: "no_store", message: "R2 binding BRAIN_BUCKET is not configured" }, 503);
   if (request.method === "GET") {
-    const since = Number(url.searchParams.get("since")) || 0;
-    const { value } = await getJson(env, "picks.json", { rows: {} });
-    const rows = Object.values(value.rows || {}).filter((x) => !since || Number(x.p && x.p.eventDate) >= since);
+    const since = sinceOf(url, PICKS_KEEP_DAYS);
+    const rows = (await readRange(env, PK.kind, since, Date.now() + 7 * DAY, PK.key, PK.at)).filter((x) => Number(x.p && x.p.eventDate) >= since);
     return json({ ok: true, n: rows.length, rows });
   }
   let body; try { body = await request.json(); } catch (_e) { return json({ ok: false, error: "bad_json" }, 400); }
@@ -151,15 +160,12 @@ async function picksRoute(request, url, env, json) {
   if (!picks || !picks.length || picks.length > 200) return json({ ok: false, error: "picks_array_required" }, 400);
   const bad = picks.findIndex((p) => !pickValid(p)); if (bad >= 0) return json({ ok: false, error: "invalid_pick", index: bad }, 400);
   let added = 0, updated = 0;
-  await update(env, "picks.json", { rows: {} }, (v) => {
-    v.rows = v.rows || {};
-    picks.forEach((p) => {
-      const ex = v.rows[p.signature]; const clean = JSON.parse(JSON.stringify(p)); delete clean.synced; delete clean.syncFail;
-      if (!ex) { v.rows[p.signature] = { sig: p.signature, status: "pending", actual: null, settled: 0, p: clean, at: Date.now() }; added++; return; }
-      if (!sameBet(ex.p, clean)) { ex.status = "pending"; ex.actual = null; ex.settled = 0; ex.note = "re-run changed the bet"; }
-      ex.p = clean; ex.at = Date.now(); updated++;
-    });
-    const cut = Date.now() - PICKS_KEEP_DAYS * DAY; Object.keys(v.rows).forEach((k) => { if (Number(v.rows[k].p && v.rows[k].p.eventDate) < cut) delete v.rows[k]; });
+  const cut = Date.now() - PICKS_KEEP_DAYS * DAY;
+  const incoming = picks.filter((p) => Number(p.eventDate) >= cut).map((p) => { const clean = JSON.parse(JSON.stringify(p)); delete clean.synced; delete clean.syncFail; return { sig: p.signature, p: clean }; });
+  await writeRows(env, PK.kind, incoming, PK.key, PK.time, (ex, r) => {
+    if (!ex) { added++; return { sig: r.sig, status: "pending", actual: null, settled: 0, p: r.p, at: Date.now() }; }
+    if (!sameBet(ex.p, r.p)) { ex.status = "pending"; ex.actual = null; ex.settled = 0; ex.note = "re-run changed the bet"; }
+    ex.p = r.p; ex.at = Date.now(); updated++; return ex;
   });
   return json({ ok: true, added, updated });
 }
@@ -171,37 +177,50 @@ async function picksRoute(request, url, env, json) {
 export const FAST_MAX_AGE = 6 * 3600e3, FAST_MAX_BYTES = 24000, FAST_MAX_ROWS = 400;
 export function fastValid(s) { return !!(s && typeof s === "object" && /^sr:match:\d+$/.test(String(s.id || "")) && Number(s.at) > 0 && Number(s.start) > 0 && typeof s.A === "string" && typeof s.B === "string" && s.inputs && typeof s.inputs === "object" && JSON.stringify(s).length <= FAST_MAX_BYTES); }
 export function fastPrune(rows, now) { Object.keys(rows).forEach((k) => { const r = rows[k]; if (!r || Number(r.start) <= now || now - Number(r.at) > FAST_MAX_AGE) delete rows[k]; }); const ks = Object.keys(rows); if (ks.length > FAST_MAX_ROWS) ks.sort((a, b) => rows[a].at - rows[b].at).slice(0, ks.length - FAST_MAX_ROWS).forEach((k) => delete rows[k]); return rows; }
+/* One file per match (fast/<id>.json) plus a small index (fast-index.json: id -> {at, start}). The page asks for the
+   one match it opens (?id=); the whole-slate run reads the index. Files are deleted at kickoff. */
+const fastKey = (id) => "fast/" + String(id).replace(/[^A-Za-z0-9:_-]/g, "_") + ".json";
 async function fastRoute(request, url, env, json) {
   if (!hasStore(env)) return json({ ok: false, error: "no_store" }, 503);
   const now = Date.now();
-  if (request.method === "GET") { const { value } = await getJson(env, "fast.json", { rows: {} }); const rows = fastPrune(Object.assign({}, value.rows || {}), now); return json({ ok: true, at: now, n: Object.keys(rows).length, rows }); }
+  if (request.method === "GET") {
+    const id = String(url.searchParams.get("id") || "");
+    if (id) { const { value } = await getJson(env, fastKey(id), null); const rows = value ? fastPrune({ [id]: value }, now) : {}; return json({ ok: true, at: now, n: Object.keys(rows).length, rows }); }
+    const { value } = await getJson(env, "fast-index.json", { rows: {} }); const rows = fastPrune(Object.assign({}, value.rows || {}), now);
+    return json({ ok: true, at: now, n: Object.keys(rows).length, index: true, rows });
+  }
   let body; try { body = await request.json(); } catch (_e) { return json({ ok: false, error: "bad_json" }, 400); }
   const snaps = Array.isArray(body && body.snaps) ? body.snaps : null;
   if (!snaps || !snaps.length || snaps.length > 200) return json({ ok: false, error: "snaps_array_required" }, 400);
-  let saved = 0, refused = 0;
-  await update(env, "fast.json", { rows: {} }, (v) => { v.rows = v.rows || {}; snaps.forEach((s) => { if (!fastValid(s) || Number(s.start) <= now || Number(s.at) > now + 60e3 || now - Number(s.at) > FAST_MAX_AGE) { refused++; return; } const ex = v.rows[s.id]; if (!ex || Number(ex.at) <= Number(s.at)) { v.rows[s.id] = s; saved++; } }); fastPrune(v.rows, now); });
+  let saved = 0, refused = 0; const fresh = [];
+  const { value: ix0 } = await getJson(env, "fast-index.json", { rows: {} }); const known = ix0.rows || {};
+  for (const s of snaps) {
+    if (!fastValid(s) || Number(s.start) <= now || Number(s.at) > now + 60e3 || now - Number(s.at) > FAST_MAX_AGE) { refused++; continue; }
+    const ex = known[s.id]; if (ex && Number(ex.at) > Number(s.at)) continue; /* an older save never replaces a newer one */
+    await putJson(env, fastKey(s.id), s); fresh.push(s); saved++;
+  }
+  let dropped = [];
+  await update(env, "fast-index.json", { rows: {} }, (v) => { v.rows = v.rows || {}; fresh.forEach((s) => { v.rows[s.id] = { at: Number(s.at), start: Number(s.start) }; });
+    const before = Object.keys(v.rows); fastPrune(v.rows, now); dropped = before.filter((k) => !v.rows[k]); });
+  if (dropped.length) await remove(env, dropped.map(fastKey));
   return json({ ok: true, saved, refused });
 }
 
 async function ledgerRoute(request, url, env, json) {
   if (!hasStore(env)) return json({ ok: false, error: "no_store" }, 503);
   if (request.method === "GET") {
-    const since = Number(url.searchParams.get("since")) || 0;
-    const { value } = await getJson(env, "ledger.json", { rows: {} });
-    return json({ ok: true, rows: Object.values(value.rows || {}).filter((x) => !since || Number(x.start) >= since) });
+    const since = sinceOf(url, LEDGER_KEEP_DAYS);
+    return json({ ok: true, rows: (await readRange(env, LG.kind, since, Date.now() + 7 * DAY, LG.key, LG.at)).filter((x) => Number(x.start) >= since) });
   }
   let body; try { body = await request.json(); } catch (_e) { return json({ ok: false, error: "bad_json" }, 400); }
   const rows = Array.isArray(body && body.rows) ? body.rows : null;
   if (!rows || !rows.length || rows.length > 500) return json({ ok: false, error: "rows_array_required" }, 400);
   if (rows.some((r) => !r || typeof r.eventId !== "string" || !Number.isFinite(Number(r.start)) || !Array.isArray(r.markets))) return json({ ok: false, error: "invalid_row" }, 400);
   let n = 0;
-  await update(env, "ledger.json", { rows: {} }, (v) => {
-    v.rows = v.rows || {};
-    rows.forEach((r) => { const ex = v.rows[r.eventId]; const clean = JSON.parse(JSON.stringify(r)); delete clean.synced;
-      if (ex && ex.result) { if (!clean.result) clean.result = ex.result; }
-      if (ex && Number(ex.at) > Number(clean.at) && !(clean.result && !ex.result)) return; /* keep the newer prematch record */
-      v.rows[r.eventId] = clean; n++; });
-    const cut = Date.now() - LEDGER_KEEP_DAYS * DAY; Object.keys(v.rows).forEach((k) => { if (Number(v.rows[k].start) < cut) delete v.rows[k]; });
+  await writeRows(env, LG.kind, rows.map((r) => { const clean = JSON.parse(JSON.stringify(r)); delete clean.synced; return clean; }), LG.key, LG.time, (ex, clean) => {
+    if (ex && ex.result) { if (!clean.result) clean.result = ex.result; }
+    if (ex && Number(ex.at) > Number(clean.at) && !(clean.result && !ex.result)) return undefined; /* keep the newer prematch record */
+    n++; return clean;
   });
   return json({ ok: true, stored: n });
 }
@@ -244,20 +263,18 @@ const daysAround = (t) => [utcDay(t - DAY), utcDay(t), utcDay(t + DAY)];
 const SR_PER_PASS = 15;
 export async function settleStored(env) {
   const memo = new Map(); const now = Date.now(); let picks = 0, ledger = 0;
-  const pk = await getJson(env, "picks.json", { rows: {} });
-  const pending = Object.values(pk.value.rows || {}).filter((x) => x.status === "pending" && Number(x.p && x.p.eventDate) < now - 30 * 60e3 && Number(x.p.eventDate) > now - 14 * DAY);
+  const pending = (await readRange(env, PK.kind, now - 7 * DAY, now, PK.key, PK.at)).filter((x) => x.status === "pending" && Number(x.p && x.p.eventDate) < now - 30 * 60e3 && Number(x.p.eventDate) > now - 7 * DAY);
   const verdicts = new Map();
   /* a stored SportyBet final first; otherwise Sportradar match_info (final within ~1 min of the last point),
      at most SR_PER_PASS lookups per pass, each id cached 10 min at the edge */
   let srLeft = SR_PER_PASS, srUsed = 0; const srRows = new Map();
   const srRow = async (id) => { if (srRows.has(id)) return srRows.get(id); if (srLeft <= 0) return null; srLeft--; srUsed++; const r = srRowOf(await srMatch(id, 600), id); srRows.set(id, r); return r; };
   for (const x of pending) { const rows = await loadDays(env, daysAround(Number(x.p.eventDate)), memo); const row = rows.get(x.p.eventId) || (Number(x.p.eventDate) < now - 45 * 60e3 ? await srRow(x.p.eventId) : null); const s = settleFromRow(x.p, row); if (s) verdicts.set(x.sig, s); }
-  if (verdicts.size) await update(env, "picks.json", { rows: {} }, (v) => { verdicts.forEach((s, sig) => { const r = v.rows[sig]; if (!r || r.status !== "pending") return; r.status = s.status; r.actual = s.actual; r.settled = Date.now(); r.note = s.note; r.by = "worker"; picks++; }); });
-  const lg = await getJson(env, "ledger.json", { rows: {} });
-  const open = Object.values(lg.value.rows || {}).filter((x) => !x.result && Number(x.start) < now - 45 * 60e3 && Number(x.start) > now - 14 * DAY);
+  if (verdicts.size) await writeRows(env, PK.kind, pending.filter((x) => verdicts.has(x.sig)), PK.key, PK.time, (r) => { const s = verdicts.get(r && r.sig); if (!r || !s || r.status !== "pending") return undefined; r.status = s.status; r.actual = s.actual; r.settled = Date.now(); r.note = s.note; r.by = "worker"; picks++; return r; });
+  const open = (await readRange(env, LG.kind, now - 7 * DAY, now, LG.key, LG.at)).filter((x) => !x.result && Number(x.start) < now - 45 * 60e3 && Number(x.start) > now - 7 * DAY);
   const results = new Map();
   for (const x of open) { const rows = await loadDays(env, daysAround(Number(x.start)), memo); const r = ledgerResultOf(rows.get(x.eventId) || await srRow(x.eventId)); if (r) results.set(x.eventId, r); }
-  if (results.size) await update(env, "ledger.json", { rows: {} }, (v) => { results.forEach((r, id) => { if (v.rows[id] && !v.rows[id].result) { v.rows[id].result = r; ledger++; } }); });
+  if (results.size) await writeRows(env, LG.kind, open.filter((x) => results.has(x.eventId)), LG.key, LG.time, (r) => { if (!r || r.result) return undefined; r.result = results.get(r.eventId); ledger++; return r; });
   return { picks, ledger, pendingChecked: pending.length, ledgerChecked: open.length, sportradar: srUsed };
 }
 
@@ -268,6 +285,7 @@ export async function rebuildDerived(env) {
   const all = (await list(env, "finals/")).filter((k) => /finals\/\d{4}-\d{2}-\d{2}\.json$/.test(k)).sort();
   const old = oldFinalsKeys(all, Date.now()); await remove(env, old); /* sorted by day, so the old files are the first ones */
   const keys = all.slice(old.length).slice(-BACKFILL_DAYS);
+  await pruneShards(env, PK.kind, PICKS_KEEP_DAYS); await pruneShards(env, LG.kind, LEDGER_KEEP_DAYS);
   const rows = [];
   for (const k of keys) { const { value } = await getJson(env, k, { rows: {} }); Object.values(value.rows || {}).forEach((r) => { if (leagueAllowed(r.cat, r.tn, r.h, r.a)) rows.push(r); }); }
   const catCut = Date.now() - 60 * DAY;
@@ -350,6 +368,8 @@ export async function cronPass(env, ctx) {
   }
   /* finals from Sportradar for the matches the snapshot listed (no SportyBet request) */
   try { log.harvest = await harvest(env, snapNow, now); if (log.harvest.finals) meta.lastCollect = now; meta.lastCollectErr = null; } catch (e) { log.harvest = { error: String(e && e.message || e) }; meta.lastCollectErr = log.harvest.error; }
+  /* one time: the single picks.json / ledger.json files move into day files (worker/shards.js) */
+  if (!meta.sharded) { try { log.migrate = await migrateStores(env); meta.sharded = now; } catch (e) { log.migrate = { error: String(e && e.message || e) }; } }
   /* settlement reads stored finals and Sportradar, never SportyBet: every 10 min, and right after new finals */
   if (!meta.lastSettle || now - meta.lastSettle >= SETTLE_EVERY || (log.harvest && log.harvest.newFinals)) { try { log.settle = await settleStored(env); meta.lastSettle = now; } catch (e) { log.settle = { error: String(e && e.message || e) }; } }
   /* derived tables every 2 h; sooner while they are still empty and this run stored the first finals */

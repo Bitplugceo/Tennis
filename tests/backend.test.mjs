@@ -282,8 +282,8 @@ ok("10 min later: the snapshot only, one 100-row request", c4.log.job === "snaps
 { const nowF = Date.now(); const snap = (id, extra) => Object.assign({ v: 1, id: "sr:match:" + id, at: nowF - 60e3, start: nowF + 3600e3, lg: "x", A: "Alpha, Al", B: "Beta, Bo", nA: 10, nB: 9, inputs: { aGWon: "6,6" } }, extra || {});
   let r = await post("/tn/fast", { snaps: [snap(1), snap(2, { start: nowF - 60e3 }), snap(3, { at: nowF - 7 * 3600e3 }), snap(4, { id: "bad" }), snap(5, { inputs: { x: "y".repeat(30000) } })] });
   ok("fast: saves a valid snapshot, refuses started / bad id / oversized", r.body.ok && r.body.saved === 1 && r.body.refused === 4, JSON.stringify(r.body));
-  r = await call("/tn/fast"); ok("fast: GET returns the live snapshots only", r.body.ok && r.body.n === 1 && r.body.rows["sr:match:1"].nA === 10, JSON.stringify(r.body).slice(0, 200));
-  r = await post("/tn/fast", { snaps: [snap(1, { at: nowF - 120e3, nA: 3 })] }); const r2 = await call("/tn/fast"); ok("fast: an older save never replaces a newer one", r.body.saved === 0 && r2.body.rows["sr:match:1"].nA === 10);
+  r = await call("/tn/fast?id=sr:match:1"); const ix = await call("/tn/fast"); ok("fast: GET ?id returns that match; the index lists live matches only", r.body.ok && r.body.n === 1 && r.body.rows["sr:match:1"].nA === 10 && ix.body.n === 1 && ix.body.rows["sr:match:1"].at > 0 && !ix.body.rows["sr:match:1"].inputs, JSON.stringify(r.body).slice(0, 200));
+  r = await post("/tn/fast", { snaps: [snap(1, { at: nowF - 120e3, nA: 3 })] }); const r2 = await call("/tn/fast?id=sr:match:1"); ok("fast: an older save never replaces a newer one", r.body.saved === 0 && r2.body.rows["sr:match:1"].nA === 10);
   const B = await import("../worker/backend.js"); const rows = { a: { at: nowF - 7 * 3600e3, start: nowF + 1 }, b: { at: nowF, start: nowF - 1 }, c: { at: nowF, start: nowF + 1 } }; B.fastPrune(rows, nowF); ok("fast: prune drops expired and started", Object.keys(rows).join() === "c"); }
 
 /* PIN lock */
@@ -303,12 +303,27 @@ r = await call("/tn/picks", { method: "GET" }, { CLOUDBET_API_KEY: "TESTKEY" });
 /* nothing grows forever: old finished-match files and long-inactive players are deleted */
 { const B = await import("../worker/backend.js"), S = await import("../worker/store.js"), now = Date.UTC(2026, 11, 17, 12), D = 864e5;
   const day = (n) => new Date(now - n * D).toISOString().slice(0, 10);
-  ok("keep: finals older than 130 days are picked for deletion", JSON.stringify(B.oldFinalsKeys(["finals/" + day(200) + ".json", "finals/" + day(131) + ".json", "finals/" + day(129) + ".json", "finals/" + day(1) + ".json", "derived.json"], now)) === JSON.stringify(["finals/" + day(200) + ".json", "finals/" + day(131) + ".json"]));
+  ok("keep: finals older than 730 days are picked for deletion", JSON.stringify(B.oldFinalsKeys(["finals/" + day(800) + ".json", "finals/" + day(731) + ".json", "finals/" + day(729) + ".json", "finals/" + day(1) + ".json", "derived.json"], now)) === JSON.stringify(["finals/" + day(800) + ".json", "finals/" + day(731) + ".json"]));
   const p = { old: [{ t: now - 400 * D }, { t: now - 380 * D }], recent: [{ t: now - 400 * D }, { t: now - 3 * D }], empty: [] };
   ok("keep: a player inactive for over a year is dropped", B.prunePlayers(p, now) === 2 && Object.keys(p).join() === "recent");
-  await S.putJson(ENV, "finals/" + day(300) + ".json", { day: day(300), rows: {} }); await S.putJson(ENV, "finals/" + day(2) + ".json", { day: day(2), rows: {} });
-  await B.rebuildDerived(ENV); const left = await S.list(ENV, "finals/" + day(300)); const kept = await S.list(ENV, "finals/" + day(2));
+  await S.putJson(ENV, "finals/" + day(800) + ".json", { day: day(800), rows: {} }); await S.putJson(ENV, "finals/" + day(2) + ".json", { day: day(2), rows: {} });
+  await B.rebuildDerived(ENV); const left = await S.list(ENV, "finals/" + day(800)); const kept = await S.list(ENV, "finals/" + day(2));
   ok("keep: the 2-hourly rebuild deletes old finals files and keeps recent ones", left.length === 0 && kept.length === 1); }
+
+/* picks and ledger in day files: a legacy single file moves over once, days are read by range, old days are deleted */
+{ const B = await import("../worker/backend.js"), S = await import("../worker/store.js"), SH = await import("../worker/shards.js"), D = 864e5, t0 = Date.now();
+  await S.putJson(ENV, "picks.json", { rows: { old1: { sig: "old1", status: "pending", p: { signature: "old1", eventId: "sr:match:5", eventDate: t0 - 2 * D }, at: 1 }, old2: { sig: "old2", status: "win", p: { signature: "old2", eventId: "sr:match:6", eventDate: t0 - 1 * D }, at: 1 } } });
+  await S.putJson(ENV, "ledger.json", { rows: { "sr:match:5": { eventId: "sr:match:5", start: t0 - 2 * D, at: 1, markets: [], result: null } } });
+  const mg = await B.migrateStores(ENV);
+  const gone = (await S.list(ENV, "picks.json")).length + (await S.list(ENV, "ledger.json")).length;
+  const files = await S.list(ENV, "picks/");
+  ok("shards: legacy picks.json / ledger.json moved into day files and deleted", mg.picks === 2 && mg.ledger === 1 && gone === 0 && files.length >= 2, JSON.stringify({ mg, gone, files }));
+  let r = await call("/tn/picks?since=" + (t0 - 3 * D)); ok("shards: GET reads the day files", r.body.rows.some((x) => x.sig === "old1") && r.body.rows.some((x) => x.sig === "old2"));
+  r = await call("/tn/picks?since=" + (t0 - 1.5 * D)); ok("shards: since limits the rows", !r.body.rows.some((x) => x.sig === "old1") && r.body.rows.some((x) => x.sig === "old2"));
+  r = await call("/tn/ledger?since=" + (t0 - 3 * D)); ok("shards: ledger day files readable", r.body.rows.some((x) => x.eventId === "sr:match:5"));
+  await S.putJson(ENV, "picks/" + new Date(t0 - 200 * D).toISOString().slice(0, 10) + ".json", { rows: { z: { sig: "z", p: { eventDate: t0 - 200 * D } } } });
+  const n = await SH.pruneShards(ENV, "picks", 120, t0);
+  ok("shards: day files older than the keep window are deleted", n === 1 && !(await S.list(ENV, "picks/" + new Date(t0 - 200 * D).toISOString().slice(0, 10))).length); }
 
 console.log(`backend tests: ${pass} passed, ${fail} failed`);
 if (fail) { failures.forEach((x) => console.log("  FAIL " + x)); process.exitCode = 1; }
