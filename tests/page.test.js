@@ -270,9 +270,29 @@ const CB = {
     const run = (L) => { localStorage.setItem("TN_V2_LEDGER", JSON.stringify(L)); const w = tnV2PickWindow(), rep = tnV2LedgerReport(); localStorage.removeItem("TN_V2_LEDGER"); return { w, rep }; };
     return { better: run(mk(0.55, 0.69, 220)), worse: run(mk(0.69, 0.9, 220)), few: run(mk(0.55, 0.69, 150)) };
   });
-  ok(r4.better.w.window === 10 && r4.better.w.serve === true && r4.better.w.paired.n === 220, "learner switches to serve & return when it is better calibrated on the same matches: " + JSON.stringify(r4.better.w));
-  ok(r4.worse.w.serve === false && r4.few.w.serve === false && /150 of 200/.test(r4.few.w.why), "learner keeps game share when serve & return is worse or has too few: " + r4.worse.w.why + " | " + r4.few.w.why);
-  ok(r4.better.rep.length === 2 && r4.better.rep.some((r) => r.window === "s10" && r.bookN === 0) && r4.better.rep.some((r) => r.window === 10 && r.bookN === 220), "report has a row per model with the bookmaker baseline on game share");
+  ok(r4.better.w.window === 10 && r4.better.w.use === "s10" && r4.better.w.paired.s10.n === 220 && r4.better.w.paired.s10.passes, "learner switches to serve & return when it is clearly better on the same matches: " + JSON.stringify(r4.better.w.paired.s10));
+  ok(r4.worse.w.use === "10" && r4.few.w.use === "10" && /150 of 200/.test(r4.few.w.why), "learner keeps the default when the candidate is worse or has too few: " + r4.worse.w.why + " | " + r4.few.w.why);
+  ok(r4.better.rep.length === 2 && r4.better.rep.some((r) => r.window === "s10" && r.bookN === 0) && r4.better.rep.some((r) => r.window === 10 && r.bookN === 220), "report has a row per model with the bookmaker baseline on the default");
+  /* noise must not switch: the candidate is the default plus +-1.2 pt noise that does not depend on the result */
+  const r4n = await page.evaluate(() => { const L = []; for (let i = 0; i < 400; i++) { const aWins = i % 10 < 7; const j = (i * 7919) % 13 / 1000;
+      L.push({ eventId: "n" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "mw", line: null, fair1: 0.6 }], windows: { 10: [{ k: "mw", s1: 0.69, push: 0 }], r10: [{ k: "mw", s1: 0.69 + (((i * 2654435761) >>> 0) % 1000 < 500 ? 1 : -1) * j, push: 0 }] } }); }
+    localStorage.setItem("TN_V2_LEDGER", JSON.stringify(L)); const w = tnV2PickWindow(); localStorage.removeItem("TN_V2_LEDGER"); return w; });
+  ok(r4n.use === "10" && r4n.paired.r10.n === 400 && !r4n.paired.r10.passes, "a tiny lucky gain within the noise does not switch the model: " + JSON.stringify(r4n.paired.r10));
+  /* audit fixes: strength in share units converted exactly; 7 matches is enough; surface and recency candidates */
+  const au = await page.evaluate(() => { const keep = { h: AppState.hist, hf: AppState.histFull, r: AppState.ratings, h2: AppState.h2h, sv: AppState.serve };
+    const D = 864e5, now = Date.now(), mk = (gW, gL, i, surface, ground) => ({ gW, gL, t: now - (i + 1) * 20 * D, home: true, m: { id: "x" + i, surface, ground } });
+    AppState.hist = AppState.histFull = { A: Array.from({ length: 10 }, (_, i) => i < 5 ? mk(12, 6, i, "clay", "Red clay") : mk(7, 11, i, "hard", "Hardcourt outdoor")), B: Array.from({ length: 8 }, (_, i) => mk(9, 9, i, "clay", "Red clay")) };
+    AppState.ratings = null; AppState.h2h = []; AppState.serve = { rows: {}, ground: { g: "Red clay", main: "Clay" } };
+    const cal = tnV2Calibrate({ cat: "ATP", avgTotal: 23.95, p3: 0.375 }), st = tnV2Strength(10, cal);
+    const back = TNEngine.shareLogitFromGap(cal.c, st.d), C = tnV2Candidates(cal);
+    const conf8 = tnV2Confidence(st, { n: 500 }, { known: true }).level;
+    AppState.ratings = { A: [0.3, 30], B: [-0.1, 30] }; const sr = tnV2Strength(10, cal);
+    AppState.hist = keep.h; AppState.histFull = keep.hf; AppState.ratings = keep.r; AppState.h2h = keep.h2; AppState.serve = keep.sv;
+    return { x: st.x, d: st.d, back, keys: Object.keys(C).sort().join(","), f: C.f10.d, r: C.r10.d, base: C["10"].d, conf8, rx: sr.x, rd: sr.d, rback: TNEngine.shareLogitFromGap(cal.c, sr.d) }; });
+  ok(Math.abs(au.back - au.x) < 0.003 && au.d > au.x, "strength: the game-share gap is converted to the hold-logit gap that reproduces it (" + JSON.stringify(au) + ")");
+  ok(Math.abs(au.rx - 0.4) < 1e-9 && Math.abs(au.rback - 0.4) < 0.003 && au.rd > 0.55, "strength: a 0.40 rating gap becomes the ATP gap that predicts 0.40 game-share log-odds");
+  ok(au.conf8 === "Medium", "confidence: a player with 8 of 10 eligible matches is not low confidence (the 7/10 rule)");
+  ok(au.keys === "10,f10,r10" && au.f > au.base && au.r > au.base, "candidates: clay fixture weights A's clay wins up (f10) and recent clay wins count more (r10): " + [au.base, au.f, au.r].map((x) => x.toFixed(3)).join(" / "));
   /* serve & return model from stored Sportradar serve statistics (real 17 Dec 2026 figures of match 77653320, both sides) */
   const sv = await page.evaluate(() => { const keepH = AppState.hist, keepS = AppState.serve;
     const row = (id, home) => ({ home, m: { id: "sr:match:" + id } });

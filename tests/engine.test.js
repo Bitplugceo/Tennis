@@ -144,5 +144,16 @@ function mcMarg(pA, pB, f, N, seed) { const r = E.rng32(seed); const fm = E.getF
   const coef = { elo: 1.1, form: 0.5 }; const x = { elo: 0.8, form: 0.1 }, xs = { elo: -0.8, form: -0.1 };
   ok("blender swap symmetry", near(E.blendPredict(coef, x), 1 - E.blendPredict(coef, xs), 1e-12)); }
 
+/* audit 17 Dec 2026: exact quadrature, share <-> gap conversion, advantage-set keys */
+{ let v = 0, w = 0; E.QZ.forEach((z, i) => { v += E.QW[i] * z * z; w += E.QW[i]; });
+  ok("strength uncertainty: Gauss-Hermite weights sum to 1 and give variance 1", Math.abs(w - 1) < 1e-5 && Math.abs(v - 1) < 1e-5, w + " " + v);
+  [[23.95, 0.375], [22.31, 0.3295], [21.72, 0.3163]].forEach(([t, p3]) => { const cal = E.calibrateCategory(t, p3, "bo3-tb7");
+    [-0.8, 0.15, 0.4, 1.2].forEach((x) => { const d = E.gapForShareLogit(cal.c, x); ok(`gap for share log-odds ${x} (avg total ${t}) reproduces it`, Math.abs(E.shareLogitFromGap(cal.c, d) - x) < 0.002 && Math.sign(d) === Math.sign(x) && Math.abs(d) > Math.abs(x), d); }); });
+  const cal = E.calibrateCategory(23.95, 0.375, "bo3-tb7"), d = E.gapForShareLogit(cal.c, 0.4);
+  ok("ATP: a 0.40 rating gap is a 0.63 hold-logit gap (was used as 0.34)", Math.abs(d - 0.629) < 0.01, d);
+  ok("share slope is the conversion factor (0.64 for ATP)", Math.abs(E.shareSlope(cal.c, d) - 0.644) < 0.01, E.shareSlope(cal.c, d));
+  const o = E.setOutcomes(0.52, 0.52, true, "adv", false); const tot = o.list.reduce((s, x) => s + x.p, 0) + o.lost;
+  ok("advantage set: every score reached is a legal final score and the mass adds to 1", Math.abs(tot - 1) < 1e-9 && o.list.every((x) => Math.max(x.a, x.b) >= 6 && Math.abs(x.a - x.b) >= 2 && Math.max(x.a, x.b) <= 162), tot); }
+
 console.log(`engine tests: ${pass} passed, ${fail} failed`);
 if (fail) { failures.forEach((f) => console.log("  FAIL " + f)); process.exitCode = 1; }

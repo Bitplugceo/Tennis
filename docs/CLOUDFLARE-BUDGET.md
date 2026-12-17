@@ -19,7 +19,7 @@ Real usage is read from Cloudflare's own analytics: run the **Cloudflare usage (
 | Source | Cost | Worst case per day |
 |---|---|---|
 | Worker's own 5-minute job (snapshot, finals, settling) | 12 an hour | 288 |
-| Hourly whole-slate run | ~14 fixed + 4 per match, at most 40 matches a run | 24 × 175 = **4,200** (hard ceiling) |
+| Hourly whole-slate run | ~14 fixed + 5 per match (incl. serve stats) + 3 for the ratings pool, at most 40 matches a run | 24 × 217 = **5,200** (hard ceiling) |
 | One open page with tracked picks near or in play | ~300 an hour (live scores and settling every 28 s, as before; owner order 17 Dec 2026) | 7,200 if left open all day |
 | Closed app | 0 | 0 |
 | Predicting a match by hand | ~5 (1 with fast predict) | 100 matches = 500 |

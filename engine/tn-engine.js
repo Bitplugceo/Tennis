@@ -121,9 +121,9 @@
           return;
         }
         if (a > SET_CAP || b > SET_CAP) { lost += pr; return; }
-        const k = a * 128 + b; nxt.set(k, (nxt.get(k) || 0) + pr);
+        const k = a * 256 + b; nxt.set(k, (nxt.get(k) || 0) + pr); /* 256 > SET_CAP + 1, so no two scores share a key */
       };
-      cur.forEach((pr, k) => { const a = Math.floor(k / 128), b = k % 128; put(a + 1, b, pr * pw); put(a, b + 1, pr * (1 - pw)); });
+      cur.forEach((pr, k) => { const a = Math.floor(k / 256), b = k % 256; put(a + 1, b, pr * pw); put(a, b + 1, pr * (1 - pw)); });
       cur = nxt;
     }
     return { list: out, lost };
@@ -300,8 +300,10 @@
   /* ------------------------------------------------------------------ 3. strength */
   /* Hold-logit route: logit(hold A) = c + d, logit(hold B) = c - d (c = category centre, d = strength gap). */
   function pointsFromGap(c, d, noAd) { return { pA: pointFromHold(sigm(c + d), noAd), pB: pointFromHold(sigm(c - d), noAd) }; }
-  /* Gauss-Hermite style nodes for strength uncertainty. */
-  const QZ = [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2], QW0 = QZ.map((z) => Math.exp(-z * z / 2)), QS = QW0.reduce((a, b) => a + b, 0), QW = QW0.map((w) => w / QS);
+  /* 9-point Gauss-Hermite rule for a standard normal (probabilists' nodes, weights summing to 1): the mixture has exactly
+     the spread asked for. The earlier equally spaced nodes stopped at +-2 and gave only 0.926 of it (audit 17 Dec 2026). */
+  const QZ = [-4.512746, -3.205429, -2.076848, -1.023256, 0, 1.023256, 2.076848, 3.205429, 4.512746];
+  const QW = [2.23458e-5, 0.00278914, 0.0499164, 0.244098, 0.406349, 0.244098, 0.0499164, 0.00278914, 2.23458e-5];
   /* Distribution for a strength gap d with residual uncertainty sigR (both in hold-logit units). */
   function gapDistribution(c, d, sigR, fmtIn, aServesFirst) {
     const fmt = getFormat(fmtIn);
@@ -314,6 +316,20 @@
     if (!(target > 0 && target < 1)) throw new Error("target probability must be strictly between 0 and 1");
     return bisect((d) => matchWinFromGap(c, d, sigR, fmtIn) - target, -4, 4, 40);
   }
+
+  /* Game-share log-odds <-> hold-logit gap. Ratings, game share and H2H are measured as log(games won / games lost);
+     the scoring model's gap d is in hold-logit units. They are not the same unit (one unit of d moves the game-share
+     log-odds by about 4 h (1 - h)), so the conversion is solved exactly on the engine itself (audit 17 Dec 2026). */
+  function shareLogitFromGap(c, d, fmtIn) { const M = marginals(gapDistribution(c, d, 0, fmtIn || "bo3-tb7", null)); return Math.log(meanOf(M.A) / meanOf(M.B)); }
+  const SHARE_GAP = new Map();
+  function gapForShareLogit(c, x, fmtIn) {
+    if (!isNum(c) || !isNum(x)) throw new Error("gapForShareLogit needs numbers");
+    const f = getFormat(fmtIn || "bo3-tb7").key, k = c.toFixed(3) + "|" + x.toFixed(4) + "|" + f;
+    if (!SHARE_GAP.has(k)) { if (SHARE_GAP.size > 4000) SHARE_GAP.clear(); SHARE_GAP.set(k, bisect((d) => shareLogitFromGap(c, d, f) - x, -4, 4, 34)); }
+    return SHARE_GAP.get(k);
+  }
+  /* d(share log-odds) / d(gap) at d: converts a standard error from share units into gap units */
+  function shareSlope(c, d, fmtIn) { return (shareLogitFromGap(c, d + 0.05, fmtIn) - shareLogitFromGap(c, d - 0.05, fmtIn)) / 0.1; }
 
   /* Elo, one pool per gender. Constants are starting values (tune by backtest). */
   const ELO_DEFAULTS = { kNum: 250, kOff: 5, kPow: 0.4, slamWeight: 1.1, retiredWeight: 0.5, debut: { main: 1500, challenger: 1350, itf: 1200, other: 1350 }, surfaceBlend: 0.5, layoffDays: 90, layoffK: 1.5, layoffMatches: 20 };
@@ -414,7 +430,7 @@
     holdProb, holdFrom, pointFromHold, tiebreakProb, tbServerIsFirst, setOutcomes, matchDistribution, mixDistributions,
     rng32, simulateMatch, summarizeSets,
     marginals, meanOf, sdOf, medianOf, ouProbs, hcpProbs, validOdds, noVig, evaluateMarket, gradeMarket,
-    pointsFromGap, gapDistribution, matchWinFromGap, gapForMatchWin,
+    pointsFromGap, gapDistribution, matchWinFromGap, gapForMatchWin, shareLogitFromGap, gapForShareLogit, shareSlope, QZ, QW,
     eloExpected, eloK, createEloPool, shrinkRate, serveReturnPoints, FEATURES, blendPredict, fitLogistic, metrics, calibrateCategory,
     util: { clamp, logit, sigm, bisect },
   };

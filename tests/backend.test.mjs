@@ -110,7 +110,7 @@ globalThis.caches = { default: { match: async (r) => cstore.get(r.url) ? cstore.
 const objs = new Map(); let etagN = 0;
 const BUCKET = {
   async get(k) { const o = objs.get(k); return o ? { etag: o.etag, text: async () => o.body } : null; },
-  async put(k, body, opts) { const cur = objs.get(k); if (opts && opts.onlyIf && opts.onlyIf.etagMatches && (!cur || cur.etag !== opts.onlyIf.etagMatches)) return null; const o = { body: String(body), etag: "e" + (++etagN) }; objs.set(k, o); return { etag: o.etag }; },
+  async put(k, body, opts) { const cur = objs.get(k); if (opts && opts.onlyIf && opts.onlyIf.etagMatches && (!cur || cur.etag !== opts.onlyIf.etagMatches)) return null; const o = { body: body instanceof ArrayBuffer ? new TextDecoder().decode(body) : String(body), etag: "e" + (++etagN) }; objs.set(k, o); return { etag: o.etag }; },
   async list(o) { return { objects: [...objs.keys()].filter((k) => k.startsWith(o.prefix)).map((key) => ({ key })), truncated: false }; },
   async delete(ks) { [].concat(ks).forEach((k) => objs.delete(k)); },
 };
@@ -341,6 +341,19 @@ r = await call("/tn/picks", { method: "GET" }, { CLOUDBET_API_KEY: "TESTKEY" });
   r = await call("/tn/serve?ids=77653320@" + t + "&fixture=sr:match:88800001@" + ft); r2 = await call("/tn/serve?fixture=88800001@" + ft);
   ok("serve: the court of the upcoming match is read once from Sportradar match_info and kept", r.body.ground && r.body.ground.g === "Hardcourt outdoor" && r2.body.ground.main === "Hardcourt" && globalThis.__miGround === 1, JSON.stringify(r2.body));
   r = await call("/tn/serve?ids=bad"); ok("serve: no usable ids is a 400", r.status === 400); }
+
+/* /tn/pool (audit issues 2 + 3): pool stored as sent, ratings served from the pool shards, categories from the pool */
+{ const rowsBody = JSON.stringify({ rows: [{ id: "sr:match:1", t: Date.now() - 864e5, cat: "ATP", tn: "x men", h: "Pool, Anna", a: "Test, Bob", g: [[6, 4], [6, 4]], st: "Ended", ss: "2:0" }] });
+  let r = await call("/tn/pool?part=rows", { method: "POST", headers: { "Content-Type": "application/json" }, body: rowsBody });
+  const g = await W.fetch(new Request("https://w.test/tn/pool"), ENV, ctx); const gt = await g.text();
+  ok("pool: rows stored exactly as sent and read back unparsed", r.body.ok && gt === rowsBody, gt.slice(0, 80));
+  r = await call("/tn/pool?part=rows", { method: "POST", body: "not a pool" }); ok("pool: anything that is not a pool is refused", r.status === 400);
+  const cat = { n: 400, avgTotal: 22.2, p3: 0.33, mtb: 0, src: "Sportradar pool" };
+  r = await post("/tn/pool?part=derived", { ratings: { "anna pool": [0.31, 42], "bob test": [-0.12, 37] }, elo: { "anna pool": [1612.4, 42] }, ids: { "sr:competitor:555": "anna pool" }, cats: { ATP: cat, Challenger: cat, WTA: cat, "WTA 125K": cat, "UTR Men": cat, Tiny: Object.assign({}, cat, { n: 20 }) }, matches: 2, from: "2026-01-01" });
+  ok("pool: derived stored in 32 rating shards", r.body.ok && r.body.players === 2 && r.body.cats === 6, JSON.stringify(r.body));
+  r = await call("/tn/ratings?names=" + encodeURIComponent("Whatever Name|Test, Bob|Nobody") + "&ids=" + encodeURIComponent("sr:competitor:555||"));
+  ok("ratings: the competitor id finds the pool rating, the name finds the other, an unknown player gets none", JSON.stringify(r.body.rows) === JSON.stringify({ "Whatever Name": [0.31, 42], "Test, Bob": [-0.12, 37] }) && r.body.elo["Whatever Name"][0] === 1612.4 && /Sportradar pool/.test(r.body.basis), JSON.stringify(r.body));
+  r = await call("/tn/cats"); ok("cats: served from the pool, categories under 150 matches held back", r.body.source === "Sportradar pool" && Object.keys(r.body.cats).length === 5 && r.body.held === 1, JSON.stringify(r.body).slice(0, 200)); }
 
 console.log(`backend tests: ${pass} passed, ${fail} failed`);
 if (fail) { failures.forEach((x) => console.log("  FAIL " + x)); process.exitCode = 1; }

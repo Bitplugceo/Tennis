@@ -20,6 +20,7 @@ jobs:
           node tests/worker.test.mjs
           node tests/backend.test.mjs
           node tests/sb-lines.test.mjs
+          node tests/pool.test.mjs
       - name: Page test (headless Chromium)
         run: |
           npm i --no-save playwright@1

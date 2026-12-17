@@ -1,0 +1,27 @@
+name: Tennis strength backtest
+# Weekly chronological backtest of the strength constants on the Sportradar pool (tools/backtest.mjs).
+# It only reports: docs/BACKTEST.md is updated with the verdict; the engine's constants are changed by hand,
+# and only when the held-out score improves. One worker request (GET /tn/pool).
+on:
+  schedule:
+    - cron: "41 3 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Backtest
+        run: BACKTEST_OUT=docs/BACKTEST.md node tools/backtest.mjs
+      - name: Save the report
+        run: |
+          git config user.name "tennis-backtest"
+          git config user.email "actions@users.noreply.github.com"
+          git add docs/BACKTEST.md
+          git diff --cached --quiet || (git commit -m "Weekly strength backtest report" && git push origin HEAD:main)

@@ -75,6 +75,30 @@ function serve() {
     for (let i = 0; i < snaps.length; i += 50) { try { const r = await fetch(TN_WORKER_URL + "/tn/fast", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ snaps: snaps.slice(i, i + 50) }) }); const j = await r.json(); fast.saved += j.saved || 0; fast.refused += j.refused || 0; if (!j.ok) fast.error = j.error || ("HTTP " + r.status); } catch (e) { fast.error = String(e && e.message || e); } }
     return { fast, picksUnsynced: g_tracker.picks.filter((p) => !p.synced).length, picks: g_tracker.picks.length, ledger: led, ledgerRows: tnV2LedgerLoad().length };
   });
+  /* [TN-POOL] ratings / category pool (audit issues 2 + 3): every finished match the page read this run, merged into the
+     worker's pool (365 days), then ratings, Elo and category stats fitted here in Node and stored by the worker.
+     3 worker requests a run (read the pool, store it, store the fit); a dry run fits and reports but stores nothing. */
+  let pool = { skipped: true };
+  try {
+    const got = await page.evaluate(() => ({ url: TN_WORKER_URL, rows: [...(window.__tnPoolRows || new Map()).values()] }));
+    if (got.rows.length) {
+      const PF = await import(require("url").pathToFileURL(path.join(ROOT, "tools/pool-fit.mjs")).href);
+      const fresh = got.rows.map(PF.poolRowOf).filter(Boolean);
+      let old = []; const g = await fetch(got.url + "/tn/pool"); wk.n++; wk.by["/tn/pool"] = (wk.by["/tn/pool"] || 0) + 1;
+      if (g.ok) { const j = await g.json().catch(() => null); old = (j && Array.isArray(j.rows)) ? j.rows : []; }
+      const rows = PF.mergePool(old, fresh, Date.now()), fit = PF.fitPool(rows, Date.now());
+      if (process.env.SHADOW_POOL_OUT) fs.writeFileSync(process.env.SHADOW_POOL_OUT, JSON.stringify({ rows }));
+      const rated = Object.values(fit.ratings).filter((v) => v[1] >= 5).length;
+      pool = { read: got.rows.length, usable: fresh.length, before: old.length, after: rows.length, matches: fit.matches, from: fit.from, players: Object.keys(fit.ratings).length, ratedFivePlus: rated, cats: Object.fromEntries(Object.entries(fit.cats).map(([k, v]) => [k, v.n])) };
+      if (!DRY) {
+        const post = async (part, body) => { wk.n++; wk.by["/tn/pool"] = (wk.by["/tn/pool"] || 0) + 1; const r = await fetch(got.url + "/tn/pool?part=" + part, { method: "POST", headers: { "Content-Type": "application/json" }, body }); return r.json().catch(() => ({ ok: false, error: "HTTP " + r.status })); };
+        pool.storedRows = await post("rows", JSON.stringify({ rows }));
+        pool.storedFit = await post("derived", JSON.stringify(fit));
+      }
+    }
+  } catch (e) { pool = { error: String(e && e.message || e) }; }
+  console.log("POOL " + JSON.stringify(pool));
+  sync.pool = pool;
   const summary = { workerRequests: wk.n, workerByRoute: wk.by, at: new Date().toISOString(), fixtures: slate.n, ran: out.length, due: slate.due, alreadySaved: slate.alreadySaved, withLines: out.filter((x) => x.lines).length, picks: out.reduce((s, x) => s + (x.picks ? x.picks.length : 0), 0), errors: out.filter((x) => x.error).length, pageErrors: errors.slice(0, 10), sync };
   console.log("SUMMARY " + JSON.stringify(summary));
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "## Tennis whole-slate run\n\n```json\n" + JSON.stringify(summary, null, 1) + "\n```\n\n" + out.map((x) => `- ${x.match}: ${x.error ? "error " + x.error : x.skipped ? "skipped (" + x.skipped + ")" : (x.lines ? "SportyBet markets: " + x.lines : "no lines") + "; stats " + (x.statsA ?? "?") + "/" + (x.statsB ?? "?") + (x.picks && x.picks.length ? "; AUTO picks: " + x.picks.join(", ") : "; no pick")}`).join("\n") + "\n");
