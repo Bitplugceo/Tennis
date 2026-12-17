@@ -29,6 +29,7 @@ import { gateStatus, gateMode } from "./gate.js";
 import { srMatch, srRowOf, srLiveEvent } from "./sr.js";
 import { getJson, putJson, update, list, hasStore, remove } from "./store.js";
 import { readRange, writeRows, migrateLegacy, pruneShards } from "./shards.js";
+import { serveStats } from "./serve.js";
 import { compactEvent, isTerminal, isEnded, isDoubles, isSimulated, finalOf, historyRow, settleFromRow, ledgerResultOf, catStats, fitRatings, normName, nameKey, shardOf, genderOf } from "./results.js";
 
 const GISMO = "https://stats.fn.sportradar.com/sportradar/en/Etc:UTC/gismo/";
@@ -285,7 +286,7 @@ export async function rebuildDerived(env) {
   const all = (await list(env, "finals/")).filter((k) => /finals\/\d{4}-\d{2}-\d{2}\.json$/.test(k)).sort();
   const old = oldFinalsKeys(all, Date.now()); await remove(env, old); /* sorted by day, so the old files are the first ones */
   const keys = all.slice(old.length).slice(-BACKFILL_DAYS);
-  await pruneShards(env, PK.kind, PICKS_KEEP_DAYS); await pruneShards(env, LG.kind, LEDGER_KEEP_DAYS);
+  await pruneShards(env, PK.kind, PICKS_KEEP_DAYS); await pruneShards(env, LG.kind, LEDGER_KEEP_DAYS); await pruneShards(env, "serve", FINALS_KEEP_DAYS);
   const rows = [];
   for (const k of keys) { const { value } = await getJson(env, k, { rows: {} }); Object.values(value.rows || {}).forEach((r) => { if (leagueAllowed(r.cat, r.tn, r.h, r.a)) rows.push(r); }); }
   const catCut = Date.now() - 60 * DAY;
@@ -391,6 +392,13 @@ export async function backendRoute(request, url, env, ctx, json) {
   if (p === "/tn/picks") return picksRoute(request, url, env, json);
   if (p === "/tn/ledger") return ledgerRoute(request, url, env, json);
   if (p === "/tn/fast") return fastRoute(request, url, env, json);
+  if (p === "/tn/serve") {
+    /* serve / return statistics of finished matches: ids=<sportradar match id>@<start ms>,... (at most 40) */
+    if (!hasStore(env)) return json({ ok: false, error: "no_store" }, 503);
+    const ids = String(url.searchParams.get("ids") || "").split(",").map((x) => { const [id, t] = x.split("@"); return { id: String(id || "").replace(/^sr:match:/, ""), t: Number(t) }; }).filter((x) => /^\d{1,12}$/.test(x.id) && x.t > 0).slice(0, 40);
+    if (!ids.length) return json({ ok: false, error: "ids_required" }, 400);
+    return json(Object.assign({ ok: true }, await serveStats(env, ids)));
+  }
   if (p === "/tn/health") {
     const meta = hasStore(env) ? (await getJson(env, "meta.json", {})).value || {} : {};
     const snap = await loadSnapshot(env); let gate = null; try { gate = await gateStatus(env); } catch (e) { gate = { error: String(e && e.message || e) }; }

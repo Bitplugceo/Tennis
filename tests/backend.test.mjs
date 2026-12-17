@@ -92,6 +92,7 @@ globalThis.fetch = async (u, o) => {
   if (url.hostname === "stats.fn.sportradar.com") {
     gismoCalls++; const mi = url.pathname.match(/match_info\/(\d+)$/);
     if (mi && SRM[mi[1]]) return new Response(JSON.stringify({ doc: [{ event: "match_info", data: { match: SRM[mi[1]] } }] }), { status: 200 });
+    if (/match_detailsextended\/77653320$/.test(url.pathname)) { globalThis.__mdeCalls = (globalThis.__mdeCalls || 0) + 1; return new Response(readFileSync(new URL("./fixtures/sr-match-detailsextended-77653320.json", import.meta.url), "utf8"), { status: 200 }); }
     return new Response(JSON.stringify({ doc: [{ event: "match_info", data: { ok: 1 } }] }), { status: 200 });
   }
   if (url.hostname !== "www.sportybet.com") return new Response("{}", { status: 404 });
@@ -324,6 +325,17 @@ r = await call("/tn/picks", { method: "GET" }, { CLOUDBET_API_KEY: "TESTKEY" });
   await S.putJson(ENV, "picks/" + new Date(t0 - 200 * D).toISOString().slice(0, 10) + ".json", { rows: { z: { sig: "z", p: { eventDate: t0 - 200 * D } } } });
   const n = await SH.pruneShards(ENV, "picks", 120, t0);
   ok("shards: day files older than the keep window are deleted", n === 1 && !(await S.list(ENV, "picks/" + new Date(t0 - 200 * D).toISOString().slice(0, 10))).length); }
+
+/* serve / return statistics: parsed from the real match_detailsextended reply, fetched once, then served from R2 */
+{ const SV = await import("../worker/serve.js"); const real = JSON.parse(readFileSync(new URL("./fixtures/sr-match-detailsextended-77653320.json", import.meta.url), "utf8")).doc[0].data;
+  const c = SV.parseDetails(real);
+  ok("serve: real reply parsed (home 49/78 on serve, 52/108 on return, 53/78 first serves in, 37/53 and 12/25 won, 9/12 holds)", JSON.stringify(c.h) === JSON.stringify([49, 78, 52, 108, 53, 78, 37, 53, 12, 25, 9, 12]) && JSON.stringify(c.a) === JSON.stringify([56, 108, 29, 78, 58, 108, 39, 58, 17, 50, 7, 13]), JSON.stringify(c));
+  ok("serve: unreadable figures stay null, never 0", JSON.stringify(SV.wonOf("x")) === "[null,null]" && SV.parseDetails({ values: {} }) === null);
+  const t = Date.now() - 2 * 864e5; globalThis.__mdeCalls = 0;
+  let r = await call("/tn/serve?ids=77653320@" + t); const first = globalThis.__mdeCalls;
+  let r2 = await call("/tn/serve?ids=sr:match:77653320@" + t);
+  ok("serve: fetched once from Sportradar, then served from storage", r.body.ok && r.body.rows["77653320"].h[0] === 49 && first === 1 && globalThis.__mdeCalls === 1 && r2.body.rows["77653320"].a[0] === 56, JSON.stringify(r.body).slice(0, 200));
+  r = await call("/tn/serve?ids=77653320@" + Date.now()); ok("serve: a match that may not be finished is not fetched", r.body.rows["77653320"].later === 1); }
 
 console.log(`backend tests: ${pass} passed, ${fail} failed`);
 if (fail) { failures.forEach((x) => console.log("  FAIL " + x)); process.exitCode = 1; }
