@@ -264,12 +264,15 @@ export async function cronPass(env, ctx) {
   const meta = (await getJson(env, "meta.json", {})).value || {}; const now = Date.now(); const log = {};
   try { const r = await refreshSnapshot(env); log.snapshot = r; if (r.ok) meta.lastSnapshot = now; meta.lastSnapshotErr = r.ok ? (r.partial ? "partial" : null) : (r.error || "failed"); }
   catch (e) { log.snapshot = { error: String(e && e.message || e) }; meta.lastSnapshotErr = log.snapshot.error; }
+  /* one snapshot page per run, then collect OR backfill (never both in the same run) */
+  let collected = false;
   if (!meta.lastCollect || now - meta.lastCollect >= COLLECT_EVERY) {
+    collected = true;
     try { const w = Math.floor(now / 300e3) * 300e3; const r = await resultsWindow(env, w - 12 * 3600e3, w + 300e3, 8, { kind: "results", reuseMs: 60e3, maxWaitMs: 120e3 }); log.collect = Object.assign({ pages: r.pages, error: r.error }, await storeRows(env, r.tournaments)); if (r.pages) meta.lastCollect = now; meta.lastCollectErr = r.error || null; }
     catch (e) { log.collect = { error: String(e && e.message || e) }; meta.lastCollectErr = log.collect.error; }
     try { log.settle = await settleStored(env); meta.lastSettle = now; } catch (e) { log.settle = { error: String(e && e.message || e) }; }
   }
-  if (!meta.lastBackfill || now - meta.lastBackfill >= BACKFILL_EVERY) {
+  if (!collected && (!meta.lastBackfill || now - meta.lastBackfill >= BACKFILL_EVERY)) {
     try {
       /* walk back one UTC day at a time, BACKFILL_PAGES pages per pass, resuming at meta.backfillPage */
       const dayStart = meta.backfillCur ? Date.parse(meta.backfillCur + "T00:00:00Z") : Date.parse(utcDay(now - 2 * DAY) + "T00:00:00Z");
@@ -304,7 +307,7 @@ export async function backendRoute(request, url, env, ctx, json) {
   if (p === "/tn/health") {
     const meta = hasStore(env) ? (await getJson(env, "meta.json", {})).value || {} : {};
     const snap = await loadSnapshot(env); let gate = null; try { gate = await gateStatus(env); } catch (e) { gate = { error: String(e && e.message || e) }; }
-    const snapInfo = snap ? { at: snap.at, ageMs: Date.now() - snap.at, n: snap.n, pages: snap.pages, totalNum: snap.totalNum, partial: !!snap.partial, skipped: snap.skipped, issues: (snap.issues || []).length } : null;
+    const snapInfo = snap ? { at: snap.at, ageMs: Date.now() - snap.at, n: snap.n, pages: snap.pages, totalNum: snap.totalNum, partial: !!snap.partial, nPages: snap.nPages || null, next: snap.next || null, newestAt: snap.newestAt || null, skipped: snap.skipped, issues: (snap.issues || []).length } : null;
     return json({ ok: true, store: hasStore(env), locked: !!pinOf(env), gateMode: gateMode(env), gate, snapshot: snapInfo, lastPass: meta.lastPass || null, lastSnapshot: meta.lastSnapshot || null, lastSnapshotErr: meta.lastSnapshotErr || null, lastCollect: meta.lastCollect || null, lastCollectErr: meta.lastCollectErr || null, lastSettle: meta.lastSettle || null, backfilledTo: meta.backfillDay || null, derivedAt: meta.derivedAt || null, lastLog: meta.lastLog || null });
   }
   if (p === "/tn/cats") {

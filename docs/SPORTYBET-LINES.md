@@ -8,18 +8,30 @@ The worker downloads the whole tennis slate from SportyBet **once every 5 minute
 
 ## What goes to SportyBet, and how often
 
+### Why one snapshot page per run (17 Dec 2026, first live runs)
+
+The first live cron run read page 1 (183 matches listed, 18 kept after dropping 68 ITF, 11 doubles and 3 simulated). Page 2, sent 10 s later, got `{"bizCode":19411,"message":"Rate limit exceeded. Please try again later. Constantly refreshing will result in a longer timeout."}`. Since then the cron reads **one** list page per run and merges it into the stored snapshot (`mergeSnapshotPage` in `worker/sb-lines.js`):
+
+- the page just read replaces what was stored from that page number; the other pages stay
+- a match on two pages (pages shift as matches start) is kept once, newest copy
+- matches that have started, and pages not refreshed for 45 min, are dropped
+- the snapshot's time is the **oldest** page kept, so the age shown in the app is honest; `/tn/health` shows `pages`, `nPages` and the page the next run reads
+- with 2 pages each page is refreshed every 10 min; with 3 pages, every 15 min
+
+We do not get around SportyBet's limit (no other IPs, hosts or accounts); we read slowly enough to stay under it.
+
 Every SportyBet request goes through one gate (`worker/gate.js`, a Cloudflare Durable Object). The gate:
 
-- sends one request at a time, **at least 10 s apart**, whoever asked
+- sends one request at a time, **at least 10 s apart**, whoever asked. After a rate-limit answer the spacing widens (at least 30 s, then doubling, at most 5 min) and narrows again by 20% per clean answer.
 - answers a repeat of the same read from memory if it is recent (live scores: 90 s)
 - stops **all** SportyBet requests if SportyBet ever answers "rate limit" (bizCode 19411, HTTP 429, or a 403 "Request blocked" page). The pause is 10 min, then 20, 40 and so on, up to 4 h. One clean answer resets it. The pause is stored, so a restart cannot forget it.
 - never sends more than 4,000 requests in a day (the plan below uses about 1,500)
 
 | Job | When | Requests |
 |---|---|---|
-| Line snapshot (all 9 markets in one list request, 100 matches per page) | every 5 min (cron) | 2–3 per run, about 600–860 a day |
+| Line snapshot (all 9 markets in one list request, 100 matches per page) | every 5 min (cron) | **1 per run** (288 a day): one page per run, the other pages kept from earlier runs |
 | Finals for settlement | every 15 min (cron) | 1–8 per run, usually 3–4 |
-| Older finals (backfill, 5 pages) | once an hour | up to 5 |
+| Older finals (backfill, 5 pages) | once an hour, never in the same run as the finals collection | up to 5 |
 | Live scores (only while a tracked pick is in play) | at most once per 90 s for everyone | 1–2 |
 | Booking | when you press Book | 1 per booking code |
 

@@ -5,8 +5,8 @@
      eventResultList?sportId=sr:sport:5&startTime=&endTime=&pageNum=&pageSize=100
         -> finals AND in-play rows (in-play: status 3, matchStatus "set N"); pcLiveEvents is 404 */
 import { sbJson, sbGate } from "./gate.js";
-import { SB_MARKET_IDS, buildSnapshot } from "./sb-lines.js";
-import { putJson, hasStore, PREFIX } from "./store.js";
+import { SB_MARKET_IDS, mergeSnapshotPage } from "./sb-lines.js";
+import { putJson, getJson, hasStore, PREFIX } from "./store.js";
 
 export const SPORT = "sr:sport:5";
 const tournamentsOf = (body) => { const d = body && body.data; return Array.isArray(d) ? d : (d && Array.isArray(d.tournaments) ? d.tournaments : []); };
@@ -15,19 +15,19 @@ export { tournamentsOf };
 /* ---------- the line snapshot: the whole tennis slate with all 9 markets, built by the cron only ---------- */
 export const SNAPSHOT_KEY = "sb/snapshot.json";
 export async function refreshSnapshot(env) {
-  const pages = []; let total = 0, err = null, firstAt = 0;
-  for (let page = 1; page <= 6; page++) {
-    const r = await sbJson(env, "factsCenter/pcUpcomingEvents?sportId=" + encodeURIComponent(SPORT) + "&marketId=" + SB_MARKET_IDS.join(",") + "&pageSize=100&pageNum=" + page, { kind: "snapshot", reuseMs: 0, maxWaitMs: 120e3 });
-    if (!r.body) { err = r; break; }
-    pages.push(r.body); firstAt = firstAt || r.at || Date.now(); total = Number(r.body.data && r.body.data.totalNum) || 0;
-    if (page * 100 >= total) break;
-  }
-  if (!pages.length) return { ok: false, error: err && err.error, reason: err && err.reason, retryAt: err && err.retryAt };
-  const snap = buildSnapshot(pages, { pages: pages.length, totalNum: total, partial: !!err, partialReason: err ? (err.reason || err.error) : null, at: firstAt }); /* "at" = when SportyBet answered */
+  /* one page per run (see mergeSnapshotPage): SportyBet answered page 2 with "Rate limit exceeded" when it
+     came 10 s after page 1, so pages are spread over consecutive cron runs instead */
+  const prev = hasStore(env) ? (await getJson(env, SNAPSHOT_KEY, null)).value : null;
+  const nPrev = prev && prev.nPages ? prev.nPages : 1;
+  const page = prev && prev.next >= 1 && prev.next <= nPrev ? prev.next : 1;
+  const r = await sbJson(env, "factsCenter/pcUpcomingEvents?sportId=" + encodeURIComponent(SPORT) + "&marketId=" + SB_MARKET_IDS.join(",") + "&pageSize=100&pageNum=" + page, { kind: "snapshot", reuseMs: 0, maxWaitMs: 120e3 });
+  if (!r.body) return { ok: false, page, error: r.error, reason: r.reason, retryAt: r.retryAt };
+  const snap = mergeSnapshotPage(prev, r.body, page, r.at || Date.now());
   if (hasStore(env)) await putJson(env, SNAPSHOT_KEY, snap);
   await edgePutText("snapshot", JSON.stringify(snap), 300);
-  return { ok: true, n: snap.n, pages: pages.length, totalNum: total, skipped: snap.skipped, issues: snap.issues.length, partial: snap.partial };
+  return { ok: true, page, n: snap.n, pages: snap.pages, nPages: snap.nPages, totalNum: snap.totalNum, next: snap.next, skipped: snap.skipped, issues: snap.issues.length, partial: snap.partial };
 }
+
 /* Read the snapshot: edge copy (60 s) -> R2. Never calls SportyBet. loadSnapshotText skips JSON parsing
    (the page downloads the snapshot as it is stored), loadSnapshot parses it for the worker's own routes. */
 export async function loadSnapshotText(env) {

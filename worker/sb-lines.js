@@ -138,6 +138,34 @@ export function buildSnapshot(pages, meta) {
   return Object.assign({ ok: true, v: 2, at: Date.now(), n: list.length, skipped, issues: issues.slice(0, 50), events: list }, meta || {});
 }
 
+/* One list page -> merged into the stored snapshot. SportyBet limits how fast pcUpcomingEvents may be read,
+   so the cron reads ONE page per run and keeps the other pages from earlier runs:
+     - the fetched page's events replace every event earlier stored from that page number
+     - an event that is also on another page keeps the newest copy (pages shift as matches start)
+     - events that have started, and pages not refreshed for PAGE_KEEP_MS, are dropped
+     - `at` is the time of the OLDEST page kept (what the app's "lines are N min old" shows); `next` is the
+       page the next run reads (1, 2, ... wrapping at ceil(totalNum / 100)) */
+export const PAGE_KEEP_MS = 45 * 60e3;
+export function mergeSnapshotPage(prev, body, pageNum, at) {
+  const fresh = buildSnapshot([body], {}), d = body && body.data;
+  const totalNum = Number(d && d.totalNum) || 0, nPages = Math.max(1, Math.ceil(totalNum / 100));
+  const old = prev && prev.v === 2 && prev.pageAt ? prev : null;
+  const pageAt = {}, skippedBy = {};
+  if (old) Object.keys(old.pageAt).forEach((p) => { if (+p !== pageNum && +p <= nPages && at - old.pageAt[p] <= PAGE_KEEP_MS) { pageAt[p] = old.pageAt[p]; if (old.skippedBy && old.skippedBy[p]) skippedBy[p] = old.skippedBy[p]; } });
+  pageAt[pageNum] = at; skippedBy[pageNum] = fresh.skipped;
+  const byId = new Map();
+  if (old) (old.events || []).forEach((c) => { if (pageAt[c.pg] && c.pg !== pageNum && c.t > at) byId.set(c.id, c); });
+  fresh.events.forEach((c) => { c.pg = pageNum; byId.set(c.id, c); });
+  const events = [...byId.values()].sort((x, y) => x.t - y.t || (x.id < y.id ? -1 : 1));
+  const keep = new Set(events.map((c) => c.id));
+  const issues = fresh.issues.concat(old ? (old.issues || []).filter((x) => keep.has(String(x).split(": ")[0]) && !fresh.issues.includes(x)) : []).slice(0, 50);
+  const skipped = {}; Object.values(skippedBy).forEach((o) => Object.entries(o || {}).forEach(([k, v]) => { skipped[k] = (skipped[k] || 0) + v; }));
+  const times = Object.values(pageAt), have = Object.keys(pageAt).length;
+  return { ok: true, v: 2, at: Math.min(...times), newestAt: Math.max(...times), n: events.length, skipped, skippedBy, issues, events,
+    pages: have, nPages, totalNum, pageAt, partial: have < nPages, partialReason: have < nPages ? "pages " + have + " of " + nPages + " read so far (one page per 5-minute run)" : null,
+    next: pageNum >= nPages ? 1 : pageNum + 1 };
+}
+
 /* Snapshot event -> the SportyBet event shape the page's older readers expect (fixture lists, booking checks). */
 export function sportyShape(ev) {
   if (ev && ev.id && !ev.eventId) ev = unpackEvent(ev);

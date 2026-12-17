@@ -4,7 +4,7 @@
    Run: node tests/sb-lines.test.mjs */
 import { readFileSync } from "node:fs";
 import * as L from "../worker/sb-lines.js";
-import { SbGate, sbJson, _resetLocalGate, DAILY_CAP } from "../worker/gate.js";
+import { SbGate, sbJson, _resetLocalGate, DAILY_CAP, widenGap, narrowGap, GAP_MAX_MS } from "../worker/gate.js";
 
 let pass = 0, fail = 0; const failures = [];
 const ok = (n, c, d) => { if (c) pass++; else { fail++; failures.push(n + (d ? " — " + d : "")); } };
@@ -76,6 +76,33 @@ ok("list: total 25.5 at status 2 is not usable", fe.all.find((l) => l.line === 2
 ok("list: main total is the favourite 22.5", fe.main.tg.line === 22.5 && fe.main.tg.s1.odds === 2 && fe.main.tg.s2.odds === 1.72, JSON.stringify(fe.main.tg));
 ok("list: winner prices", fe.main.mw.s1.odds === 3.5 && fe.main.mw.s2.odds === 1.27);
 
+/* ---- one page per cron run, merged with the pages read before ---- */
+{
+  const page = (total, evs) => ({ bizCode: 10000, data: { totalNum: total, tournaments: [{ id: "sr:tournament:1", name: "ATP Challenger X, Y Men Singles", categoryName: "Challenger", events: evs }] } });
+  const base = LIST.data.tournaments.flatMap((t) => t.events.map((e) => ({ e, t }))).find((x) => /Singles$/.test(x.t.name));
+  const mk = (id, start) => Object.assign(JSON.parse(JSON.stringify(base.e)), { eventId: "sr:match:" + id, estimateStartTime: start, homeTeamName: "Home" + id + ", A", awayTeamName: "Away" + id + ", B",
+    sport: Object.assign({}, base.e.sport, { category: Object.assign({}, base.e.sport && base.e.sport.category, { name: "Challenger", tournament: { id: "sr:tournament:1", name: "ATP Challenger X, Y Men Singles" } }) }) });
+  const T0 = Date.UTC(2026, 11, 17, 16, 0), H = 3600e3;
+  const s1 = L.mergeSnapshotPage(null, page(150, [mk(1, T0 + H), mk(2, T0 + 2 * H)]), 1, T0);
+  ok("merge: first page -> partial, reads page 2 next", s1.n === 2 && s1.partial === true && s1.nPages === 2 && s1.next === 2 && s1.at === T0, JSON.stringify({ n: s1.n, p: s1.partial, np: s1.nPages, nx: s1.next }));
+  ok("merge: events remember their page", s1.events.every((c) => c.pg === 1));
+  const s2 = L.mergeSnapshotPage(s1, page(150, [mk(3, T0 + 3 * H), mk(2, T0 + 2 * H)]), 2, T0 + 5 * 60e3);
+  ok("merge: second page keeps page 1, complete, wraps to page 1", s2.n === 3 && !s2.partial && s2.next === 1 && s2.pages === 2, JSON.stringify({ n: s2.n, p: s2.partial, nx: s2.next }));
+  ok("merge: an event on two pages appears once (newest copy)", s2.events.filter((c) => c.id === "sr:match:2").length === 1 && s2.events.find((c) => c.id === "sr:match:2").pg === 2);
+  ok("merge: `at` is the oldest page kept, newestAt the newest", s2.at === T0 && s2.newestAt === T0 + 5 * 60e3);
+  ok("merge: sorted by start", s2.events.map((c) => c.id).join() === "sr:match:1,sr:match:2,sr:match:3");
+  const s3 = L.mergeSnapshotPage(s2, page(150, [mk(4, T0 + 4 * H)]), 1, T0 + 10 * 60e3);
+  ok("merge: re-reading page 1 replaces what page 1 had (match 1 gone)", !s3.events.some((c) => c.id === "sr:match:1") && s3.events.some((c) => c.id === "sr:match:4") && s3.events.some((c) => c.id === "sr:match:3"));
+  const s4 = L.mergeSnapshotPage(s3, page(150, [mk(5, T0 + 9 * H)]), 1, T0 + 2.5 * H);
+  ok("merge: started matches and pages older than 45 min are dropped", s4.n === 1 && s4.events[0].id === "sr:match:5" && s4.partial === true, JSON.stringify(s4.events.map((c) => c.id)));
+  const s5 = L.mergeSnapshotPage(s2, page(80, [mk(6, T0 + 6 * H)]), 1, T0 + 10 * 60e3);
+  ok("merge: slate shrinks to one page -> page 2 dropped, next is 1", s5.nPages === 1 && s5.next === 1 && !s5.partial && s5.n === 1);
+  ok("merge: skipped counts summed over kept pages", typeof s2.skipped.itf === "number");
+  const legacy = L.buildSnapshot([LIST], { pages: 1, totalNum: 200 });
+  const s6 = L.mergeSnapshotPage(legacy, page(150, [mk(7, T0 + H)]), 1, T0);
+  ok("merge: an old-format snapshot is replaced, not mixed in", s6.n === 1 && s6.events[0].id === "sr:match:7");
+}
+
 /* ---- packed form is lossless for what the engine and booking use ---- */
 const P = L.packEvent(r.ev), U = L.unpackEvent(P);
 ok("packed event under 2 KB", JSON.stringify(P).length < 2000, String(JSON.stringify(P).length));
@@ -115,6 +142,16 @@ G.s.count = DAILY_CAP; const c3 = calls; g = await G.run({ path: "cap" }); ok("g
 G.s.day = "2000-01-01"; g = await G.run({ path: "cap" }); ok("gate: new day resets the count", g.gate === "ok" && G.s.count === 1);
 g = await G.run({ path: "orders/share", method: "POST", body: "{}", reuseMs: 60e3 }); const c4 = calls; await G.run({ path: "orders/share", method: "POST", body: "{}", reuseMs: 60e3 });
 ok("gate: a booking POST is never answered from memory", calls === c4 + 1);
+/* adaptive gap: a rate-limit answer widens the spacing, clean answers narrow it back slowly */
+ok("gap: first limit -> at least 3x the base (10 s -> 30 s)", widenGap(10e3, 10e3) === 30e3);
+ok("gap: later limits double (30 s -> 60 s)", widenGap(30e3, 10e3) === 60e3);
+ok("gap: never wider than 5 min", widenGap(250e3, 10e3) === GAP_MAX_MS && GAP_MAX_MS === 300e3);
+ok("gap: clean answer narrows by 20% (60 s -> 48 s)", narrowGap(60e3, 10e3) === 48e3);
+ok("gap: never below the base", narrowGap(11e3, 10e3) === 10e3 && narrowGap(10e3, 10e3) === 10e3);
+{ const GA = new SbGate(null, {}); mode = "limited"; await GA.run({ path: "ga" });
+  ok("gate: after a limit the status reports the wider gap", GA.status().gapMs === 360 && GA.status().baseGapMs === 120, JSON.stringify(GA.status()));
+  GA.s.pausedUntil = 0; GA.s.nextAt = 0; mode = "ok"; await GA.run({ path: "gb" });
+  ok("gate: a clean answer narrows it (360 -> 288 ms)", GA.status().gapMs === 288, String(GA.status().gapMs)); }
 /* storage survives a restart (Durable Object storage) */
 const store = new Map(); const st = { storage: { get: async (k) => store.get(k), put: async (k, v) => { store.set(k, JSON.parse(JSON.stringify(v))); } } };
 const G1 = new SbGate(st, {}); mode = "limited"; await G1.run({ path: "p" });

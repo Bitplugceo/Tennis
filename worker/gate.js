@@ -1,7 +1,9 @@
 /* SbGate: the ONLY door to SportyBet. One Durable Object instance ("tennis") serialises every SportyBet
    request from every copy of the worker, so SportyBet never sees a burst from us.
 
-     - at least GAP_MS (10 s) between any two SportyBet requests, whatever asked for them
+     - at least GAP_MS (10 s) between any two SportyBet requests, whatever asked for them; after a
+       rate-limit answer the gap widens (x2, at least 30 s, at most 5 min) and narrows again slowly
+       (x0.8 per clean answer), so we settle at a pace SportyBet accepts instead of hitting it again
      - identical GETs asked again within `reuseMs` get the last answer (no new request)
      - a rate-limit answer (bizCode 19411, HTTP 429, or a 403 "Request blocked" page) pauses ALL requests:
        10 min, then 20, 40 ... up to 4 h; one clean answer resets it
@@ -21,6 +23,9 @@ export const READ_HEADERS = { "User-Agent": UA, Accept: "application/json", Refe
 export const BOOK_HEADERS = { "Content-Type": "application/json", Accept: "application/json", clientid: "web", operid: "2", platform: "web", "User-Agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Mobile Safari/537.36" };
 
 const gapMs = () => (typeof globalThis.__TN_GATE_GAP_MS === "number" ? globalThis.__TN_GATE_GAP_MS : GAP_MS); /* tests only */
+export const GAP_MAX_MS = 300e3;
+export function widenGap(cur, base) { return Math.min(GAP_MAX_MS, Math.max(base * 3, (cur || base) * 2)); }
+export function narrowGap(cur, base) { const g = Math.round((cur || base) * 0.8); return g <= base ? base : g; }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const today = () => new Date().toISOString().slice(0, 10);
 function limitedAnswer(status, text) {
@@ -33,11 +38,12 @@ function limitedAnswer(status, text) {
 export class SbGate {
   constructor(state, env) {
     this.state = state; this.env = env; this.chain = Promise.resolve(); this.memo = new Map();
-    this.s = { nextAt: 0, pausedUntil: 0, pauseMs: 0, day: today(), count: 0, last: null, limited: 0, lastLimitAt: 0 };
+    this.s = { nextAt: 0, pausedUntil: 0, pauseMs: 0, day: today(), count: 0, last: null, limited: 0, lastLimitAt: 0, gap: 0 };
     this.ready = (state && state.storage) ? state.storage.get("gate").then((v) => { if (v) this.s = Object.assign(this.s, v); }) : Promise.resolve();
   }
+  gap() { return Math.max(gapMs(), Math.min(GAP_MAX_MS, this.s.gap || 0)); }
   async save() { if (this.state && this.state.storage) await this.state.storage.put("gate", this.s); }
-  status() { return { nextAt: this.s.nextAt, pausedUntil: this.s.pausedUntil, pauseMs: this.s.pauseMs, today: this.s.day, count: this.s.count, cap: DAILY_CAP, gapMs: gapMs(), last: this.s.last, limitedTotal: this.s.limited, lastLimitAt: this.s.lastLimitAt }; }
+  status() { return { nextAt: this.s.nextAt, pausedUntil: this.s.pausedUntil, pauseMs: this.s.pauseMs, today: this.s.day, count: this.s.count, cap: DAILY_CAP, gapMs: this.gap(), baseGapMs: gapMs(), last: this.s.last, limitedTotal: this.s.limited, lastLimitAt: this.s.lastLimitAt }; }
 
   /* req = { path, method, body, kind, reuseMs, maxWaitMs } -> { gate, status, text, at, reused } */
   run(req) {
@@ -55,7 +61,7 @@ export class SbGate {
     const wait = Math.max(0, this.s.nextAt - now0);
     if (wait > (req.maxWaitMs || 30000)) return { gate: "busy", retryAt: this.s.nextAt, reason: "SportyBet queue busy for " + Math.round(wait / 1000) + " s" };
     if (wait) await sleep(wait);
-    this.s.nextAt = Date.now() + gapMs(); this.s.count++;
+    this.s.nextAt = Date.now() + this.gap(); this.s.count++;
     let status = 0, text = "";
     try {
       const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), req.kind === "book" ? 15000 : 20000);
@@ -66,11 +72,12 @@ export class SbGate {
     if (limitedAnswer(status, text)) {
       this.s.pauseMs = Math.min(PAUSE_MAX_MS, this.s.pauseMs ? this.s.pauseMs * 2 : PAUSE_MIN_MS);
       this.s.pausedUntil = at + this.s.pauseMs; this.s.limited++; this.s.lastLimitAt = at;
+      this.s.gap = widenGap(this.gap(), gapMs());
       this.s.last = { at, path: req.path.slice(0, 120), kind: req.kind, status, limited: true, sample: String(text || "").replace(/\s+/g, " ").slice(0, 240) }; /* what SportyBet actually said (no secrets in it) */
       await this.save();
       return { gate: "limited", status, text: text.slice(0, 300), retryAt: this.s.pausedUntil, reason: "SportyBet rate limit; every SportyBet call paused for " + Math.round(this.s.pauseMs / 60000) + " min" };
     }
-    this.s.pauseMs = 0; this.s.last = { at, path: req.path.slice(0, 120), kind: req.kind, status };
+    this.s.pauseMs = 0; this.s.gap = narrowGap(this.gap(), gapMs()); this.s.last = { at, path: req.path.slice(0, 120), kind: req.kind, status };
     if ((req.method || "GET") === "GET" && status === 200 && req.reuseMs > 0) { this.memo.set(key, { at, status, text }); if (this.memo.size > 12) this.memo.delete(this.memo.keys().next().value); }
     await this.save();
     return { gate: "ok", status, text, at };
