@@ -3952,7 +3952,7 @@ const TN_LOCK_REGISTRY = Object.freeze([
 #tnLockGate input{width:100%;font-size:20px;padding:8px;margin:12px 0;text-align:center;letter-spacing:6px;box-sizing:border-box}
 #tnLockGate button{width:100%;padding:10px;font-weight:900;background:#2e7d32;color:#fff;border:none;cursor:pointer}
 </style>
-<style id="tn-bb-labels">.last5-label-note{font-size:10px;color:#777;font-weight:600;margin-left:3px;white-space:nowrap;}.l10-count-short{color:#e02020;}.tn-odds-pair{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px}.tn-odds-pair input{font-size:12px}.tn-mk-src{font-size:9px;color:#888;margin-top:2px;overflow-wrap:anywhere}.tn-mk-src:empty{display:none}#marketCoreGrid .tn-odds-pair,#marketCoreGrid .tn-mk-src,#mwMarketCell,#fwMarketCell,#shMarketCell,#fhMarketCell{display:none!important}</style>
+<style id="tn-bb-labels">.last5-label-note{font-size:10px;color:#777;font-weight:600;margin-left:3px;white-space:nowrap;}.l10-count-short{color:#e02020;}.tn-odds-pair{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px}.tn-odds-pair input{font-size:12px}.tn-mk-src{font-size:9px;color:#888;margin-top:2px;overflow-wrap:anywhere}.tn-mk-src:empty{display:none}#marketCoreGrid .tn-odds-pair,#marketCoreGrid .tn-mk-src,#mwMarketCell,#fwMarketCell,#shMarketCell,#fhMarketCell,#ghMarketCell{display:none!important}</style>
 </head>
 
 <!-- ===== [TN-AUDIT-SECTION 00467] HTML | AREA=PAGE-STRUCTURE-UI | CALC=NO | document body / page shell ===== -->
@@ -4142,14 +4142,15 @@ const TN_LOCK_REGISTRY = Object.freeze([
     <h3>Market Lines <span class="autofill-indicator" id="mAutoTag">✅ Auto-filled</span></h3>
 <!-- ===== [TN-AUDIT-SECTION 00480] HTML | AREA=HOME-PREDICTION-UI | CALC=NO | div market line status ===== -->
     <div id="marketAutoStatus" style="font-size: 10px; min-height: 12px; margin: -4px 0 6px"></div>
-    <!-- TN-V2 (owner order 17 Dec 2026, basketball layout): six line boxes only, no prices shown:
-         Total Games | 1st Set Total Games, Player A Games | Player B Games, Total Sets | Game Handicap.
-         Match winner, 1st set winner, set handicap and 1st set handicap stay hidden here (still filled from the
+    <!-- TN-V2 (owner order 17 Dec 2026, basketball layout): four line boxes only, no prices shown:
+         Total Games | 1st Set Total Games, Player A Games | Player B Games.
+         Total Sets is gone for good (SportyBet does not offer it: no input, no prediction).
+         Match winner, 1st set winner, game handicap, set handicap and 1st set handicap stay hidden here (still filled from the
          SportyBet snapshot, still predicted in the output table); the price boxes stay in the page, hidden,
          so the snapshot's prices still drive the edges. Nothing is filled unless the snapshot or the user supplies it. -->
     <div
       id="marketCoreGrid"
-      style="display: grid; grid-template-columns: 1fr 1fr; grid-template-areas: &quot;tg ft&quot; &quot;pa pb&quot; &quot;ts gh&quot;; gap: 8px; margin-top: 0"
+      style="display: grid; grid-template-columns: 1fr 1fr; grid-template-areas: &quot;tg ft&quot; &quot;pa pb&quot;; gap: 8px; margin-top: 0"
     >
       <div id="mwMarketCell" style="grid-area:mw">
         <label id="mwMarketLabel">Match Winner</label>
@@ -4180,11 +4181,6 @@ const TN_LOCK_REGISTRY = Object.freeze([
         <label id="pbMarketLabel">Player B Games</label><input id="pbMarket" placeholder="e.g. 10.5" aria-label="Player B Games line" inputmode="decimal" />
         <div class="tn-odds-pair"><input id="pbO1" placeholder="Over odds" aria-label="Player B Games Over odds" inputmode="decimal" /><input id="pbO2" placeholder="Under odds" aria-label="Player B Games Under odds" inputmode="decimal" /></div>
         <div id="pbSrc" class="tn-mk-src"></div>
-      </div>
-      <div id="tsMarketCell" style="grid-area:ts">
-        <label id="tsMarketLabel">Total Sets</label><input id="tsMarket" placeholder="e.g. 2.5" aria-label="Total Sets line" inputmode="decimal" />
-        <div class="tn-odds-pair"><input id="tsO1" placeholder="Over odds" aria-label="Total Sets Over odds" inputmode="decimal" /><input id="tsO2" placeholder="Under odds" aria-label="Total Sets Under odds" inputmode="decimal" /></div>
-        <div id="tsSrc" class="tn-mk-src"></div>
       </div>
       <div id="shMarketCell" style="grid-area:sh">
         <label id="shMarketLabel">Set Handicap (Player A)</label><input id="shMarket" placeholder="e.g. -1.5" aria-label="Set Handicap (Player A) line" inputmode="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done" />
@@ -7799,7 +7795,6 @@ const TN_V2_MARKETS = [
   { k: "pa", label: "Player A games",          line: "paMarket", s: ["OVER", "UNDER"] },
   { k: "pb", label: "Player B games",          line: "pbMarket", s: ["OVER", "UNDER"] },
   { k: "sh", label: "Set handicap (A line)",   line: "shMarket", s: ["A", "B"] },
-  { k: "ts", label: "Total sets",              line: "tsMarket", s: ["OVER", "UNDER"] },
   { k: "fw", label: "First set winner",        line: null,       s: ["A", "B"] },
   { k: "ft", label: "First set total games",   line: "ftMarket", s: ["OVER", "UNDER"] },
   { k: "fh", label: "First set handicap (A line)", line: "fhMarket", s: ["A", "B"] },
@@ -8029,7 +8024,7 @@ async function tnV2FetchLines() {
   const filled = [], missing = [], susp = [];
   TN_V2_MARKETS.forEach((m) => {
     const L = main[m.k];
-    if (!L) { if (m.k !== "ts") missing.push(m.label); return; }
+    if (!L) { missing.push(m.label); return; }
     if (m.line) { setVal(m.line, L.line); AppState.autoLines[m.k] = L.line; }
     setVal(m.k + "O1", L.s1.odds || ""); setVal(m.k + "O2", L.s2.odds || "");
     AppState.autoOdds[m.k] = [L.s1.odds || null, L.s2.odds || null];
@@ -8039,8 +8034,8 @@ async function tnV2FetchLines() {
   });
   setTag("mAutoTag", filled.length > 0);
   const ageText = age === null ? "" : age > 15 ? " (snapshot " + age + " min old: lines may have moved, check the booking code)" : " (snapshot " + age + " min old)";
-  /* the six visible line boxes only (owner order 17 Dec 2026); the hidden markets are still filled and predicted */
-  const SHOWN = new Set(["tg", "ft", "pa", "pb", "gh"]), lab = (m) => ({ tg: "Total Games", ft: "1st Set Total Games", pa: "Player A Games", pb: "Player B Games", gh: "Game Handicap" })[m.k];
+  /* the four visible line boxes only (owner order 17 Dec 2026); the hidden markets are still filled and predicted */
+  const SHOWN = new Set(["tg", "ft", "pa", "pb"]), lab = (m) => ({ tg: "Total Games", ft: "1st Set Total Games", pa: "Player A Games", pb: "Player B Games" })[m.k];
   const shown = TN_V2_MARKETS.filter((m) => SHOWN.has(m.k)), got = shown.filter((m) => main[m.k]), gone = shown.filter((m) => !main[m.k]);
   marketStatus((filled.length ? "SportyBet lines loaded" + ageText + (got.length ? ": " + got.map((m) => lab(m) + " " + main[m.k].line).join(", ") : "") + "." : "SportyBet lists this match without any of the engine's markets.") + (gone.length ? " Not offered: " + gone.map(lab).join(", ") + "." : "") + (susp.length ? " Suspended: " + susp.length + "." : ""), !filled.length);
 }
@@ -8067,7 +8062,6 @@ async function tnV2FetchLinesCloudbet() {
     AppState.lineMeta[m.k] = { source: "Cloudbet" + (j.stale ? " (stale copy)" : ""), cbKey: L.cbKey, at: j.quoteFetchedAt, verified: !!L.verified, suspended: !!L.suspended };
     tnV2SetSrc(m.k); filled.push(m.label + (m.line ? " " + L.line : ""));
   });
-  if (j.main && j.main.ts && isFiniteVal(j.main.ts.line)) { const b = j.main.ts.line >= 3.5 ? 5 : 3; if (b !== AppState.bo) { AppState.bo = b; engineDebug("Best of " + b + " detected from the Total Sets line " + j.main.ts.line); } }
   setTag("mAutoTag", filled.length > 0);
   marketStatus((filled.length ? "Cloudbet lines loaded at " + fmtT(j.quoteFetchedAt) + ": " + filled.join("; ") + "." : "Cloudbet lists this event but none of the 10 markets.") + (missing.length ? " Not offered: " + missing.join(", ") + "." : "") + (j.swapped ? " Cloudbet lists the players the other way round; lines were re-oriented to Player A." : ""), !filled.length);
 }
@@ -8183,7 +8177,7 @@ if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeo
    v2 learning, money and closing-price views (replace the retired Tennis GOD pages)
    ====================================================================================================== */
 if (typeof window !== "undefined") window.TN_GOD_RETIRED = true; /* Tennis GOD was built for 4 markets and the removed gates: not installed; its stored data stays on the device, unused */
-const TN_V2_LABEL = Object.assign(Object.fromEntries(TN_V2_MARKETS.map((m) => [m.k, m.label.replace(/ \(A line\)$/, "")])), { wt: "Winner & Total Games" });
+const TN_V2_LABEL = Object.assign(Object.fromEntries(TN_V2_MARKETS.map((m) => [m.k, m.label.replace(/ \(A line\)$/, "")])), { wt: "Winner & Total Games", ts: "Total sets" }); /* ts: picks tracked before Total Sets was removed (owner order 17 Dec 2026) still show a name */
 const tnV2Esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tnV2Dash = (v, f) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? "—" : f(Number(v)));
 const tnV2Pc = (v, d = 1) => tnV2Dash(v, (x) => (x * 100).toFixed(d) + "%");

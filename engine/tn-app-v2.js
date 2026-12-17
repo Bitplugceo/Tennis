@@ -22,7 +22,6 @@ const TN_V2_MARKETS = [
   { k: "pa", label: "Player A games",          line: "paMarket", s: ["OVER", "UNDER"] },
   { k: "pb", label: "Player B games",          line: "pbMarket", s: ["OVER", "UNDER"] },
   { k: "sh", label: "Set handicap (A line)",   line: "shMarket", s: ["A", "B"] },
-  { k: "ts", label: "Total sets",              line: "tsMarket", s: ["OVER", "UNDER"] },
   { k: "fw", label: "First set winner",        line: null,       s: ["A", "B"] },
   { k: "ft", label: "First set total games",   line: "ftMarket", s: ["OVER", "UNDER"] },
   { k: "fh", label: "First set handicap (A line)", line: "fhMarket", s: ["A", "B"] },
@@ -252,7 +251,7 @@ async function tnV2FetchLines() {
   const filled = [], missing = [], susp = [];
   TN_V2_MARKETS.forEach((m) => {
     const L = main[m.k];
-    if (!L) { if (m.k !== "ts") missing.push(m.label); return; }
+    if (!L) { missing.push(m.label); return; }
     if (m.line) { setVal(m.line, L.line); AppState.autoLines[m.k] = L.line; }
     setVal(m.k + "O1", L.s1.odds || ""); setVal(m.k + "O2", L.s2.odds || "");
     AppState.autoOdds[m.k] = [L.s1.odds || null, L.s2.odds || null];
@@ -262,8 +261,8 @@ async function tnV2FetchLines() {
   });
   setTag("mAutoTag", filled.length > 0);
   const ageText = age === null ? "" : age > 15 ? " (snapshot " + age + " min old: lines may have moved, check the booking code)" : " (snapshot " + age + " min old)";
-  /* the six visible line boxes only (owner order 17 Dec 2026); the hidden markets are still filled and predicted */
-  const SHOWN = new Set(["tg", "ft", "pa", "pb", "gh"]), lab = (m) => ({ tg: "Total Games", ft: "1st Set Total Games", pa: "Player A Games", pb: "Player B Games", gh: "Game Handicap" })[m.k];
+  /* the four visible line boxes only (owner order 17 Dec 2026); the hidden markets are still filled and predicted */
+  const SHOWN = new Set(["tg", "ft", "pa", "pb"]), lab = (m) => ({ tg: "Total Games", ft: "1st Set Total Games", pa: "Player A Games", pb: "Player B Games" })[m.k];
   const shown = TN_V2_MARKETS.filter((m) => SHOWN.has(m.k)), got = shown.filter((m) => main[m.k]), gone = shown.filter((m) => !main[m.k]);
   marketStatus((filled.length ? "SportyBet lines loaded" + ageText + (got.length ? ": " + got.map((m) => lab(m) + " " + main[m.k].line).join(", ") : "") + "." : "SportyBet lists this match without any of the engine's markets.") + (gone.length ? " Not offered: " + gone.map(lab).join(", ") + "." : "") + (susp.length ? " Suspended: " + susp.length + "." : ""), !filled.length);
 }
@@ -290,7 +289,6 @@ async function tnV2FetchLinesCloudbet() {
     AppState.lineMeta[m.k] = { source: "Cloudbet" + (j.stale ? " (stale copy)" : ""), cbKey: L.cbKey, at: j.quoteFetchedAt, verified: !!L.verified, suspended: !!L.suspended };
     tnV2SetSrc(m.k); filled.push(m.label + (m.line ? " " + L.line : ""));
   });
-  if (j.main && j.main.ts && isFiniteVal(j.main.ts.line)) { const b = j.main.ts.line >= 3.5 ? 5 : 3; if (b !== AppState.bo) { AppState.bo = b; engineDebug("Best of " + b + " detected from the Total Sets line " + j.main.ts.line); } }
   setTag("mAutoTag", filled.length > 0);
   marketStatus((filled.length ? "Cloudbet lines loaded at " + fmtT(j.quoteFetchedAt) + ": " + filled.join("; ") + "." : "Cloudbet lists this event but none of the 10 markets.") + (missing.length ? " Not offered: " + missing.join(", ") + "." : "") + (j.swapped ? " Cloudbet lists the players the other way round; lines were re-oriented to Player A." : ""), !filled.length);
 }
@@ -406,7 +404,7 @@ if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeo
    v2 learning, money and closing-price views (replace the retired Tennis GOD pages)
    ====================================================================================================== */
 if (typeof window !== "undefined") window.TN_GOD_RETIRED = true; /* Tennis GOD was built for 4 markets and the removed gates: not installed; its stored data stays on the device, unused */
-const TN_V2_LABEL = Object.assign(Object.fromEntries(TN_V2_MARKETS.map((m) => [m.k, m.label.replace(/ \(A line\)$/, "")])), { wt: "Winner & Total Games" });
+const TN_V2_LABEL = Object.assign(Object.fromEntries(TN_V2_MARKETS.map((m) => [m.k, m.label.replace(/ \(A line\)$/, "")])), { wt: "Winner & Total Games", ts: "Total sets" }); /* ts: picks tracked before Total Sets was removed (owner order 17 Dec 2026) still show a name */
 const tnV2Esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tnV2Dash = (v, f) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? "—" : f(Number(v)));
 const tnV2Pc = (v, d = 1) => tnV2Dash(v, (x) => (x * 100).toFixed(d) + "%");

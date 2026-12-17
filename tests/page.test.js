@@ -53,8 +53,8 @@ const CB = {
   await page.waitForTimeout(2500);
   ok(errors.length === 0, "page errors on load: " + errors.join(" | "));
   ok(await page.evaluate(() => typeof TNEngine === "object" && typeof tnV2RunEngine === "function" && runEngine.toString().includes("tnV2RunEngine")), "engine v2 wired");
-  ok(await page.evaluate(() => document.querySelectorAll("#marketCoreGrid input").length === 28), "28 market inputs (8 lines + 20 prices)");
-  ok(await page.evaluate(() => { const g = document.getElementById("marketCoreGrid"); const shown = (el) => { for (let n = el; n && n !== g; n = n.parentElement) if (getComputedStyle(n).display === "none") return false; return true; }; const vis = Array.from(g.querySelectorAll("input")).filter(shown); return vis.map((i) => i.id).join() === "tgMarket,ghMarket,paMarket,pbMarket,tsMarket,ftMarket" && getComputedStyle(g).gridTemplateAreas.replace(/\s+/g, " ") === '"tg ft" "pa pb" "ts gh"' && !document.getElementById("tnFetchNotes"); }), "market lines: six line boxes, no prices, basketball order; no fetch notes box");
+  ok(await page.evaluate(() => document.querySelectorAll("#marketCoreGrid input").length === 25 && !document.getElementById("tsMarket") && !document.getElementById("tsO1")), "25 market inputs (7 lines + 18 prices); Total Sets input removed");
+  ok(await page.evaluate(() => { const g = document.getElementById("marketCoreGrid"); const shown = (el) => { for (let n = el; n && n !== g; n = n.parentElement) if (getComputedStyle(n).display === "none") return false; return true; }; const vis = Array.from(g.querySelectorAll("input")).filter(shown); return vis.map((i) => i.id).join() === "tgMarket,paMarket,pbMarket,ftMarket" && getComputedStyle(g).gridTemplateAreas.replace(/\s+/g, " ") === '"tg ft" "pa pb"' && !document.getElementById("tnFetchNotes"); }), "market lines: four line boxes (Game Handicap hidden), no prices, basketball order; no fetch notes box");
 
   /* league dropdown: only leagues with matches on the chosen day; ITF never */
   const lgs = await page.evaluate(async () => {
@@ -88,22 +88,21 @@ const CB = {
     AppState.histFull = { A: Array.from({ length: 20 }, () => mk(13, 9)), B: Array.from({ length: 20 }, () => mk(11, 11)) };
     AppState.lastFetch = { league: lg.key, A: f.home, B: f.away }; AppState.h2h = []; AppState.ratings = null;
     await tnV2FetchLines();
-    const v = (id) => document.getElementById(id).value;
+    const v = (id) => { const el = document.getElementById(id); return el ? el.value : null; };
     const filled = { tg: v("tgMarket"), gh: v("ghMarket"), sh: v("shMarket"), pa: v("paMarket"), pb: v("pbMarket"), ft: v("ftMarket"), fh: v("fhMarket"), mwO1: v("mwO1"), mwO2: v("mwO2"), fwO1: v("fwO1"), tgO1: v("tgO1"), ghO2: v("ghO2"), tsO2: v("tsO2"), ts: v("tsMarket"), src: document.getElementById("tgSrc").textContent };
     const t0 = performance.now(); runEngine(); const ms = performance.now() - t0;
     const rows = Array.from(document.querySelectorAll("#results tr")).map((tr) => Array.from(tr.cells).map((c) => c.textContent));
     return { filled, ms, rows, picks: window.__lastRunFinalPicks, status: document.getElementById("marketAutoStatus").textContent, meta: AppState.lineMeta };
   });
   ok(errors.length === 0, "page errors during run: " + errors.join(" | "));
-  ok(JSON.stringify(res.filled).includes('"tg":"22.5","gh":"3.5","sh":"1.5","pa":"9.5","pb":"12.5","ft":"9.5","fh":"1.5","mwO1":"3.5","mwO2":"1.27","fwO1":"2.9","tgO1":"2","ghO2":"1.65","tsO2":"","ts":""'), "all 9 SportyBet markets filled from the snapshot (total sets left empty): " + JSON.stringify(res.filled));
+  ok(JSON.stringify(res.filled).includes('"tg":"22.5","gh":"3.5","sh":"1.5","pa":"9.5","pb":"12.5","ft":"9.5","fh":"1.5","mwO1":"3.5","mwO2":"1.27","fwO1":"2.9","tgO1":"2","ghO2":"1.65","tsO2":null,"ts":null'), "all 9 SportyBet markets filled from the snapshot (no Total Sets box): " + JSON.stringify(res.filled));
   ok(/^SportyBet/.test(res.filled.src), "source label shows SportyBet: " + res.filled.src);
-  ok(/snapshot 2 min old/.test(res.status) && /Total Games 22.5, Game Handicap 3.5/.test(res.status) && !/Match winner|odds|price/i.test(res.status), "status shows snapshot age and only the six visible lines: " + res.status);
+  ok(/snapshot 2 min old/.test(res.status) && /Total Games 22.5/.test(res.status) && !/Game Handicap|Total Sets|Match winner|odds|price/i.test(res.status), "status shows snapshot age and only the four visible lines: " + res.status);
   ok(res.meta.gh.sb.marketId === "187" && res.meta.gh.sb.specifier === "hcp=3.5" && res.meta.gh.sb.o1 === "1714" && res.meta.gh.sb.o2 === "1715", "selection ids kept for booking");
-  ok(res.rows.length === 9 && res.rows[0].join("|") === "Pick|Projection|Edge|Model Grade|Prediction" && !res.rows.some((r) => /^(Match Winner|1st Set Winner|Winner & Total)$/.test(r[0])), "basketball table: 5 columns, 8 markets (no winner or Winner & Total rows), no notes row, got " + res.rows.length + " " + res.rows[0].join("|"));
+  ok(res.rows.length === 8 && res.rows[0].join("|") === "Pick|Projection|Edge|Model Grade|Prediction" && !res.rows.some((r) => /^(Match Winner|1st Set Winner|Winner & Total|Total Sets)$/.test(r[0])) && res.rows.some((r) => r[0] === "Game Handicap"), "basketball table: 5 columns, 7 markets (no winner, Winner & Total or Total Sets rows; Game Handicap still predicted), no notes row, got " + res.rows.length + " " + res.rows[0].join("|"));
   const by = Object.fromEntries(res.rows.slice(1, 11).map((r) => [r[0], r]));
   ok(by["Player A Games"] === undefined && Object.keys(by).some((k) => /Fernandez Games/.test(k)), "player names in market labels");
-  const tsRow = res.rows.find((r) => /Total Sets/.test(r[0]));
-  ok(tsRow && /^\d+\.\d$/.test(tsRow[1]) && tsRow[2] === "NaN" && tsRow[3] === "NaN" && /NO PLAY/.test(tsRow[4]), "total sets without a SportyBet line: projection only: " + (tsRow || []).join(" | "));
+  ok(!res.picks.some((p) => p.marketKey === "ts"), "no Total Sets pick");
   ok(res.rows[1][0] === "Total Games", "first row is Total Games: " + res.rows[1].join(" | "));
   ok(!res.picks.some((p) => p.marketKey === "mw" || p.marketKey === "fw"), "no plain winner pick is published or tracked");
   ok(res.picks.every((p) => p.pick === "NO PLAY" || p.marketPrice > 1), "every pick carries a real price");

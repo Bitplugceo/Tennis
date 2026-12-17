@@ -12,7 +12,7 @@
      202 Set winner     setnr=1 only    -> fw   (setnr=2 and later are ignored)
      203 Set game hcp   setnr=1|hcp=X   -> fh
      204 Set total      setnr=1|total=X -> ft
-   Total sets (ts) is not offered by SportyBet: the engine shows its projection only, never an invented price.
+   Total sets (ts) is not offered by SportyBet and was removed from the engine for good (owner order 17 Dec 2026).
    Handicap outcomes are 1714 Home / 1715 Away. A line is usable only when the market status is 0 and the
    outcome isActive is 1 and the price is above 1. */
 

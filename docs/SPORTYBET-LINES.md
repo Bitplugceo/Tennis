@@ -127,3 +127,11 @@ Typical total: well under 20,000 a day.
 - **Total sets:** SportyBet has no Total Sets market. The real 24-market reply (sr:match:77651972) offers 186-191, 192/193 (player to win a set), 202-204 and 1055 (winner & total), and nothing for total sets. The row stays projection only.
 - **Moved start times:** `/sporty/live` answers status 0 with Sportradar's current start for "Not started", "About to start", "Start delayed" and any other pre-match status with a start still ahead. Tracked picks follow it; the page keeps a match whose listed start passed (up to 60 min) and asks Sportradar before Run/Track.
 - **Booking:** each Auto Parlay game books its locked pick, else its strongest qualified pick with an exact SportyBet selection (confirmed on the phone: code ZPPUSE, 4 legs).
+
+### Later the same evening: Market Lines down to four boxes
+
+- Total Sets is removed for good: no input box, no prediction, no output row, no pick. SportyBet does not offer the market,
+  so it only ever showed a projection. Picks tracked before this change still settle (the settlement code for `ts` stays).
+- Game Handicap is hidden from the home-page Market Lines, like the winner and set-handicap boxes. It is still filled from
+  the SportyBet snapshot, still predicted, still in the output table, and can still be picked and booked.
+- Visible boxes: Total Games | 1st Set Total Games, Player A Games | Player B Games.
