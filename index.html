@@ -6296,7 +6296,13 @@ function tnIsTombed(sig, createdAt) { const at = Number(g_tnTomb[sig]); if (!at)
 function tnDedupe(list) {
   const rank = (s) => (s === "win" || s === "loss" || s === "push" || s === "void" ? 2 : s === "pending" ? 1 : 0), m = new Map();
   list.forEach((p) => { const o = m.get(p.signature); const rp = rank(p.resultStatus), ro = o ? rank(o.resultStatus) : -1; if (!o || rp > ro || (rp === ro && (Number(p.createdAt) || 0) > (Number(o.createdAt) || 0))) m.set(p.signature, p); });
-  return list.filter((p) => m.get(p.signature) === p);
+  /* [TN-TRACK-DEDUPE-V1] (owner order 18 Dec 2026): a second row only when the prediction changed. Your pick and the
+     whole-slate (AUTO) pick for the same match, market, side and line are ONE pick: the one made first stays (an AUTO
+     pick stays AUTO when you make the same prediction later). A different side or line is a new prediction and stays. */
+  const firstOf = new Map(), slot = (p) => String(p.eventId || "") + "|" + String(p.marketKey || "") + "|" + String(p.side || "").toLowerCase() + "|" + Number(p.line);
+  const kept = list.filter((p) => m.get(p.signature) === p);
+  kept.forEach((p) => { if (!p || !p.eventId || p.resultStatus === "superseded") return; const k = slot(p), o = firstOf.get(k); if (!o || (Number(p.createdAt) || 0) < (Number(o.createdAt) || 0)) firstOf.set(k, p); });
+  return kept.filter((p) => { if (!p || !p.eventId || p.resultStatus === "superseded") return true; return firstOf.get(slot(p)) === p; });
 }
 function tnDeletePick(sig) {
   const hit = g_tracker.picks.filter((p) => p.signature === sig); if (!hit.length) return false;
@@ -6389,8 +6395,9 @@ function trackerLoad() { /* MERGE, never replace: memory + stored copy + backup 
     try { bak = tnParseSnap(localStorage.getItem(TN_TRACKER_BAK_KEY)); } catch (_e) {}
     if (rawMain && main === null) { try { localStorage.setItem(TN_TRACKER_CORRUPT_KEY, rawMain); } catch (_e) {} addIssue("Stored tracker copy was unreadable; kept a raw copy and restored from the backup / worker."); }
     g_tnPersist.source = main ? "stored copy" + (bak ? " + backup" : "") : bak ? "backup copy" : "empty (worker / IndexedDB restore)";
-    const r1 = tnMergeInto(main || []), r2 = tnMergeInto(bak || []); const pruned = tnPruneOldPicks(); tnSyncFp();
-    const disk = new Map((main || []).map((p) => [p.signature, p])); let dirty = !main || (rawMain && main === null) || pruned > 0;
+    const r1 = tnMergeInto(main || []), r2 = tnMergeInto(bak || []); const pruned = tnPruneOldPicks();
+    const _nBefore = g_tracker.picks.length; g_tracker.picks = tnDedupe(g_tracker.picks); const deduped = _nBefore - g_tracker.picks.length; /* [TN-TRACK-DEDUPE-V1] */ tnSyncFp();
+    const disk = new Map((main || []).map((p) => [p.signature, p])); let dirty = !main || (rawMain && main === null) || pruned > 0 || deduped > 0;
     g_tracker.picks.forEach((p) => { const o = disk.get(p.signature); if (!o || tnFp(o) !== tnFp(p) || (Number(o.rev) || 0) !== (Number(p.rev) || 0)) dirty = true; });
     if (dirty && g_tracker.picks.length) trackerSave(); /* self-heal: persist the merged list (deleted + duplicate rows gone, missing rows back) */
     return { added: r1.added + r2.added, replaced: r1.replaced + r2.replaced };
@@ -6446,6 +6453,7 @@ function trackPicks(list, lg, A, B) {
     if (old) { if (old.resultStatus === "pending" || old.resultStatus === "superseded") { if (old.resultStatus === "superseded") old.resultStatus = "pending"; Object.assign(old, { synced: false, line: p.line, side: p.side, pick: p.pick, grade: p.grade, isLock: !!p.isLock, proj: Math.round(p.proj * 10) / 10, edge: Math.round(p.edge * 10) / 10, prob: isFiniteVal(p.pSide) ? Math.round(p.pSide * 1000) / 1000 : NaNv, odds: p.odds, pRaw: p.pRaw, pushProbability: isFiniteVal(p.push) ? p.push : 0, updatedAt: Date.now(), ev: isFiniteVal(p.ev) ? p.ev : null, pFair: isFiniteVal(p.pFair) ? p.pFair : null, cbId: (AppState.cloudbet && AppState.cloudbet.id) || null, lineSrc: (p.meta && p.meta.source) || "", quoteAt: (p.meta && p.meta.at) || null, sportyBook: tnBookSel(p, f) || null }); } return; }
     g_tracker.picks.unshift({ signature: sig, eventId: f.eventId, leagueKey: lg.key, league: lg.name, cat: lg.cat, bo: AppState.bo, homeTeam: A, awayTeam: B, pairKey: [normName(A), normName(B)].sort().join("|"), eventDate: f.start, createdAt: Date.now(), marketKey: p.marketKey, mv: TN_BUILD, market: p.name, line: p.line, side: p.side, pick: p.pick, grade: p.grade, lean: !!p.lean, isLock: !!p.isLock, proj: Math.round(p.proj * 10) / 10, edge: Math.round(p.edge * 10) / 10, prob: isFiniteVal(p.pSide) ? Math.round(p.pSide * 1000) / 1000 : NaNv, resultStatus: "pending", actual: NaNv, pRaw: p.pRaw, odds: p.odds, pushProbability: isFiniteVal(p.push) ? p.push : 0, build: TN_BUILD, ev: isFiniteVal(p.ev) ? p.ev : null, pFair: isFiniteVal(p.pFair) ? p.pFair : null, cbId: (AppState.cloudbet && AppState.cloudbet.id) || null, lineSrc: (p.meta && p.meta.source) || "", quoteAt: (p.meta && p.meta.at) || null, sportyBook: tnBookSel(p, f) || null, auto: !!window.TN_SHADOW });
   });
+  g_tracker.picks = tnDedupe(g_tracker.picks); /* [TN-TRACK-DEDUPE-V1] the same prediction as an AUTO pick is not written twice */
   trackerSave(); renderTracker(); syncPicksToWorker();
 }
 /* >> TN-JS-0246 | function syncPicksToWorker | 6 lines */
@@ -11928,5 +11936,19 @@ function bindMulti() {
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
 
+<script id="copy-confirm-v1">/* COPY-CONFIRM-V1 (owner order 18 Dec 2026): the 📋 copy buttons in the Learning / tracker header sit next to the ✕
+   and were pressed by mistake. A copy now starts only after you confirm it; Cancel does nothing at all. The check runs
+   in the capture phase, before any copy handler of the button, so no copy work starts until you say yes. */
+(function () {
+  "use strict";
+  var IDS = { trackerCopyDataBtn: "Copy the whole Learning page / report now?", trackerCopyDataJsonBtn: "Copy the tracker data as JSON now?" };
+  document.addEventListener("click", function (ev) {
+    var t = ev.target && ev.target.closest ? ev.target.closest("#trackerCopyDataBtn, #trackerCopyDataJsonBtn") : null;
+    if (!t) return;
+    if (window.confirm(IDS[t.id] || "Copy now?")) return;
+    ev.preventDefault(); ev.stopPropagation(); if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+  }, true);
+})();
+</script>
 </body>
 </html>

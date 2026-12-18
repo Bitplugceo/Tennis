@@ -369,5 +369,8 @@ r = await call("/tn/picks", { method: "GET" }, { CLOUDBET_API_KEY: "TESTKEY" });
   ok("ratings: the competitor id finds the pool rating, the name finds the other, an unknown player gets none", JSON.stringify(r.body.rows) === JSON.stringify({ "Whatever Name": [0.31, 42], "Test, Bob": [-0.12, 37] }) && r.body.elo["Whatever Name"][0] === 1612.4 && /Sportradar pool/.test(r.body.basis), JSON.stringify(r.body));
   r = await call("/tn/cats"); ok("cats: served from the pool, categories under 150 matches held back", r.body.source === "Sportradar pool" && Object.keys(r.body.cats).length === 5 && r.body.held === 1, JSON.stringify(r.body).slice(0, 200)); }
 
+{ const B2 = await import("../worker/backend.js"); const mk = (sig, auto, side, line, at) => ({ sig, p: { signature: sig, eventId: "sr:match:9", marketKey: "tg", side, line, auto, createdAt: at } });
+  const out = B2.dedupeSameBet([mk("auto|sr:match:9|tg", true, "OVER", 21.5, 100), mk("sr:match:9|tg", false, "OVER", 21.5, 200), mk("x2", false, "OVER", 22.5, 300), mk("x3", false, "UNDER", 21.5, 400)]).map((x) => x.sig);
+  ok("picks: your same prediction as the AUTO pick is served once (the AUTO one); a new line or side stays", JSON.stringify(out) === JSON.stringify(["auto|sr:match:9|tg", "x2", "x3"]), JSON.stringify(out)); }
 console.log(`backend tests: ${pass} passed, ${fail} failed`);
 if (fail) { failures.forEach((x) => console.log("  FAIL " + x)); process.exitCode = 1; }

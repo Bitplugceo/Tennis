@@ -166,11 +166,18 @@ export async function migrateStores(env) {
   await remove(env, ["fast.json"]); /* the old single fast-predict file (now one file per match) */
   return { picks: a, ledger: b };
 }
+/* [TN-TRACK-DEDUPE-V1] (owner order 18 Dec 2026): your pick and the AUTO pick for the same match, market, side and line
+   are one pick; every device is served only the one made first. A different side or line is a new prediction and stays. */
+export function dedupeSameBet(rows) {
+  const slot = (x) => [x.p.eventId, x.p.marketKey, String(x.p.side || "").toLowerCase(), Number(x.p.line)].join("|"), first = new Map();
+  rows.forEach((x) => { if (!x || !x.p || !x.p.eventId) return; const k = slot(x), o = first.get(k); if (!o || (Number(x.p.createdAt) || 0) < (Number(o.p.createdAt) || 0)) first.set(k, x); });
+  return rows.filter((x) => !x || !x.p || !x.p.eventId || first.get(slot(x)) === x);
+}
 async function picksRoute(request, url, env, json) {
   if (!hasStore(env)) return json({ ok: false, error: "no_store", message: "R2 binding BRAIN_BUCKET is not configured" }, 503);
   if (request.method === "GET") {
     const since = sinceOf(url, PICKS_KEEP_DAYS);
-    const rows = (await readRange(env, PK.kind, since, Date.now() + 7 * DAY, PK.key, PK.at)).filter((x) => Number(x.p && x.p.eventDate) >= since && keptPick(x));
+    const rows = dedupeSameBet((await readRange(env, PK.kind, since, Date.now() + 7 * DAY, PK.key, PK.at)).filter((x) => Number(x.p && x.p.eventDate) >= since && keptPick(x)));
     return json({ ok: true, n: rows.length, rows });
   }
   let body; try { body = await request.json(); } catch (_e) { return json({ ok: false, error: "bad_json" }, 400); }
