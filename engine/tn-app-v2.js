@@ -316,6 +316,73 @@ function tnV2Evaluate(M, inputs, conf, calib) {
 
 /* ---------------- run ---------------- */
 let g_tnV2Last = null;
+/* ---------------- [TN-MODE-V1] Normal / Hard / Strong + same-market H2H qualification ----------------
+   Basketball parity (owner order 18 Dec 2026: "implement the strong mode and the H2H qualification in all the engines").
+   One saved choice for the home Run and the Auto Parlay (the button beside the kickoff sort); the whole-slate run uses Hard.
+   H2H: the players' latest same-format meetings (up to 5, the ones the page already loaded), each settled exactly as a
+   pick on this market and line would have been (tnV2Actual / tnV2Grade). Pushes are not decided; with fewer than 2
+   decided meetings H2H cannot veto; otherwise the pick side needs 2 of 2, 2 of 3, 3 of 4 or 3 of 5 (basketball's rule).
+     Normal: the verdict is shown, never vetoes.   Hard: a failed H2H is NO PLAY.   Strong: Hard, and Grade A picks only. */
+const TN_PRED_MODE_KEY = "TN_PRED_MODE_V1";
+function tnPredMode() {
+  try {
+    if (window.TN_SHADOW) return "hard";
+    const c = document.getElementById("tnPredModeBtn");
+    const m = c && c.dataset.mode ? String(c.dataset.mode).toLowerCase() : String(localStorage.getItem(TN_PRED_MODE_KEY) || "hard").toLowerCase();
+    return m === "normal" || m === "strong" ? m : "hard";
+  } catch (_e) { return "hard"; }
+}
+function tnH2HRequired(d) { const n = Math.floor(Number(d)); if (!(n >= 2)) return NaNv; return n > 5 ? Math.ceil(0.6 * n - 1e-9) : Math.min(Math.max(n - 1, 2), 3); }
+/* a meeting from Player A's side (playerView) as the final the settler reads */
+function tnH2HFinal(h) {
+  if (!h || !h.m || !Array.isArray(h.m.sets)) return null;
+  const sets = h.home ? h.m.sets.map((x) => [x[0], x[1]]) : h.m.sets.map((x) => [x[1], x[0]]);
+  return { sets, sa: Number(h.won), sb: Number(h.lost), gA: Number(h.own), gB: Number(h.oppG), total: Number(h.total), mtb: !!h.mtb };
+}
+function tnH2HQualify(r) {
+  const list = (Array.isArray(AppState.h2h) ? AppState.h2h : []).slice(0, 5);
+  let hits = 0, against = 0, pushes = 0, n = 0;
+  list.forEach((h) => { const g = tnV2Grade({ marketKey: r.marketKey, side: r.side, line: Number(r.line) }, tnV2Actual(r.marketKey, tnH2HFinal(h))); if (!g) return; n++; if (g === "win") hits++; else if (g === "loss") against++; else pushes++; });
+  const decided = hits + against;
+  if (!n) return { status: "UNAVAILABLE", n, hits, decided, pushes, required: null, why: "no same-format meeting" };
+  if (!decided) return { status: "FAIL", n, hits, decided, pushes, required: null, why: "every meeting was a push" };
+  if (decided < 2) return { status: "UNAVAILABLE", n, hits, decided, pushes, required: null, why: "fewer than 2 decided meetings" };
+  const required = tnH2HRequired(decided);
+  return { status: hits >= required ? "PASS" : "FAIL", n, hits, decided, pushes, required };
+}
+function tnApplyPredMode(rows) {
+  const mode = tnPredMode();
+  (rows || []).forEach((r) => {
+    if (!r || r.pick === "NO PLAY") return;
+    const q = tnH2HQualify(r); r.h2hQ = q;
+    const txt = q.status === "UNAVAILABLE" ? "H2H unavailable (" + q.why + "): not applied" : "H2H " + q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needs " + q.required + ")" : "") + (q.status === "PASS" ? ": passed" : ": failed");
+    if (mode !== "normal" && q.status === "FAIL") { r.blockedPick = r.pick; r.pick = "NO PLAY"; r.grade = ""; r.reason = "H2H QUALIFICATION: " + txt + ". " + (r.reason || ""); return; }
+    if (mode === "strong" && r.grade !== "A") { const g0 = r.grade; r.blockedPick = r.pick; r.strongModeBlocked = true; r.pick = "NO PLAY"; r.grade = ""; r.reason = "STRONG MODE: only Grade A picks are played; this one is Grade " + (g0 || "NaN") + ". " + (r.reason || ""); return; }
+    r.reason = (r.reason || "") + " " + txt + (mode === "normal" && q.status === "FAIL" ? " (Normal mode: not applied)" : "") + ".";
+  });
+  return rows;
+}
+function tnSetPredMode(c, mode, persist) {
+  mode = mode === "normal" || mode === "strong" ? mode : "hard";
+  if (c) {
+    c.dataset.mode = mode; c.textContent = mode === "normal" ? "Normal" : mode === "strong" ? "Strong" : "Hard";
+    c.setAttribute("aria-pressed", mode === "hard" ? "false" : "true");
+    c.title = mode === "normal" ? "Normal: standard predictions; the same-market H2H verdict is shown but never vetoes. Tap to switch to Hard." : mode === "strong" ? "Strong: Hard rules plus only Grade A picks are played. Tap to switch to Normal." : "Hard: a pick needs same-market H2H support when the players have met (2 of 2, 2 of 3, 3 of 4, 3 of 5). Tap to switch to Strong.";
+    c.setAttribute("aria-label", c.textContent + " prediction mode. " + c.title);
+  }
+  if (persist) { try { localStorage.setItem(TN_PRED_MODE_KEY, mode); } catch (_e) {} }
+}
+function tnInitPredMode() {
+  const row = document.getElementById("apStatusRow"); if (!row || document.getElementById("tnPredModeBtn")) return;
+  const wrap = document.createElement("div"); wrap.id = "tnPredModeControl";
+  const c = document.createElement("button"); c.type = "button"; c.id = "tnPredModeBtn"; wrap.appendChild(c);
+  const sort = document.getElementById("apSortTime"); row.insertBefore(wrap, sort || null);
+  let m = "hard"; try { m = localStorage.getItem(TN_PRED_MODE_KEY) || "hard"; } catch (_e) {}
+  tnSetPredMode(c, m, false);
+  c.addEventListener("click", () => { const cur = tnPredMode(); tnSetPredMode(c, cur === "normal" ? "hard" : cur === "hard" ? "strong" : "normal", true); });
+}
+if (typeof document !== "undefined") { if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", tnInitPredMode); else setTimeout(tnInitPredMode, 0); }
+
 function tnV2RunEngine() {
   setEngineAlert(false);
   const table = tnV2El("results"); const lg = curLeague();
@@ -355,6 +422,7 @@ function tnV2RunEngine() {
   g_tnV2Last = { lg, nameA, nameB, model, rows, at: Date.now() };
   window.__tnLastModel = { league: lg.name, bo, model, C };
   rows.forEach((r) => { r.model = model; });
+  tnApplyPredMode(rows);
   /* [TN-SB-ONLY-MARKETS] owner order 18 Dec 2026: a market SportyBet does not offer for this match (no line) is not
      predicted or shown at all (e.g. no Set Handicap line = no Set Handicap row). The ledger still logs the model. */
   const offered = rows.filter((r) => !(r.line === null && /No bookmaker line/.test(String(r.reason || ""))));
