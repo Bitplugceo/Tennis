@@ -316,6 +316,36 @@ const CB = {
   ok(sv.hFew === null, "hold / break model needs 3 matches with statistics per player");
   ok(sv.e && sv.e.d > 0 && Math.abs(sv.eWin - sv.e.p) < 1e-4 && Math.abs(sv.e.p - 1 / (1 + Math.pow(10, -100 / 400))) < 1e-9, "pool Elo model (e10): the gap reproduces the Elo match-win probability: " + JSON.stringify([sv.e && sv.e.p, sv.eWin]));
   ok(sv.eFew === null, "pool Elo model needs 10 rated matches per player");
+  /* upgrades 1-6 (18 Dec 2026) */
+  const up = await page.evaluate(() => { const keep = { elo: AppState.elo, eloS: AppState.eloS, serve: AppState.serve, fatigue: AppState.fatigue, params: AppState.params, histFull: AppState.histFull, fixture: AppState.fixture };
+    const cal = { c: 1.2 }, out = {};
+    AppState.elo = { A: [1500, 30], B: [1500, 30] }; AppState.eloS = { A: [1500, 10, 1600, 12, 1350, 0], B: [1500, 10, 1400, 12, 1350, 0] };
+    AppState.serve = { ground: { g: "Clay", main: "Clay" } }; out.u = tnV2SurfaceEloModel(cal, 0.45, "bo3-tb7");
+    AppState.serve = { ground: { g: "Grass", main: "Grass" } }; out.uGrass = tnV2SurfaceEloModel(cal, 0.45, "bo3-tb7");
+    AppState.serve = { ground: { g: "Clay", main: "Clay" } };
+    const t = Date.now() + 3600e3; AppState.fixture = { start: t };
+    AppState.histFull = { A: [{ t: t - 1 * 864e5, gW: 12, gL: 10 }, { t: t - 2 * 864e5, gW: 13, gL: 11 }, { t: t - 10 * 864e5, gW: 12, gL: 3 }], B: [{ t: t - 9 * 864e5, gW: 12, gL: 10 }] };
+    AppState.fatigue = { n: 400, g: { b: -0.2, se: 0.05, use: false }, m: { b: 0.1, se: 0.2, use: false } }; out.kOff = tnV2FatigueModel(cal, 0.45, "bo3-tb7");
+    AppState.fatigue = { n: 400, g: { b: -0.2, se: 0.05, use: true }, m: { b: 0.1, se: 0.2, use: false } }; out.k = tnV2FatigueModel(cal, 0.45, "bo3-tb7");
+    AppState.params = { tau: 0.5, n0: 99, h2hK: 16 }; out.P = [tnV2P("tau"), tnV2P("n0"), tnV2P("h2hK")]; AppState.params = null; out.P0 = [tnV2P("tau"), tnV2P("n0"), tnV2P("h2hK")];
+    const D = TNEngine.gapDistribution(1.2, 0.2, 0.45, "bo3-tb7", null), M = TNEngine.marginals(D), r0 = TNEngine.evaluateMarket("tg", M, 22.5, { s1: 1.9, s2: 1.9 }), r1 = tnV2ApplyCalib(TNEngine.evaluateMarket("tg", M, 22.5, { s1: 1.9, s2: 1.9 }), { a: 0.3, b: 0.8, n: 250 });
+    const q = TNEngine.util.sigm(0.3 + 0.8 * logit(r0.modelNoPush.s1)), nv = 1 - r0.model.push;
+    out.cal = { a: r1.modelNoPush.s1 - q, b: r1.model.s1 + r1.model.s2 + r1.model.push - 1, c: r1.edge.s1.ev - ((q * nv) * 0.9 - (1 - q) * nv), d: r1.calibrated, ok: Math.abs(r1.modelNoPush.s1 - q) < 1e-12 && Math.abs(r1.model.s1 + r1.model.s2 + r1.model.push - 1) < 1e-12 && Math.abs(r1.edge.s1.ev - ((q * nv) * 0.9 - (1 - q) * nv)) < 1e-12 && r1.calibrated.n === 250 };
+    out.ident = (() => { const r2 = tnV2ApplyCalib(TNEngine.evaluateMarket("tg", M, 22.5, { s1: 1.9, s2: 1.9 }), { a: 0, b: 1, n: 1 }); return [r2.edge.best.ev, r0.edge.best.ev, r2.edge.best.side, r0.edge.best.side]; })();
+    out.platt = (() => { const R = []; for (let i = 0; i < 2000; i++) { const x = (i / 2000 - 0.5) * 4; R.push([x, TNEngine.util.sigm(0.5 + 0.5 * x) > ((i * 7919) % 2000) / 2000 ? 1 : 0]); } return tnV2FitPlatt(R); })();
+    const bw = tnV2BlendWeights(); out.blend = { n: bw.n, keys: Object.keys(bw.w).length, sum: Object.values(bw.w).reduce((s, x) => s + x, 0) };
+    out.cb = tnV2Calibration("10"); out.dog = tnV2UnderdogLean();
+    Object.assign(AppState, keep); return out; });
+  ok(up.u && up.u.d > 0 && up.u.surface === "clay" && Math.abs(up.u.rA - 1550) < 1e-9 && Math.abs(up.u.rB - 1450) < 1e-9, "surface Elo (u10): half overall, half this court's Elo: " + JSON.stringify(up.u));
+  ok(up.uGrass === null, "surface Elo needs 5 matches on the match's surface for both players");
+  ok(up.kOff === null, "fatigue (k10): no candidate when the pool fit marked no coefficient usable");
+  ok(up.k && up.k.load.A.g7 === 46 && up.k.load.A.m3 === 2 && up.k.load.B.g7 === 0 && up.k.p < up.k.pElo && Math.abs(up.k.p - 1 / (1 + Math.exp(0.92))) < 1e-9, "fatigue (k10): A played 46 games in 7 days, B none, so A's chance drops by the fitted coefficient: " + JSON.stringify(up.k));
+  ok(JSON.stringify(up.P) === JSON.stringify([0.5, 4, 16]) && JSON.stringify(up.P0) === JSON.stringify([0.35, 4, 8]), "backtest constants: in-bounds values used, an out-of-bounds one falls back, none = starting values: " + JSON.stringify([up.P, up.P0]));
+  ok(up.cal.ok && Math.abs(up.ident[0] - up.ident[1]) < 1e-5, JSON.stringify([up.cal, up.ident]) + " calibration: side probabilities, push and EV recomputed with evaluateMarket's formula; identity calibration changes nothing (beyond the distribution's truncated mass, about 1e-6)");
+  ok(up.platt && Math.abs(up.platt.a - 0.5) < 0.2 && Math.abs(up.platt.b - 0.5) < 0.2, "calibration fit recovers a known logistic: " + JSON.stringify(up.platt));
+  ok(up.blend.keys === 8 && Math.abs(up.blend.sum - 1) < 1e-9, "blend: weights over the default and the 7 other models sum to 1: " + JSON.stringify(up.blend));
+  ok(up.cb && up.cb.report && Object.keys(up.cb.use).length === 0, "calibration is not used without 200 settled predictions");
+  ok(up.dog && Number.isFinite(up.dog.n) && up.dog.dog <= up.dog.n, "underdog check counts handicap picks: " + JSON.stringify(up.dog));
   console.log("run time", res.ms.toFixed(0), "ms");
   console.log(res.rows.map((r) => r.join(" | ")).join("\n"));
   /* Sportradar stats_team_lastx (REAL reply, 17 Dec 2026, trimmed): matches carry only ids; the join must

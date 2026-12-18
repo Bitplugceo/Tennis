@@ -7,7 +7,9 @@
 
    Grid: tau (match-day variation), n0 (game-share prior), h2hK (H2H shrinkage). The grid is fitted on every match
    except the last 30 days, then the best setting and the current constants are both scored on those held-out 30 days.
-   A constant should only change when the held-out score improves; this tool reports, it does not edit the engine.
+   A constant changes only when the held-out score improves by more than twice the standard error of the paired
+   per-match difference (and with 100+ held-out matches); with BACKTEST_APPLY=1 such a setting is sent to the worker
+   (POST /tn/pool?part=params) and the page reads it with the ratings. Otherwise this tool only reports.
 
      node tools/backtest.mjs                    reads the pool from the tennis worker
      node tools/backtest.mjs pool.json          reads a saved pool ({ rows: [...] })
@@ -16,7 +18,7 @@ import fs from "fs";
 import TNEngine from "../engine/tn-engine.js";
 import { finalOf, catStats, nameKey } from "../worker/results.js";
 
-export const CURRENT = { tau: 0.35, n0: 4, h2hK: 8 };
+export const DEFAULTS = { tau: 0.35, n0: 4, h2hK: 8 }, CURRENT = DEFAULTS; /* the engine's starting values (TN_V2) */
 export const GRID = { tau: [0.2, 0.35, 0.5, 0.65], n0: [2, 4, 8], h2hK: [4, 8, 16] };
 const DAY = 864e5, HOLDOUT_DAYS = 30, MIN_PRIOR = 5, WIN = 10;
 const logit = (p) => Math.log(p / (1 - p));
@@ -54,8 +56,9 @@ function dist(c, d, s, bo) {
   return distCache.get(k);
 }
 /* mean negative log-likelihood of the four outcomes, per match */
-export function score(cases, P) {
-  let tot = 0, n = 0;
+export function score(cases, P) { const L = losses(cases, P); return L.length ? L.reduce((s, x) => s + x, 0) / L.length : null; }
+export function losses(cases, P) {
+  const out = [];
   for (const x of cases) {
     const share = (g) => (g[0] + P.n0 * 6) / (g[0] + g[1] + P.n0 * 12), sA = share(x.A), sB = share(x.B);
     let xg = logit(sA) - logit(sB);
@@ -64,11 +67,18 @@ export function score(cases, P) {
     const c = cal(x.C).c, d = TNEngine.gapForShareLogit(c, xg), seD = seX / Math.max(0.2, TNEngine.shareSlope(c, d));
     const { M, first } = dist(c, d, Math.sqrt(seD * seD + P.tau * P.tau), x.bo), f = x.f, s0 = f.sets[0];
     const pr = (m, k) => Math.max(1e-9, m.get(k) || 0);
-    tot += -Math.log(pr(M.T, f.total)) - Math.log(pr(M.M, f.gA - f.gB)) - Math.log(pr(first, s0[0] + "," + s0[1])) - Math.log(Math.max(1e-9, f.sa > f.sb ? M.win : 1 - M.win)); n++;
+    out.push(-Math.log(pr(M.T, f.total)) - Math.log(pr(M.M, f.gA - f.gB)) - Math.log(pr(first, s0[0] + "," + s0[1])) - Math.log(Math.max(1e-9, f.sa > f.sb ? M.win : 1 - M.win)));
   }
-  return n ? tot / n : null;
+  return out;
 }
-export function run(rows, now) {
+/* paired held-out gain (current minus best, per match) with its standard error: a change needs gain > 2 SE */
+export function paired(cases, A, B) {
+  const a = losses(cases, A), b = losses(cases, B), d = a.map((x, i) => x - b[i]), n = d.length; if (n < 2) return { n, gain: null, se: null };
+  const m = d.reduce((s, x) => s + x, 0) / n, se = Math.sqrt(d.reduce((s, x) => s + (x - m) * (x - m), 0) / (n - 1) / n);
+  return { n, gain: m, se };
+}
+export function run(rows, now, currentIn) {
+  const CURRENT = currentIn || DEFAULTS;
   const cases = prepare(rows), cut = (now || Date.now()) - HOLDOUT_DAYS * DAY;
   const train = cases.filter((x) => x.t < cut), hold = cases.filter((x) => x.t >= cut);
   const grid = []; GRID.tau.forEach((tau) => GRID.n0.forEach((n0) => GRID.h2hK.forEach((h2hK) => grid.push({ tau, n0, h2hK }))));
@@ -76,8 +86,12 @@ export function run(rows, now) {
   const best = fitted[0] ? fitted[0].P : null;
   const res = { at: new Date(now || Date.now()).toISOString(), cases: cases.length, train: train.length, holdout: hold.length, current: CURRENT, best,
     trainCurrent: score(train, CURRENT), trainBest: fitted[0] ? fitted[0].train : null, holdCurrent: best ? score(hold, CURRENT) : null, holdBest: best ? score(hold, best) : null };
-  res.change = !!(best && res.holdCurrent !== null && res.holdBest !== null && hold.length >= 100 && res.holdBest < res.holdCurrent && JSON.stringify(best) !== JSON.stringify(CURRENT));
-  res.verdict = !best ? "not enough matches yet" : hold.length < 100 ? `keep the current constants: only ${hold.length} held-out matches (needs 100)` : res.change ? `change to tau ${best.tau}, n0 ${best.n0}, h2hK ${best.h2hK}: held-out ${res.holdBest.toFixed(4)} vs ${res.holdCurrent.toFixed(4)}` : "keep the current constants: the best training setting does not beat them on the held-out days";
+  const same = best && best.tau === CURRENT.tau && best.n0 === CURRENT.n0 && best.h2hK === CURRENT.h2hK;
+  const pd = best && !same ? paired(hold, CURRENT, best) : { n: hold.length, gain: null, se: null }; res.gain = pd.gain; res.se = pd.se;
+  res.change = !!(best && !same && res.holdCurrent !== null && res.holdBest !== null && hold.length >= 100 && pd.se !== null && pd.gain > 2 * pd.se);
+  res.verdict = !best ? "not enough matches yet" : hold.length < 100 ? `keep the current constants: only ${hold.length} held-out matches (needs 100)` : same ? "keep the current constants: they are already the best training setting"
+    : res.change ? `change to tau ${best.tau}, n0 ${best.n0}, h2hK ${best.h2hK}: held-out ${res.holdBest.toFixed(4)} vs ${res.holdCurrent.toFixed(4)} (gain ${pd.gain.toFixed(4)} per match, more than twice its standard error ${pd.se.toFixed(4)})`
+    : `keep the current constants: the best training setting does not beat them on the held-out days by more than twice the standard error${pd.gain !== null ? ` (gain ${pd.gain.toFixed(4)}, SE ${pd.se.toFixed(4)})` : ""}`;
   return res;
 }
 export function report(res) {
@@ -86,17 +100,28 @@ export function report(res) {
     `Matches scored: ${res.cases} (training ${res.train}, held-out last ${HOLDOUT_DAYS} days ${res.holdout}).\n` +
     `Score: mean negative log-likelihood of total games, game margin, first-set score and winner (lower is better).\n\n` +
     `| Setting | tau | n0 | h2hK | training | held-out |\n|---|---|---|---|---|---|\n` +
-    `| current | ${res.current.tau} | ${res.current.n0} | ${res.current.h2hK} | ${f(res.trainCurrent)} | ${f(res.holdCurrent)} |\n` +
+    `| current${res.current === DEFAULTS ? "" : " (applied earlier)"} | ${res.current.tau} | ${res.current.n0} | ${res.current.h2hK} | ${f(res.trainCurrent)} | ${f(res.holdCurrent)} |\n` +
     (res.best ? `| best on training | ${res.best.tau} | ${res.best.n0} | ${res.best.h2hK} | ${f(res.trainBest)} | ${f(res.holdBest)} |\n` : "") +
     `\n**Verdict:** ${res.verdict}\n`;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   (async () => {
-    let rows;
+    let rows, live = null; const W = process.env.TN_WORKER_URL || "https://thebetceo-tennis.dianatiaseca6.workers.dev";
     if (process.argv[2]) rows = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).rows;
-    else { const r = await fetch((process.env.TN_WORKER_URL || "https://thebetceo-tennis.dianatiaseca6.workers.dev") + "/tn/pool"); rows = (await r.json()).rows || []; }
-    const t = Date.now(), res = run(rows, Date.now()); res.seconds = Math.round((Date.now() - t) / 1000);
+    else {
+      const r = await fetch(W + "/tn/pool"); rows = (await r.json()).rows || [];
+      /* the constants the page uses now (a setting applied by an earlier run, else the engine's starting values) */
+      try { const j = await (await fetch(W + "/tn/ratings?names=")).json(); if (j && j.params) live = { tau: j.params.tau, n0: j.params.n0, h2hK: j.params.h2hK }; } catch (_e) { live = null; }
+    }
+    const t = Date.now(), res = run(rows, Date.now(), live); res.seconds = Math.round((Date.now() - t) / 1000);
+    /* upgrade 5 (18 Dec 2026): a setting that passed (100+ held-out matches, paired gain > 2 SE) is sent to the worker
+       and the page uses it from its next ratings read. Nothing is sent otherwise. */
+    if (res.change && process.env.BACKTEST_APPLY === "1" && !process.argv[2]) {
+      const r = await fetch(W + "/tn/pool?part=params", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({}, res.best, { gain: res.gain, se: res.se, n: res.holdout })) });
+      res.applied = await r.json().catch(() => ({ ok: false, error: "HTTP " + r.status }));
+      res.verdict += res.applied && res.applied.ok ? " — applied: the page uses it from its next ratings read" : " — NOT applied: " + JSON.stringify(res.applied);
+    }
     console.log(JSON.stringify(res)); const md = report(res); console.log(md);
     if (process.env.BACKTEST_OUT) fs.writeFileSync(process.env.BACKTEST_OUT, md);
     if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);

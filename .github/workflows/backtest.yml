@@ -1,7 +1,8 @@
 name: Tennis strength backtest
 # Weekly chronological backtest of the strength constants on the Sportradar pool (tools/backtest.mjs).
-# It only reports: docs/BACKTEST.md is updated with the verdict; the engine's constants are changed by hand,
-# and only when the held-out score improves. One worker request (GET /tn/pool).
+# docs/BACKTEST.md is updated with the verdict. A setting that beats the one in use on the held-out 30 days by more than
+# twice the standard error (100+ matches) is sent to the worker and the page uses it (upgrade 5, 18 Dec 2026).
+# Two or three worker requests (GET /tn/pool, GET /tn/ratings, and POST /tn/pool?part=params only when it passed).
 on:
   schedule:
     - cron: "41 3 * * 1"
@@ -18,7 +19,7 @@ jobs:
         with:
           node-version: 20
       - name: Backtest
-        run: BACKTEST_OUT=docs/BACKTEST.md node tools/backtest.mjs
+        run: BACKTEST_APPLY=1 BACKTEST_OUT=docs/BACKTEST.md node tools/backtest.mjs
       - name: Save the report
         run: |
           git config user.name "tennis-backtest"

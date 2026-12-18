@@ -369,6 +369,21 @@ r = await call("/tn/picks", { method: "GET" }, { CLOUDBET_API_KEY: "TESTKEY" });
   ok("ratings: the competitor id finds the pool rating, the name finds the other, an unknown player gets none", JSON.stringify(r.body.rows) === JSON.stringify({ "Whatever Name": [0.31, 42], "Test, Bob": [-0.12, 37] }) && r.body.elo["Whatever Name"][0] === 1612.4 && /Sportradar pool/.test(r.body.basis), JSON.stringify(r.body));
   r = await call("/tn/cats"); ok("cats: served from the pool, categories under 150 matches held back", r.body.source === "Sportradar pool" && Object.keys(r.body.cats).length === 5 && r.body.held === 1, JSON.stringify(r.body).slice(0, 200)); }
 
+/* upgrades 3-5: surface Elo in the rating shards, the fatigue fit and the backtest constants in pool-meta, all on /tn/ratings */
+{ let r = await post("/tn/pool?part=derived", { ratings: { "anna pool": [0.31, 42] }, elo: { "anna pool": [1612.4, 42] }, eloS: { "anna pool": [1600, 20, 1650.5, 22, 1350, 0], "bad row": [1, 2] }, fatigue: { n: 400, g: { b: -0.2, se: 0.05, use: true }, m: { b: 0.1, se: 0.2, use: false } }, ids: {}, cats: {}, matches: 1, from: "2026-01-01" });
+  ok("pool: derived with surface Elo and fatigue stored", r.body.ok, JSON.stringify(r.body));
+  r = await post("/tn/pool?part=params", { tau: 0.5, n0: 8, h2hK: 16, gain: 0.001, se: 0.002, n: 300 });
+  ok("params: refused when the held-out gain is not above twice its standard error", r.status === 400 && r.body.error === "bad_params", JSON.stringify(r.body));
+  r = await post("/tn/pool?part=params", { tau: 5, n0: 8, h2hK: 16, gain: 0.05, se: 0.01, n: 300 });
+  ok("params: refused out of bounds", r.status === 400);
+  r = await post("/tn/pool?part=params", { tau: 0.5, n0: 8, h2hK: 16, gain: 0.05, se: 0.01, n: 300 });
+  ok("params: a passing setting is stored", r.body.ok && r.body.params.tau === 0.5, JSON.stringify(r.body));
+  r = await call("/tn/ratings?names=" + encodeURIComponent("Pool, Anna"));
+  ok("ratings: surface Elo, fatigue fit and applied constants come with the ratings (one request)", JSON.stringify(r.body.eloS) === JSON.stringify({ "Pool, Anna": [1600, 20, 1650.5, 22, 1350, 0] }) && r.body.fatigue && r.body.fatigue.g.use === true && r.body.fatigue.m.use === false && r.body.params && r.body.params.n0 === 8 && r.body.params.h2hK === 16, JSON.stringify(r.body).slice(0, 400));
+  r = await post("/tn/pool?part=derived", { ratings: { "anna pool": [0.31, 42] }, elo: {}, ids: {}, cats: {}, matches: 1 });
+  r = await call("/tn/ratings?names=" + encodeURIComponent("Pool, Anna"));
+  ok("ratings: the hourly fit keeps the applied constants", r.body.params && r.body.params.tau === 0.5, JSON.stringify(r.body.params)); }
+
 { const B2 = await import("../worker/backend.js"); const mk = (sig, auto, side, line, at) => ({ sig, p: { signature: sig, eventId: "sr:match:9", marketKey: "tg", side, line, auto, createdAt: at } });
   const out = B2.dedupeSameBet([mk("auto|sr:match:9|tg", true, "OVER", 21.5, 100), mk("sr:match:9|tg", false, "OVER", 21.5, 200), mk("x2", false, "OVER", 22.5, 300), mk("x3", false, "UNDER", 21.5, 400)]).map((x) => x.sig);
   ok("picks: your same prediction as the AUTO pick is served once (the AUTO one); a new line or side stays", JSON.stringify(out) === JSON.stringify(["auto|sr:match:9|tg", "x2", "x3"]), JSON.stringify(out)); }

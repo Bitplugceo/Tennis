@@ -15,7 +15,7 @@
      /tn/ledger      GET ?since     {ok, rows:[ledger records]}   POST {rows} upsert by eventId
      /tn/fast        GET            {ok, rows:{eventId: saved inputs}}  POST {snaps} from the whole-slate run (fast predict)
      /tn/cats                       per-category stats from stored finals (only categories with >= 150 matches)
-     /tn/ratings?names=A|B&ids=a|b  {rows:{name:[rating, matches]}, elo:{name:[elo, matches]}, at}
+     /tn/ratings?names=A|B&ids=a|b  {rows:{name:[rating, matches]}, elo:{name:[elo, matches]}, eloS:{name:[hard,n,clay,n,grass,n]}, fatigue, params, at}
      /tn/history?name=&id=          {rows:[{id, t, lg, h, a, hid, aid, s, gender, bestOf}]} newest first
      /lock/v1/check?pin=            PIN gate (only when the TN_ENGINE_PIN secret is set)
 
@@ -412,7 +412,8 @@ export async function cronPass(env, ctx) {
    category stats from it in Node (no Cloudflare CPU limit). The worker only stores what it is given:
      GET                 pool.json as stored (the run merges new rows into it)
      POST ?part=rows     the merged pool, stored as sent (not parsed here: it can be several MB)
-     POST ?part=derived  { ratings, elo, ids, cats, matches, from } -> 32 rating shards + pool-cats.json + pool-meta.json */
+     POST ?part=derived  { ratings, elo, eloS, fatigue, ids, cats, matches, from } -> 32 rating shards + pool-cats.json + pool-meta.json
+     POST ?part=params   { tau, n0, h2hK, gain, se, n } from the weekly backtest, only when its hold-out gain passed -> pool-meta.json */
 const POOL_MAX_BYTES = 40 * 1024 * 1024;
 async function poolRoute(request, url, env, json) {
   if (!hasStore(env)) return json({ ok: false, error: "no_store" }, 503);
@@ -432,14 +433,37 @@ async function poolRoute(request, url, env, json) {
     const sh = Array.from({ length: 32 }, () => ({ r: {}, e: {}, id: {} })), at = Date.now(); let players = 0;
     Object.entries(b.ratings).forEach(([k, v]) => { if (!okPair(v)) return; sh[Number(shardOf(k))].r[k] = v; players++; });
     Object.entries(b.elo || {}).forEach(([k, v]) => { if (okPair(v)) sh[Number(shardOf(k))].e[k] = v; });
+    /* surface Elo [hard, n, clay, n, grass, n] (upgrade 3) in the same shard, so /tn/ratings reads nothing extra */
+    Object.entries(b.eloS || {}).forEach(([k, v]) => { if (Array.isArray(v) && v.length === 6 && v.every((x) => Number.isFinite(Number(x)))) { const o = sh[Number(shardOf(k))]; (o.s || (o.s = {}))[k] = v.map(Number); } });
     Object.entries(b.ids).forEach(([cid, k]) => { if (/^sr:competitor:\d{1,12}$/.test(cid) && typeof k === "string") sh[Number(shardOf("id:" + cid))].id["id:" + cid] = k; });
     for (let i = 0; i < 32; i++) await putJson(env, "ratings/" + String(i).padStart(2, "0") + ".json", sh[i]);
     const cats = {}; Object.entries(b.cats || {}).forEach(([k, v]) => { if (v && Number.isFinite(v.n) && Number.isFinite(v.avgTotal) && Number.isFinite(v.p3) && Number.isFinite(v.mtb)) cats[k] = v; });
     await putJson(env, "pool-cats.json", { at, cats });
-    await putJson(env, "pool-meta.json", { at, matches: Number(b.matches) || 0, from: b.from || null, players });
+    const prev = (await getJson(env, "pool-meta.json", null)).value || {};
+    await putJson(env, "pool-meta.json", { at, matches: Number(b.matches) || 0, from: b.from || null, players, fatigue: cleanFatigue(b.fatigue), params: prev.params || null });
     return json({ ok: true, players, cats: Object.keys(cats).length });
   }
+  if (part === "params") {
+    /* upgrade 5: the weekly backtest's constants, only sent when its hold-out gain passed (tools/backtest.mjs);
+       kept in pool-meta.json so /tn/ratings returns them with no extra read */
+    let b; try { b = await request.json(); } catch (_e) { return json({ ok: false, error: "bad_json" }, 400); }
+    const P = cleanParams(b); if (!P) return json({ ok: false, error: "bad_params" }, 400);
+    const prev = (await getJson(env, "pool-meta.json", null)).value || {};
+    await putJson(env, "pool-meta.json", Object.assign({}, prev, { params: P }));
+    return json({ ok: true, params: P });
+  }
   return json({ ok: false, error: "part_required" }, 400);
+}
+
+export function cleanFatigue(f) {
+  if (!f || typeof f !== "object") return null; const one = (x) => (x && Number.isFinite(Number(x.b)) && Number.isFinite(Number(x.se)) ? { b: Number(x.b), se: Number(x.se), use: x.use === true } : null);
+  return { n: Number(f.n) || 0, g: one(f.g), m: one(f.m) };
+}
+/* tau 0.05-1, n0 0-20, h2hK 1-50, and the hold-out evidence that justified them */
+export function cleanParams(b) {
+  if (!b || typeof b !== "object") return null; const n = (x) => Number(x), inR = (x, lo, hi) => Number.isFinite(n(x)) && n(x) >= lo && n(x) <= hi;
+  if (!inR(b.tau, 0.05, 1) || !inR(b.n0, 0, 20) || !inR(b.h2hK, 1, 50) || !(n(b.gain) > 2 * n(b.se)) || !(n(b.n) >= 100)) return null;
+  return { tau: n(b.tau), n0: n(b.n0), h2hK: n(b.h2hK), gain: n(b.gain), se: n(b.se), n: n(b.n), at: Date.now() };
 }
 
 async function derived(env) { return (await getJson(env, "derived.json", null)).value; }
@@ -480,17 +504,17 @@ export async function backendRoute(request, url, env, ctx, json) {
     const names = String(url.searchParams.get("names") || "").split("|").map((x) => x.trim()).slice(0, 20);
     const ids = String(url.searchParams.get("ids") || "").split("|").map((x) => x.trim()).slice(0, 20);
     /* the pool ratings (Sportradar histories, 365 days; ratings/NN.json shards) first, the worker's own finals second */
-    const d = hasStore(env) ? await derived(env) : null; const rows = {}, elo = {}, shards = new Map(); let fromPool = 0;
+    const d = hasStore(env) ? await derived(env) : null; const rows = {}, elo = {}, eloS = {}, shards = new Map(); let fromPool = 0;
     const shard = async (k) => { const n = shardOf(k); if (!shards.has(n)) shards.set(n, hasStore(env) ? (await getJson(env, "ratings/" + n + ".json", null)).value : null); return shards.get(n); };
     const pm = hasStore(env) ? (await getJson(env, "pool-meta.json", null)).value : null;
     for (let i = 0; i < names.length; i++) {
       const nm = names[i]; if (!nm) continue;
       let k = null; if (pm && ids[i]) { const sh = await shard("id:" + ids[i]); k = sh && sh.id && sh.id["id:" + ids[i]] || null; }
       k = k || nameKey(nm); const sh = pm ? await shard(k) : null;
-      if (sh && sh.r && sh.r[k]) { rows[nm] = sh.r[k]; if (sh.e && sh.e[k]) elo[nm] = sh.e[k]; fromPool++; continue; }
+      if (sh && sh.r && sh.r[k]) { rows[nm] = sh.r[k]; if (sh.e && sh.e[k]) elo[nm] = sh.e[k]; if (sh.s && sh.s[k]) eloS[nm] = sh.s[k]; fromPool++; continue; }
       const byId = ids[i] && d && d.ids && d.ids[ids[i]]; const k2 = byId || nameKey(nm); if (d && d.ratings && d.ratings[k2]) rows[nm] = d.ratings[k2]; if (d && d.elo && d.elo[k2]) elo[nm] = d.elo[k2];
     }
-    return json({ ok: true, at: (pm && pm.at) || (d && d.at) || null, rows, elo, basis: fromPool ? "opponent-adjusted game-share log-odds from the Sportradar pool (365 days)" : "opponent-adjusted game-share log-odds from stored SportyBet finals", window: pm ? { matches: pm.matches, from: pm.from, players: pm.players } : d ? { days: d.days, from: d.from, matches: d.matches } : null });
+    return json({ ok: true, at: (pm && pm.at) || (d && d.at) || null, rows, elo, eloS, fatigue: (pm && pm.fatigue) || null, params: (pm && pm.params) || null, basis: fromPool ? "opponent-adjusted game-share log-odds from the Sportradar pool (365 days)" : "opponent-adjusted game-share log-odds from stored SportyBet finals", window: pm ? { matches: pm.matches, from: pm.from, players: pm.players } : d ? { days: d.days, from: d.from, matches: d.matches } : null });
   }
   if (p === "/tn/history") {
     const name = String(url.searchParams.get("name") || "").trim(), id = String(url.searchParams.get("id") || "").trim();

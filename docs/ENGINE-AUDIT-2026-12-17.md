@@ -18,3 +18,30 @@ handicap (18 of 19). Cause found: with the pool only one run old, the players' s
 game shares are 52–55 %, opponent-adjusted ratings still heavily shrunk), so the model sees near-even matches where the
 bookmaker sees clear favourites. The pool grows by thousands of matches a day; the lean must be re-measured once most
 players have 20+ rated matches.
+
+## Accuracy upgrades (18 Dec 2026)
+
+All six are measured before they can move a prediction. None adds a SportyBet request. None adds a page request: the new data comes back with the existing `/tn/ratings` answer.
+
+| # | Upgrade | Where | When it prices a match |
+|---|---|---|---|
+| 1 | Blend `b10`: every strength model mixed into one scoreline distribution. Weights are learned by exponentiated gradient on settled predictions and shrunk toward equal weights by n / (n + 200). | `tnV2BlendWeights`, `tnV2RunEngine` | Once it beats the default in the learner's forward test (200 paired settled predictions, gain > 2 SE). |
+| 2 | Per-market calibration `sigm(a + b·logit p)` of the model in use. Fitted on the first 70% of settled predictions, tested on the last 30%, then refitted on all of them. | `tnV2Calibration`, `tnV2ApplyCalib` | 200+ settled predictions of that market and a held-out gain > 2 SE. The ledger keeps the raw model. |
+| 3 | Surface Elo `u10`: half the overall pool Elo, half the Elo on the match's surface (hard / clay / grass from the Sportradar court). | `tools/pool-fit.mjs` (`eloS`), worker rating shards, `tnV2SurfaceEloModel` | Learner forward test, as for every candidate. |
+| 4 | Fatigue `k10`: pool Elo moved by games in the last 7 days and matches in the last 3 days. Coefficients come from a logistic fit with an Elo offset on the pool. | `fitFatigue`, `tnV2FatigueModel` | A coefficient needs 300+ pool matches and \|b\| > 2 SE, and then the learner forward test. |
+| 5 | The weekly backtest applies its constants (tau, n0, h2hK). | `tools/backtest.mjs`, `POST /tn/pool?part=params`, `tnV2P` | 100+ held-out matches and a paired held-out gain > 2 SE. |
+| 6 | Underdog check: share of handicap picks on the underdog, their results, and model vs bookmaker log loss on the handicap lines. | Learning page, `tnV2UnderdogLean` | Report only. |
+
+### First readings on 18 Dec (real data)
+
+**Pool:** 1,405 matches, 779 players with a surface Elo.
+
+**Fatigue:** only 32 matches are usable so far. The games coefficient is -0.23 ± 0.11, which is not used (300 needed).
+
+**Backtest:** 70 matches scored, 16 held out (100 needed), so the constants stay as they are.
+
+**Ledger:**
+- 41 handicap picks, 28 of them on the underdog.
+- Underdog picks settled: 10 won, 10 lost.
+- On handicap lines the model gives the underdog 61% on average; the bookmaker's fair price gives 51%.
+- Over 12 settled priced matches the model's log loss is worse than the bookmaker's. That is too few matches to change anything safely; calibration (upgrade 2) is the measured fix once 200 predictions exist.
