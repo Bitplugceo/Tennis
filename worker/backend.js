@@ -41,24 +41,12 @@ export const FINALS_KEEP_DAYS = 730, PLAYER_KEEP_DAYS = 365; /* finals are tiny 
 const CATS_MIN_N = 150, HISTORY_KEEP = 30, PICKS_KEEP_DAYS = 120, LEDGER_KEEP_DAYS = 365, BACKFILL_DAYS = 120, DERIVED_EVERY = 2 * 3600e3;
 const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
 
-/* ---------------- PIN lock ---------------- */
-async function hmacHex(key, msg) {
-  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const sig = await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(msg));
-  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-const pinOf = (env) => String(env && env.TN_ENGINE_PIN || "").trim();
-export async function lockToken(env) { const pin = pinOf(env); return pin ? hmacHex(pin, "tn-lock-v1") : ""; }
-/* Writes need the token when a PIN is set. Reads stay open (fixtures and scores are public data). */
-export async function writeAllowed(request, env) { const pin = pinOf(env); if (!pin) return true; const t = request.headers.get("X-TN-Lock") || ""; return t.length === 64 && t === await lockToken(env); }
-async function lockRoute(url, env, json) {
-  const pin = pinOf(env); if (!pin) return json({ ok: true, locked: false });
-  const given = String(url.searchParams.get("pin") || ""); const tok = url.searchParams.get("token") || "";
-  if (tok) return json({ ok: true, locked: true, valid: tok === await lockToken(env) });
-  if (!given) return json({ ok: true, locked: true, need: "pin" });
-  if (given !== pin) { await new Promise((r) => setTimeout(r, 1200)); return json({ ok: false, locked: true, error: "wrong_pin" }, 403); }
-  return json({ ok: true, locked: true, valid: true, token: await lockToken(env) });
-}
+/* ---------------- PIN lock ----------------
+   ENGINE-LOCK-V3 (worker/engine-lock.js, owner order 18 Dec 2026): with TN_ENGINE_PIN set, the worker's fetch handler
+   refuses every request without the token (reads too, like basketball); a write is allowed when its request came
+   through that gate. Without the secret there is no lock. */
+import { TN_LOCK } from "./lock-instance.js";
+export async function writeAllowed(request, env) { return TN_LOCK.allowed(request, env); }
 
 /* ---------------- SportyBet routes ----------------
    Nothing here calls SportyBet except /sporty/live (at most once per 90 s for everyone, through the gate) and
@@ -470,7 +458,6 @@ async function derived(env) { return (await getJson(env, "derived.json", null)).
 
 export async function backendRoute(request, url, env, ctx, json) {
   const p = url.pathname;
-  if (p === "/lock/v1/check") return lockRoute(url, env, json);
   if (p.startsWith("/sporty/")) { if (request.method !== "GET" && p !== "/sporty/book") return json({ ok: false, error: "method_not_allowed" }, 405); return sportyRoute(p.slice(8), request, url, env, ctx, json); }
   if (p.startsWith("/sr/gismo/")) return gismoRoute(p.slice(10), ctx);
   if ((p === "/tn/picks" || p === "/tn/ledger" || p === "/tn/fast" || p === "/tn/pool") && request.method === "POST" && !(await writeAllowed(request, env))) return json({ ok: false, error: "locked", message: "PIN required" }, 401);
@@ -491,7 +478,7 @@ export async function backendRoute(request, url, env, ctx, json) {
     const meta = hasStore(env) ? (await getJson(env, "meta.json", {})).value || {} : {};
     const snap = await loadSnapshot(env); let gate = null; try { gate = await gateStatus(env); } catch (e) { gate = { error: String(e && e.message || e) }; }
     const snapInfo = snap ? { at: snap.at, ageMs: Date.now() - snap.at, n: snap.n, pages: snap.pages, totalNum: snap.totalNum, partial: !!snap.partial, nPages: snap.nPages || null, pageSize: snap.pageSize || null, next: snap.next || null, newestAt: snap.newestAt || null, skipped: snap.skipped, issues: (snap.issues || []).length } : null;
-    return json({ ok: true, store: hasStore(env), locked: !!pinOf(env), gateMode: gateMode(env), gate, snapshot: snapInfo, lastPass: meta.lastPass || null, lastJob: (meta.lastLog && meta.lastLog.job) || null, listPageSize: meta.snapSize || null, collectPage: meta.collectPage || null, lastSnapshot: meta.lastSnapshot || null, lastSnapshotErr: meta.lastSnapshotErr || null, lastCollect: meta.lastCollect || null, lastCollectErr: meta.lastCollectErr || null, lastSettle: meta.lastSettle || null, backfilledTo: meta.backfillDay || null, derivedAt: meta.derivedAt || null, lastLog: meta.lastLog || null });
+    return json({ ok: true, store: hasStore(env), locked: TN_LOCK.configured(env), gateMode: gateMode(env), gate, snapshot: snapInfo, lastPass: meta.lastPass || null, lastJob: (meta.lastLog && meta.lastLog.job) || null, listPageSize: meta.snapSize || null, collectPage: meta.collectPage || null, lastSnapshot: meta.lastSnapshot || null, lastSnapshotErr: meta.lastSnapshotErr || null, lastCollect: meta.lastCollect || null, lastCollectErr: meta.lastCollectErr || null, lastSettle: meta.lastSettle || null, backfilledTo: meta.backfillDay || null, derivedAt: meta.derivedAt || null, lastLog: meta.lastLog || null });
   }
   if (p === "/tn/cats") {
     /* the Sportradar pool (last 60 days, fitted by the hourly run) first; the worker's own finals until it exists */

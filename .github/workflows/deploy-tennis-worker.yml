@@ -94,16 +94,17 @@ jobs:
         working-directory: worker
         env:
           CB_KEY: ${{ secrets.CLOUDBET_API_KEY }}
-          TN_PIN: ${{ secrets.TN_ENGINE_PIN }}
+          TN_PIN: ${{ secrets.TN_ENGINE_PIN || secrets.ENGINE_PIN || secrets.BB_ENGINE_PIN || secrets.PIN || secrets.ENGINE_LOCK_PIN || secrets.LOCK_PIN || secrets.APP_PIN }}
           RAW: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "${ACC:-$CF_ACC_FOUND}" | tr -d '[:space:]')"
           CB_KEY="$(printf '%s' "$CB_KEY" | tr -d '[:space:]')"
           if [ -n "$CB_KEY" ]; then printf '%s' "$CB_KEY" | npx --yes wrangler@latest secret put CLOUDBET_API_KEY --config wrangler.toml; else echo "CLOUDBET_API_KEY not set: the backup Cloudbet routes stay off (SportyBet is the line source)"; fi
-          # optional PIN gate for writes (picks, ledger): add a TN_ENGINE_PIN repo secret to turn it on
+          # ENGINE-LOCK-V3 PIN (4-8 digits): read from TN_ENGINE_PIN, or ENGINE_PIN / BB_ENGINE_PIN / PIN / ENGINE_LOCK_PIN /
+          # LOCK_PIN / APP_PIN, whichever repo secret exists; with it the worker refuses every request without the PIN token
           PIN="$(printf '%s' "$TN_PIN" | tr -d '[:space:]')"
-          if [ -n "$PIN" ]; then printf '%s' "$PIN" | npx --yes wrangler@latest secret put TN_ENGINE_PIN --config wrangler.toml; else echo "TN_ENGINE_PIN not set: writes stay open"; fi
+          if [ -n "$PIN" ]; then printf '%s' "$PIN" | npx --yes wrangler@latest secret put TN_ENGINE_PIN --config wrangler.toml; else echo "::warning::no PIN secret found (TN_ENGINE_PIN, ENGINE_PIN, BB_ENGINE_PIN, PIN, ENGINE_LOCK_PIN, LOCK_PIN or APP_PIN): the tennis worker has NO lock"; fi
           # the debug page's N/100k badge: the worker reads today's request count from Cloudflare's analytics (read-only use)
           if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
             printf '%s' "$CLOUDFLARE_API_TOKEN" | npx --yes wrangler@latest secret put CF_USAGE_TOKEN --config wrangler.toml

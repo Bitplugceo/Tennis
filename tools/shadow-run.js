@@ -35,6 +35,13 @@ function serve() {
   /* every request this run makes to the tennis worker, by route: the run's own cost against Cloudflare's 100k/day */
   const wk = { n: 0, by: {} }; page.on("request", (q) => { const u = q.url(); if (!/workers\.dev/.test(u)) return; wk.n++; const k = new URL(u).pathname.replace(/\/sr:match:\d+/g, "/:id"); wk.by[k] = (wk.by[k] || 0) + 1; });
   await page.addInitScript(() => { window.TN_SHADOW = true; /* picks made here are AUTO picks with "auto|" signatures */ });
+  /* ENGINE-LOCK-V3: with a PIN on the worker, the workflow unlocks it first (ENGINE_LOCK_TOKEN, masked) and the run
+     uses that token like the page does: in the page's storage, and as lk= on this script's own worker requests */
+  const LOCK = String(process.env.ENGINE_LOCK_TOKEN || "").trim();
+  if (LOCK) {
+    await page.addInitScript((t) => { try { localStorage.setItem("TN_LOCK_TOKEN_V3", JSON.stringify({ token: t, exp: Date.now() + 11 * 3600e3 })); } catch (_e) { /* storage off */ } }, LOCK);
+    const nf = global.fetch; global.fetch = (u, o) => { if (typeof u === "string" && /\.workers\.dev\//.test(u) && u.indexOf("/lock/v1/") < 0) u += (u.indexOf("?") >= 0 ? "&" : "?") + "lk=" + encodeURIComponent(LOCK); return nf(u, o); };
+  }
   await page.goto(`http://127.0.0.1:${port}/index.html`); await page.waitForTimeout(4000);
   /* today AND tomorrow: late in the evening the next 6 hours are mostly tomorrow's matches (17 Dec 2026: at 21:30 UTC
      "today" listed 1 match and the run predicted nothing) */

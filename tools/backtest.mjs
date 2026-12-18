@@ -108,6 +108,9 @@ export function report(res) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   (async () => {
     let rows, live = null; const W = process.env.TN_WORKER_URL || "https://thebetceo-tennis.dianatiaseca6.workers.dev";
+    /* ENGINE-LOCK-V3: the workflow's unlock token (masked) rides on every worker request */
+    const LOCK = String(process.env.ENGINE_LOCK_TOKEN || "").trim(), nf = globalThis.fetch;
+    const fetch = (u, o) => nf(LOCK && u.indexOf("/lock/v1/") < 0 ? u + (u.indexOf("?") >= 0 ? "&" : "?") + "lk=" + encodeURIComponent(LOCK) : u, o);
     if (process.argv[2]) rows = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).rows;
     else {
       const r = await fetch(W + "/tn/pool"); rows = (await r.json()).rows || [];

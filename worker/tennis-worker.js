@@ -11,18 +11,19 @@
      /tn-cb/event?id=<cloudbet id>&home=&away= lines for a known Cloudbet event
      /tn-cb/fixtures?date=YYYY-MM-DD           Cloudbet tennis fixtures for one UTC day
      /tn-cb/keys?date=YYYY-MM-DD&limit=12      diagnostic: every tennis market key seen and how it was classified
-   + every route listed in backend.js (/sporty/*, /sr/gismo/*, /tn/*, /lock/v1/check)
+   + every route listed in backend.js (/sporty/*, /sr/gismo/*, /tn/*) and /lock/v1/check, /lock/v1/unlock (worker/engine-lock.js)
    Secrets: CLOUDBET_API_KEY (same secret the basketball worker uses); optional TN_ENGINE_PIN.
    Bindings: BRAIN_BUCKET (R2 bucket thebetceo-tennis on the tennis-only Cloudflare account, keys under tennis/v2/), SB_GATE (Durable Object SbGate). */
 import { mapEvent, orient, pickMain, matchFixture } from "./cloudbet-map.js";
 import { backendRoute, cronPass } from "./backend.js";
 import { usageRoute } from "./usage.js";
+import { TN_LOCK } from "./lock-instance.js";
 export { SbGate } from "./gate.js";
 
 const BUILD = "tn-backend-v2.1.0";
 const CB_BASE = "https://sports-api.cloudbet.com/pub/v2/odds";
 const FRESH = { fixtures: 5 * 60e3, event: 60e3 };
-const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, X-TN-Lock" };
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, X-TN-Lock, X-Engine-Proxy-Token" };
 
 function json(body, status, extra) { return new Response(JSON.stringify(body), { status: status || 200, headers: Object.assign({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, CORS, extra || {}) }); }
 const utcDate = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -121,14 +122,17 @@ async function keysRoute(url, env) {
 
 export default {
   async fetch(request, env, ctx) {
-    const url = new URL(request.url);
+    let url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     if (request.method !== "GET" && request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
     try {
+      /* ENGINE-LOCK-V3: /lock/v1/*, then every other route needs the PIN token when TN_ENGINE_PIN is set */
+      const lr = await TN_LOCK.route(request, env, url); if (lr) return lr;
+      const g = await TN_LOCK.gate(request, env, url); if (g.response) return g.response; request = g.request; url = g.url;
       const b = await backendRoute(request, url, env, ctx, json); if (b) return b;
       if (request.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
       if (url.pathname === "/usage/v1") return await usageRoute(env, json);
-      if (url.pathname === "/health") return json({ ok: true, build: BUILD, cloudbetKey: !!String(env && env.CLOUDBET_API_KEY || "").trim(), store: !!(env && env.BRAIN_BUCKET), locked: !!String(env && env.TN_ENGINE_PIN || "").trim() });
+      if (url.pathname === "/health") return json({ ok: true, build: BUILD, cloudbetKey: !!String(env && env.CLOUDBET_API_KEY || "").trim(), store: !!(env && env.BRAIN_BUCKET), locked: TN_LOCK.configured(env) });
       if (url.pathname === "/tn-cb/match") return await matchRoute(url, env);
       if (url.pathname === "/tn-cb/event") return await eventRoute(url, env);
       if (url.pathname === "/tn-cb/fixtures") return await fixturesRoute(url, env);

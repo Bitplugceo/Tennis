@@ -216,7 +216,7 @@ bookReply = null;
   ok("Sportradar reply that disagrees with itself (2:1 result, two sets) -> stays pending", bs["sig-bad"].status === "pending");
   ok("settlement never asks SportyBet", sbCalls === sbS); }
 const LENV0 = Object.assign({}, ENV, { TN_ENGINE_PIN: "4321" });
-r = await post("/sporty/book", { selections: [leg("sr:match:77651972", "186", "4", "")] }, {}, LENV0); ok("booking needs the PIN token when a PIN is set", r.status === 401);
+r = await post("/sporty/book", { selections: [leg("sr:match:77651972", "186", "4", "")] }, {}, LENV0); ok("booking needs the PIN token when a PIN is set", r.status === 401 && r.body.error === "pin_required");
 
 /* ---- rate limit: pause, stale copies, nothing invented ---- */
 sbMode = "limited"; const nb = books.length;
@@ -287,18 +287,27 @@ ok("10 min later: the snapshot only, one 100-row request", c4.log.job === "snaps
   r = await post("/tn/fast", { snaps: [snap(1, { at: nowF - 120e3, nA: 3 })] }); const r2 = await call("/tn/fast?id=sr:match:1"); ok("fast: an older save never replaces a newer one", r.body.saved === 0 && r2.body.rows["sr:match:1"].nA === 10);
   const B = await import("../worker/backend.js"); const rows = { a: { at: nowF - 7 * 3600e3, start: nowF + 1 }, b: { at: nowF, start: nowF - 1 }, c: { at: nowF, start: nowF + 1 } }; B.fastPrune(rows, nowF); ok("fast: prune drops expired and started", Object.keys(rows).join() === "c"); }
 
-/* PIN lock */
+/* PIN lock (ENGINE-LOCK-V3, the basketball lock): every route needs the token once TN_ENGINE_PIN is set */
 const LENV = Object.assign({}, ENV, { TN_ENGINE_PIN: "4321" });
 const lcall = (p, opt) => W.fetch(new Request("https://w.test" + p, opt), LENV, ctx).then(async (x) => ({ status: x.status, body: await x.json() }));
-r = await call("/lock/v1/check"); ok("no PIN set -> open", r.body.ok && r.body.locked === false);
-r = await lcall("/lock/v1/check"); ok("PIN set -> locked, needs pin", r.body.locked === true && r.body.need === "pin");
-r = await lcall("/lock/v1/check?pin=0000"); ok("wrong PIN refused", r.status === 403);
-r = await lcall("/lock/v1/check?pin=4321"); const tok = r.body.token; ok("right PIN -> token", r.body.valid && /^[0-9a-f]{64}$/.test(tok));
+const unl = (pin) => lcall("/lock/v1/unlock", { method: "POST", headers: { "Content-Type": "application/json", "CF-Connecting-IP": "9.9.9." + pin.length }, body: JSON.stringify({ pin }) });
+r = await call("/lock/v1/check"); ok("no PIN set -> no lock", r.body.ok && r.body.configured === false);
+r = await call("/tn/picks"); ok("no PIN set -> reads open", r.status === 200);
+r = await lcall("/lock/v1/check"); ok("PIN set -> configured, no valid token", r.body.configured === true && r.body.valid === false);
+r = await lcall("/tn/picks"); ok("PIN set -> reads refused without the token", r.status === 401 && r.body.error === "pin_required");
+r = await lcall("/health"); ok("bare /health stays open (build only)", r.status === 200);
+r = await unl("0000"); ok("wrong PIN refused with tries left", r.status === 403 && r.body.wrong && r.body.triesLeft === 3);
+r = await unl("4321"); const tok = r.body.token; ok("right PIN -> 12 h token", r.body.ok && /^v3\.\d+\.[0-9a-f]{64}$/.test(tok) && Math.abs(r.body.exp - Date.now() - 12 * 3600e3) < 5000);
+r = await lcall("/tn/picks?lk=" + encodeURIComponent(tok)); ok("read with lk= token", r.status === 200 && r.body.ok);
 r = await lcall("/tn/picks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ picks: [pick] }) }); ok("write without token refused", r.status === 401);
-r = await lcall("/tn/picks", { method: "POST", headers: { "Content-Type": "application/json", "X-TN-Lock": tok }, body: JSON.stringify({ picks: [pick] }) }); ok("write with token accepted", r.status === 200 && r.body.ok);
-r = await lcall("/sporty/book", { method: "POST", headers: { "Content-Type": "application/json", "X-TN-Lock": tok }, body: JSON.stringify({ selections: [leg("sr:match:77651972", "186", "4", "")] }) }); ok("booking with token accepted", r.status === 200 && r.body.ok);
-r = await lcall("/tn/picks"); ok("reads stay open", r.status === 200 && r.body.ok);
-r = await lcall("/lock/v1/check?token=" + tok); ok("token check", r.body.valid === true);
+r = await lcall("/tn/picks?lk=" + encodeURIComponent(tok), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ picks: [pick] }) }); ok("write with token accepted", r.status === 200 && r.body.ok);
+r = await lcall("/sporty/book", { method: "POST", headers: { "Content-Type": "application/json", "X-Engine-Proxy-Token": tok }, body: JSON.stringify({ selections: [leg("sr:match:77651972", "186", "4", "")] }) }); ok("booking with the token header accepted", r.status === 200 && r.body.ok);
+r = await lcall("/lock/v1/check?token=" + encodeURIComponent(tok)); ok("token check", r.body.valid === true);
+r = await W.fetch(new Request("https://w.test/tn/picks?lk=" + encodeURIComponent(tok)), Object.assign({}, LENV, { TN_ENGINE_PIN: "9999" }), ctx); ok("changing the PIN signs every device out", r.status === 401);
+r = await lcall("/tn/picks?lk=" + encodeURIComponent(tok.replace(/.$/, (c) => (c === "0" ? "1" : "0")))); ok("a forged token is refused", r.status === 401);
+for (let i = 0; i < 4; i++) await lcall("/lock/v1/unlock", { method: "POST", headers: { "CF-Connecting-IP": "7.7.7.7" }, body: JSON.stringify({ pin: "1111" }) });
+r = await lcall("/lock/v1/unlock", { method: "POST", headers: { "CF-Connecting-IP": "7.7.7.7" }, body: JSON.stringify({ pin: "1111" }) }); ok("after 4 wrong PINs the next one waits", r.status === 403 && r.body.retryInMs > 0);
+r = await lcall("/lock/v1/unlock", { method: "POST", headers: { "CF-Connecting-IP": "7.7.7.7" }, body: JSON.stringify({ pin: "4321" }) }); ok("even the right PIN waits during the pause", r.status === 429);
 r = await call("/tn/picks", { method: "GET" }, { CLOUDBET_API_KEY: "TESTKEY" }); ok("no R2 binding -> 503 no_store", r.status === 503 && r.body.error === "no_store");
 
 /* nothing grows forever: old finished-match files and long-inactive players are deleted */

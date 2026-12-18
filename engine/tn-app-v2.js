@@ -929,35 +929,9 @@ async function tnV2LedgerSync() {
   return out;
 }
 
-/* PIN gate. Only active when the worker has a TN_ENGINE_PIN secret: the token then rides on every write
-   (picks, ledger) as X-TN-Lock. The page itself is public on GitHub Pages, so the gate protects the shared
-   data on the worker, not the code. */
-const TN_LOCK_KEY = "TN_LOCK_TOKEN";
-function tnV2LockToken() { try { return localStorage.getItem(TN_LOCK_KEY) || ""; } catch (_e) { return ""; } }
-if (typeof window !== "undefined" && typeof window.fetch === "function" && !window.__tnLockFetch) {
-  window.__tnLockFetch = true; const base = window.fetch.bind(window);
-  window.fetch = (input, init) => {
-    try { const url = typeof input === "string" ? input : input && input.url; const m = String(init && init.method || (input && input.method) || "GET").toUpperCase();
-      const tok = tnV2LockToken();
-      if (tok && typeof input === "string" && m === "POST" && String(url || "").indexOf(TN_V2.cbUrl) === 0) { const h = new Headers(init && init.headers || {}); h.set("X-TN-Lock", tok); init = Object.assign({}, init, { headers: h }); } } catch (_e) {}
-    return base(input, init);
-  };
-}
-async function tnV2LockCheck() {
-  if (TN_TEST_MODE) return;
-  let j = null; try { const r = await fetch(TN_V2.cbUrl + "/lock/v1/check" + (tnV2LockToken() ? "?token=" + encodeURIComponent(tnV2LockToken()) : ""), { cache: "no-store" }); j = await r.json(); } catch (_e) { return; /* worker unreachable: never lock the user out of the page */ }
-  if (!j || !j.locked || j.valid) return;
-  if (document.getElementById("tnLockGate")) return;
-  const g = document.createElement("div"); g.id = "tnLockGate";
-  g.innerHTML = '<div class="box"><div style="font-weight:900;font-size:16px">🔒 TENNIS ENGINE</div><div style="font-size:12px;opacity:.75;margin-top:6px">Enter your PIN to sync picks and the ledger.</div><input id="tnLockPin" type="password" inputmode="numeric" autocomplete="off"><button id="tnLockGo" type="button">UNLOCK</button><div id="tnLockMsg" style="font-size:11px;margin-top:8px;color:#ff8a80"></div></div>';
-  document.body.appendChild(g);
-  const go = async () => { const pin = document.getElementById("tnLockPin").value.trim(); const msg = document.getElementById("tnLockMsg"); if (!pin) return; msg.textContent = "Checking…";
-    try { const r = await fetch(TN_V2.cbUrl + "/lock/v1/check?pin=" + encodeURIComponent(pin), { cache: "no-store" }); const k = await r.json(); if (k && k.token) { localStorage.setItem(TN_LOCK_KEY, k.token); g.remove(); } else msg.textContent = "Wrong PIN."; } catch (e) { msg.textContent = "Could not reach the worker: " + (e && e.message || e); } };
-  document.getElementById("tnLockGo").addEventListener("click", go); document.getElementById("tnLockPin").addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
-}
-
+/* PIN lock: ENGINE-LOCK-V3 (tools/engine-lock.client.js, inlined at the top of index.html): the basketball lock, checked by
+   the worker, which refuses its data without the token. The token rides on every worker request as lk=. */
 if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeof TN_TEST_MODE !== "undefined" && TN_TEST_MODE)) {
-  setTimeout(() => { tnV2LockCheck().catch(() => {}); }, 500);
   setTimeout(() => { tnV2LedgerSync().catch(() => {}); }, 25000);
   setInterval(() => { tnV2LedgerSync().catch(() => {}); }, 10 * 60000);
   /* home-screen app: the service worker only caches the page shell; worker API calls always go to the network */

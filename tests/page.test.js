@@ -32,21 +32,22 @@ const CB = {
   SNAP.events.push(Object.assign({}, SNAP.events[0], { id: "sr:match:901", h: "Winneronly, Ann", a: "Winneronly, Bea", L: [["mw", null, "186", "", "4", 3.5, "5", 1.27, 1, null], ["fw", null, "202", "setnr=1", "4", 2.9, "5", 1.36, 1, null]], M: {} })); /* winner prices as an older snapshot stored them */
   SNAP.events.push(Object.assign({}, SNAP.events[0], { id: "sr:match:900", cat: "ITF", tn: "ITF M15 Antalya", tid: "sr:tournament:9", h: "Itf, One", a: "Itf, Two" }));
   globalThis.__books = []; let bookReply = null;
-  const browser = await chromium.launch(); const page = await browser.newPage();
+  const browser = await chromium.launch(); const page = await browser.newPage(); await page.exposeFunction("__lockOnPage", (v) => { globalThis.__lockOn = !!v; });
   const errors = []; page.on("pageerror", (e) => errors.push(String(e)));
   await page.route("**/*", (r) => { const u = r.request().url();
     if (u.startsWith("file:")) return r.continue();
     if (u.includes("/tn-cb/match")) return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(CB) });
     if (u.includes("/tn-cb/event")) return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, quoteFetchedAt: Date.now(), all: [{ tnKey: "gh", line: -1.5, s1: { odds: 1.9 }, s2: { odds: 1.9 } }] }) });
     if (u.includes("/sporty/snapshot")) { globalThis.__snapCalls = (globalThis.__snapCalls || 0) + 1; return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(SNAP) }); }
-    if (u.includes("/sporty/book")) { globalThis.__books.push({ lock: r.request().headers()["x-tn-lock"] || "", body: JSON.parse(r.request().postData()) }); return r.fulfill({ status: bookReply ? 429 : 200, contentType: "application/json", body: JSON.stringify(bookReply || { ok: true, bizCode: 10000, data: { shareCode: "TN7Q2X", shareURL: "" } }) }); }
+    if (u.includes("/sporty/book")) { globalThis.__books.push({ lock: new URL(r.request().url()).searchParams.get("lk") || "", body: JSON.parse(r.request().postData()) }); return r.fulfill({ status: bookReply ? 429 : 200, contentType: "application/json", body: JSON.stringify(bookReply || { ok: true, bizCode: 10000, data: { shareCode: "TN7Q2X", shareURL: "" } }) }); }
     if (u.includes("www.sportybet.com") || u.includes("thebetceo-engine")) { globalThis.__direct = (globalThis.__direct || 0) + 1; return r.abort(); }
     if (u.includes("/tn/fast")) { globalThis.__fastCalls = (globalThis.__fastCalls || 0) + 1; return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, rows: globalThis.__fastRows || {} }) }); }
     if (u.includes("/sporty/live")) { globalThis.__liveCalls = (globalThis.__liveCalls || 0) + 1; return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ bizCode: 10000, data: { tournaments: globalThis.__liveEvents ? [{ id: "sportradar", events: globalThis.__liveEvents }] : [] } }) }); }
     if (u.includes("/sr/gismo") || u.includes("sportradar")) { globalThis.__gismoCalls = (globalThis.__gismoCalls || 0) + 1; }
     if (u.includes("/rate-limited")) return r.fulfill({ status: 429, contentType: "application/json", body: "{}" });
-    if (u.includes("/lock/v1/check")) { const q = new URL(u).searchParams; return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(q.get("pin") === "1234" ? { ok: true, locked: true, valid: true, token: "a".repeat(64) } : q.get("token") === "a".repeat(64) ? { ok: true, locked: true, valid: true } : { ok: true, locked: true, need: "pin" }) }); }
-    if (u.includes("/tn/ledger")) { const req = r.request(); if (req.method() === "POST") { globalThis.__ledgerPosts = (globalThis.__ledgerPosts || []).concat([{ lock: req.headers()["x-tn-lock"] || "", n: JSON.parse(req.postData()).rows.length }]); return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, stored: 1 }) }); }
+    if (u.includes("/lock/v1/check")) { const q = new URL(u).searchParams; return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(globalThis.__lockOn ? { ok: true, configured: true, valid: q.get("token") === globalThis.__lockTok } : { ok: true, configured: false }) }); }
+    if (u.includes("/lock/v1/unlock")) { const pin = JSON.parse(r.request().postData() || "{}").pin; globalThis.__lockTok = "v3." + (Date.now() + 864e5) + "." + "a".repeat(64); return r.fulfill({ status: pin === "1234" ? 200 : 403, contentType: "application/json", body: JSON.stringify(pin === "1234" ? { ok: true, configured: true, token: globalThis.__lockTok, exp: Date.now() + 864e5 } : { ok: false, configured: true, wrong: true, triesLeft: 3 }) }); }
+    if (u.includes("/tn/ledger")) { const req = r.request(); if (req.method() === "POST") { globalThis.__ledgerPosts = (globalThis.__ledgerPosts || []).concat([{ lock: new URL(req.url()).searchParams.get("lk") || "", n: JSON.parse(req.postData()).rows.length }]); return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, stored: 1 }) }); }
       return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, rows: [{ eventId: "led-1", start: Date.now() - 5 * 3600e3, at: 1, markets: [], result: { sets: [[6, 2], [6, 4]], mtb: false, sa: 2, sb: 0, by: "worker" } }, { eventId: "led-2", start: Date.now() - 4 * 3600e3, at: 1, markets: [], result: null, auto: true }] }) }); }
     return r.abort(); });
   await page.goto("file://" + path.join(__dirname, "..", "index.html"));
@@ -182,22 +183,28 @@ const CB = {
     const myBadge = !!document.querySelector("#trackedPicksBody .bb-auto-badge"); window.__tnTrkSrc = "all";
     document.getElementById("trackerCloseBtn").click(); g_tracker.picks = g_tracker.picks.filter((p) => p !== auto);
     /* PIN gate: locked worker -> gate shown -> right PIN stores the token -> writes carry it */
-    localStorage.removeItem("TN_LOCK_TOKEN"); await tnV2LockCheck(); const gate = !!document.getElementById("tnLockGate");
-    document.getElementById("tnLockPin").value = "1234"; document.getElementById("tnLockGo").click(); await new Promise((r) => setTimeout(r, 300));
-    const unlocked = !document.getElementById("tnLockGate") && localStorage.getItem("TN_LOCK_TOKEN") === "a".repeat(64);
+    const ovUp = () => { const o = document.getElementById("engineLockOverlay"); return !!o && !o.classList.contains("hidden"); };
+    window.__lockOnPage(true); localStorage.removeItem("TN_LOCK_TOKEN_V3"); window.__engineLock.check(); await new Promise((r) => setTimeout(r, 300)); const gate = ovUp();
+    /* a request made while locked waits instead of failing */
+    let held = "waiting"; fetch(TN_WORKER_URL + "/rate-limited").then(() => { held = "done"; }, () => { held = "failed"; }); await new Promise((r) => setTimeout(r, 600)); const heldBefore = held;
+    document.getElementById("engineLockInput").value = "12"; window.__engineLock.show("Your unlock expired — enter your PIN"); const keptTyping = document.getElementById("engineLockInput").value === "12";
+    document.getElementById("engineLockInput").value = "1234"; document.getElementById("engineLockBtn").click(); await new Promise((r) => setTimeout(r, 1200));
+    const tokNow = JSON.parse(localStorage.getItem("TN_LOCK_TOKEN_V3") || "null");
+    const unlocked = !ovUp() && tokNow && /^v3\./.test(tokNow.token) && heldBefore === "waiting" && held === "done" && keptTyping;
+    const lockDbg = { ov: ovUp(), tok: !!tokNow, heldBefore, held, keptTyping, mode: window.__engineLock.mode() };
     /* ledger sync: local row pushed, worker result merged, a worker-only (AUTO) row added */
     const L0 = [{ eventId: "led-1", start: Date.now() - 5 * 3600e3, at: 2, markets: [], result: null }]; localStorage.setItem("TN_V2_LEDGER", JSON.stringify(L0));
-    const sync = await tnV2LedgerSync(); const L1 = tnV2LedgerLoad(); localStorage.removeItem("TN_V2_LEDGER"); localStorage.removeItem("TN_LOCK_TOKEN");
-    return { ap, st, txt, elo, eloFew, allRows, autoRows, badge, myBadge, gate, unlocked, sync, L1: L1.map((x) => [x.eventId, !!x.result, !!x.synced]) };
+    const sync = await tnV2LedgerSync(); const L1 = tnV2LedgerLoad(); localStorage.removeItem("TN_V2_LEDGER");
+    return { ap, st, txt, elo, eloFew, allRows, autoRows, badge, myBadge, gate, unlocked, lockDbg, sync, L1: L1.map((x) => [x.eventId, !!x.result, !!x.synced]) };
   });
   const posts = globalThis.__ledgerPosts || [];
   ok(JSON.stringify(r6.ap) === "[true,true,true,false]" && JSON.stringify(r6.st) === JSON.stringify(["win", 3, "loss", "loss", "pending"]), "worker rows settle A/B markets with the local line and side: " + JSON.stringify(r6));
   ok(r6.txt[0] === "+3 games (A)" && r6.txt[1] === "-2 sets (A)" && r6.txt[2] === "21 games", "settled score text: " + JSON.stringify(r6.txt));
   ok(/64\.0%/.test(r6.elo) && /learner candidate "e10"/.test(r6.elo) && /not enough stored matches/.test(r6.eloFew), "Elo cross-check text: " + r6.elo);
   ok(r6.autoRows === 1 && r6.badge && !r6.myBadge && r6.allRows >= 1, "All / My picks / Auto filter and AUTO badge: " + JSON.stringify([r6.allRows, r6.autoRows, r6.badge, r6.myBadge]));
-  ok(r6.gate && r6.unlocked, "PIN gate shows when the worker is locked and stores the token");
+  ok(r6.gate && r6.unlocked, "PIN lock (basketball lock): shown when the worker is locked, held requests wait and run after the unlock, typing is never cleared, the token is stored: " + JSON.stringify({ gate: r6.gate, d: r6.lockDbg }));
   ok(r6.sync.pushed === 1 && r6.sync.results === 1 && r6.sync.pulled === 1 && !r6.sync.err, "ledger sync pushes, merges results, adds worker rows: " + JSON.stringify(r6.sync));
-  ok(posts.length === 1 && posts[0].lock === "a".repeat(64), "ledger write carries the PIN token: " + JSON.stringify(posts));
+  ok(posts.length === 1 && /^v3\..*a{64}$/.test(posts[0].lock), "ledger write carries the PIN token (lk=): " + JSON.stringify(posts));
   ok(JSON.stringify(r6.L1) === JSON.stringify([["led-1", true, true], ["led-2", false, true]]), "local ledger after sync: " + JSON.stringify(r6.L1));
   ok(errors.length === 0, "page errors after backend wiring checks: " + errors.join(" | "));
 
@@ -216,10 +223,9 @@ const CB = {
     const pf = T.preflightLegs([legOk, legMoved, legGone, legNeg, legStarted]); const skipped = pf.skipped.slice();
     const acc = await T.validateLegs(pf.candidates, skipped);
     const warn = (T.ctx.bookWarn || []).slice();
-    localStorage.setItem("TN_LOCK_TOKEN", "b".repeat(64));
+    const tokNow = window.__engineLock && window.__engineLock.token();
     const code = await T.postBook(acc);
-    localStorage.removeItem("TN_LOCK_TOKEN");
-    return { lo, avail, acc: acc.map((v) => v.book), skipped, warn, code };
+    return { lo, avail, acc: acc.map((v) => v.book), skipped, warn, code, tokNow };
   });
   ok(JSON.stringify(r7.lo) === JSON.stringify([["Challenger - ATP Challenger La Paz 2, Bolivia Men Singles", 1]]), "Auto Parlay league list = today's leagues with counts: " + JSON.stringify(r7.lo));
   ok(Object.keys(r7.avail).length === 1, "available-league scan comes from the snapshot: " + JSON.stringify(r7.avail));
@@ -227,7 +233,7 @@ const CB = {
   ok(r7.skipped.length === 2 && r7.skipped.some((x) => /no longer offered \(main line is now 22\.5/.test(x)) && r7.skipped.some((x) => /not in the SportyBet line snapshot/.test(x)), "gone line and unknown match skipped with the reason: " + JSON.stringify(r7.skipped));
   ok(r7.warn.length === 1 && /price 1\.7 → 1\.65/.test(r7.warn[0]), "a moved price is booked and reported: " + JSON.stringify(r7.warn));
   const bk = globalThis.__books;
-  ok(r7.code === "TN7Q2X" && bk.length === 1 && bk[0].body.selections.length === 3 && bk[0].lock === "b".repeat(64), "one booking POST to the tennis worker with the PIN token: " + JSON.stringify(bk));
+  ok(r7.code === "TN7Q2X" && bk.length === 1 && bk[0].body.selections.length === 3 && /^v3\./.test(String(r7.tokNow)) && bk[0].lock === r7.tokNow, "one booking POST to the tennis worker with the PIN token: " + JSON.stringify(bk));
   ok(!globalThis.__direct, "the page never called SportyBet or another worker directly");
   /* a play whose engine lock was filtered out still gets a slip leg and the Book on SportyBet button (phone report 17 Dec) */
   const r9 = await page.evaluate(() => { const T = window.BBAutoParlay._t, S = T.state(), dk = T.dayKeyOf(S.cfg.day), lg = "test-league";
