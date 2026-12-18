@@ -4165,10 +4165,6 @@ const TN_LOCK_REGISTRY = Object.freeze([
     <!-- >> TN-HTML-0042 | <h3> -->
     <h3>
       ⚡ Auto-Fetch
-      <!-- >> TN-HTML-0043 | <span> -->
-      <span style="font-size: 11px; color: #aaa"
-        >(Lines: SportyBet line snapshot — Stats: Sportradar match history (tennis worker as backup) for ATP · WTA · Challenger · WTA 125K · UTR · Davis Cup and the other singles tours; no ITF, doubles or simulations)</span
-      >
     </h3>
 
 <!-- ===== [TN-AUDIT-SECTION 00474] HTML | AREA=HOME-PREDICTION-UI | CALC=NO | div today/tomorrow fixture selector ===== -->
@@ -12242,5 +12238,10 @@ function bindMulti() {
   }, true);
 })();
 </script>
+<style id="ap-ticket-fit-v1">/* AP-TICKET-FIT-V1: keep 🎫 on the same row, right after ⚙ Settings, on phone widths */
+#apTicketBtn{padding:8px 9px}
+@media (max-width:440px){#apToolbar{gap:6px;padding:10px 8px}#apToolbar .apTool{padding:8px 8px}#apToolbar .apLegsBox button{width:28px}}
+@media (max-width:380px){#apToolbar .apTool{padding:7px 6px;font-size:11px;gap:4px}#apToolbar{gap:5px}}
+</style>
 </body>
 </html>
