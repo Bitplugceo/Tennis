@@ -355,7 +355,11 @@ function tnV2RunEngine() {
   g_tnV2Last = { lg, nameA, nameB, model, rows, at: Date.now() };
   window.__tnLastModel = { league: lg.name, bo, model, C };
   rows.forEach((r) => { r.model = model; });
-  tnV2RenderRows(table, rows, lg, nameA, nameB, model);
+  /* [TN-SB-ONLY-MARKETS] owner order 18 Dec 2026: a market SportyBet does not offer for this match (no line) is not
+     predicted or shown at all (e.g. no Set Handicap line = no Set Handicap row). The ledger still logs the model. */
+  const offered = rows.filter((r) => !(r.line === null && /No bookmaker line/.test(String(r.reason || ""))));
+  if (!offered.length) { tnV2LedgerRecord(lg, nameA, nameB, model, rows, inputs); return stop("SportyBet offers no lines for this match yet, so nothing is predicted. Lines come from the SportyBet snapshot (refreshed every 10-20 minutes)."); }
+  tnV2RenderRows(table, offered, lg, nameA, nameB, model);
   tnV2LedgerRecord(lg, nameA, nameB, model, rows, inputs);
   setTimeout(() => { try { table.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (_e) {} }, 300);
 }
