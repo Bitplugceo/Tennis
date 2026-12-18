@@ -4806,6 +4806,24 @@ const TN_BUILD = "tn-engine-v2.1.0-sportybet-20261217";
 /* >> TN-JS-0085 | const TN_WORKER_URL | 1 line */
 /* ===== [TN-AUDIT-SECTION 00522] JS | AREA=CORE-RUNTIME | CALC=NO | const TN_WORKER_URL ===== */
 const TN_WORKER_URL = "https://thebetceo-tennis.dianatiaseca6.workers.dev"; /* [TN-V2-BACKEND] the old tennis-engine worker is gone (Cloudflare error 1042 on every route); thebetceo-tennis now serves the same /sporty, /sr/gismo and /tn routes */
+/* TN-USAGE-BADGE (owner order 18 Dec 2026): today's Cloudflare worker requests for the whole tennis account, shown as a
+   tiny "N/100k" at the top right of the debug page. The worker reads Cloudflare's analytics (kept 5 min); the page asks
+   when the debug page opens and every 5 min while it stays open. */
+let g_tnUsage = null, g_tnUsageAt = 0, g_tnUsageTimer = null;
+function tnUsageFmt(n) { n = Number(n) || 0; return n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k" : String(n); }
+function tnUsageBadgeHtml() {
+  const u = g_tnUsage; const txt = u && u.ok ? tnUsageFmt(u.used) + "/100k" : "…/100k";
+  const pct = u && u.ok ? u.used / (u.cap || 100000) : 0; const col = pct >= 0.9 ? "#ff5c61" : pct >= 0.7 ? "#ffcf73" : "#7d8590";
+  return '<span id="tnUsageBadge" title="Cloudflare worker requests today (whole account, UTC day)" style="position:absolute;top:3px;right:8px;font-size:9px;font-weight:800;color:' + col + ';letter-spacing:.3px;">' + txt + '</span>';
+}
+async function tnUsageRefresh() {
+  if (g_tnUsageTimer) clearTimeout(g_tnUsageTimer);
+  g_tnUsageTimer = setTimeout(() => { const ov = document.getElementById("afdbOverlay"); if (ov && ov.style.display !== "none") tnUsageRefresh(); else g_tnUsageTimer = null; }, 5 * 60e3);
+  if (Date.now() - g_tnUsageAt < 60e3 && g_tnUsage) return;
+  g_tnUsageAt = Date.now();
+  try { const r = await fetch(TN_WORKER_URL + "/usage/v1", { cache: "no-store" }); const j = await r.json(); if (j && j.ok) g_tnUsage = j; } catch (_e) {}
+  const el = document.getElementById("tnUsageBadge"); if (el) el.outerHTML = tnUsageBadgeHtml();
+}
 /* SECTION — external feeds, fixture lookup and source parsing. */
 /* >> TN-JS-0086 | const SR_GISMO | 1 line */
 /* ===== [TN-AUDIT-SECTION 00523] JS | AREA=FEEDS-AND-INPUTS | CALC=NO | const SR_GISMO ===== */
@@ -6649,7 +6667,10 @@ function tnLiveBlockHtml(p) {
   const info = g_liveGameStatus.get(String(p.eventId)); if (!info) return "";
   const has = info.sets && info.sets.every(Number.isFinite);
   const rows = (info.games || []).map((g, i) => `<div style="font-size:7px;font-weight:900;line-height:1.25;color:var(--text);white-space:nowrap;letter-spacing:0;">S${i + 1}<span style="display:inline-block;min-width:13px;text-align:right;">${g[0]}</span>:<span style="display:inline-block;min-width:13px;">${g[1]}</span></div>`).join("");
-  return `<div style="color:var(--muted);font-size:8px;font-weight:900;line-height:1.0;letter-spacing:0.3px;margin-bottom:1px;">LIVE</div><div style="font-size:12px;font-weight:900;line-height:1.2;margin-bottom:2px;color:var(--tracker-strong);">${has ? info.sets[0] + " : " + info.sets[1] : ""}</div><div style="font-size:6px;font-weight:800;line-height:1.1;margin-bottom:1px;color:var(--muted);white-space:nowrap;"><span style="font-size:5px;">⏰</span><span data-live-clk="${escapeHtml(p.eventId)}"> ${escapeHtml(tnLiveClockText(info))}</span></div>${rows}`;
+  /* a match Sportradar reports as stopped (rain, light, medical...) is not shown as LIVE (18 Dec 2026: Milic v Cui "Interrupted" at 0:0) */
+  const stopped = /interrupt|suspend|delay|postpon/i.test(String(info.statusName || ""));
+  const head = stopped ? String(info.statusName).toUpperCase().replace(/[^A-Z ]/g, "").trim() : "LIVE";
+  return `<div style="color:${stopped ? "#d97706" : "var(--muted)"};font-size:8px;font-weight:900;line-height:1.0;letter-spacing:0.3px;margin-bottom:1px;">${head}</div><div style="font-size:12px;font-weight:900;line-height:1.2;margin-bottom:2px;color:var(--tracker-strong);">${has ? info.sets[0] + " : " + info.sets[1] : ""}</div><div style="font-size:6px;font-weight:800;line-height:1.1;margin-bottom:1px;color:var(--muted);white-space:nowrap;"><span style="font-size:5px;">⏰</span><span data-live-clk="${escapeHtml(p.eventId)}"> ${escapeHtml(tnLiveClockText(info))}</span></div>${rows}`;
 }
 
 /* >> TN-BLK-025 | military raid: stage pipeline for settlement */
@@ -6844,10 +6865,10 @@ const AFDB = (function () {
       '<div><b style="color:#ffcf73;">TN-TRACK-05</b> — The existing live-row click display/action is intentionally left unchanged in this pass, per instruction. This does not claim the Basketball live-click defect is fixed.</div>' +
       '</div></details>';
     const emptyMsg = _currentLogLevel === "ERROR" ? "No suspects arrested. The code is clean." : "No log entries yet. Run a fetch.";
-    panel.innerHTML = '<div style="background:#080808;border-bottom:1px solid #222;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;flex-shrink:0;"><div style="color:#d4af37;font-size:14px;font-weight:900;letter-spacing:1px;">🔬 AUTO-FETCH DEBUG BRAIN (TENNIS)</div><div style="display:flex;gap:8px;flex-wrap:wrap;">' + headerBtns + '</div></div>' + /* basketball shows no drift / notes panels here */
+    panel.innerHTML = '<div style="background:#080808;border-bottom:1px solid #222;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;flex-shrink:0;position:relative;">' + tnUsageBadgeHtml() + '<div style="color:#d4af37;font-size:14px;font-weight:900;letter-spacing:1px;">🔬 AUTO-FETCH DEBUG BRAIN (TENNIS)</div><div style="display:flex;gap:8px;flex-wrap:wrap;">' + headerBtns + '</div></div>' + /* basketball shows no drift / notes panels here */
       '<div style="display:flex;flex-direction:column;flex:1;overflow-y:auto;background:#0a0a0a;"><div style="flex:1;"><div style="padding:10px 12px;background:#111;color:#d4af37;font-size:11px;font-weight:900;text-transform:uppercase;position:sticky;top:0;z-index:10;border-bottom:1px solid #222;display:flex;justify-content:space-between;align-items:center;"><span>📡 FETCH &amp; ENGINE LOGS</span><button onclick="AFDB.toggleFilter()" style="background:none;border:none;color:#4ea9ff;font-size:14px;font-weight:bold;cursor:pointer;">🎯 LEVEL: ' + esc(_currentLogLevel) + '</button></div><div style="padding-bottom:15px;">' + (logRows || '<div style="color:#555;font-size:12px;text-align:center;padding:30px;font-weight:bold;">' + emptyMsg + '</div>') + '</div></div></div>';
   }
-  function open() { _isOpen = true; const ov = document.getElementById("afdbOverlay"); if (ov) { ov.style.display = "flex"; _render(); } }
+  function open() { _isOpen = true; const ov = document.getElementById("afdbOverlay"); if (ov) { ov.style.display = "flex"; _render(); } tnUsageRefresh(); }
   function close() { _isOpen = false; const ov = document.getElementById("afdbOverlay"); if (ov) ov.style.display = "none"; }
   async function runTestFetch() {
     let suspects = 0, warnings = 0;

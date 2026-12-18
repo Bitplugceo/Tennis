@@ -104,6 +104,11 @@ jobs:
           # optional PIN gate for writes (picks, ledger): add a TN_ENGINE_PIN repo secret to turn it on
           PIN="$(printf '%s' "$TN_PIN" | tr -d '[:space:]')"
           if [ -n "$PIN" ]; then printf '%s' "$PIN" | npx --yes wrangler@latest secret put TN_ENGINE_PIN --config wrangler.toml; else echo "TN_ENGINE_PIN not set: writes stay open"; fi
+          # the debug page's N/100k badge: the worker reads today's request count from Cloudflare's analytics (read-only use)
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            printf '%s' "$CLOUDFLARE_API_TOKEN" | npx --yes wrangler@latest secret put CF_USAGE_TOKEN --config wrangler.toml
+            printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | npx --yes wrangler@latest secret put CF_USAGE_ACCOUNT --config wrangler.toml
+          else echo "no account id: the N/100k badge stays empty"; fi
 
       - name: Check the deployed worker
         env:

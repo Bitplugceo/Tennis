@@ -16,6 +16,7 @@
    Bindings: BRAIN_BUCKET (R2 bucket thebetceo-tennis on the tennis-only Cloudflare account, keys under tennis/v2/), SB_GATE (Durable Object SbGate). */
 import { mapEvent, orient, pickMain, matchFixture } from "./cloudbet-map.js";
 import { backendRoute, cronPass } from "./backend.js";
+import { usageRoute } from "./usage.js";
 export { SbGate } from "./gate.js";
 
 const BUILD = "tn-backend-v2.1.0";
@@ -126,6 +127,7 @@ export default {
     try {
       const b = await backendRoute(request, url, env, ctx, json); if (b) return b;
       if (request.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
+      if (url.pathname === "/usage/v1") return await usageRoute(env, json);
       if (url.pathname === "/health") return json({ ok: true, build: BUILD, cloudbetKey: !!String(env && env.CLOUDBET_API_KEY || "").trim(), store: !!(env && env.BRAIN_BUCKET), locked: !!String(env && env.TN_ENGINE_PIN || "").trim() });
       if (url.pathname === "/tn-cb/match") return await matchRoute(url, env);
       if (url.pathname === "/tn-cb/event") return await eventRoute(url, env);
