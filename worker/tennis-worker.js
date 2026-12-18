@@ -16,7 +16,7 @@
    Bindings: BRAIN_BUCKET (R2 bucket thebetceo-tennis on the tennis-only Cloudflare account, keys under tennis/v2/), SB_GATE (Durable Object SbGate). */
 import { mapEvent, orient, pickMain, matchFixture } from "./cloudbet-map.js";
 import { backendRoute, cronPass } from "./backend.js";
-import { usageRoute } from "./usage.js";
+import { usageRoute, backgroundAllowed } from "./usage.js";
 import { TN_LOCK } from "./lock-instance.js";
 export { SbGate } from "./gate.js";
 
@@ -143,5 +143,9 @@ export default {
     }
   },
   /* every 5 minutes (wrangler.toml [triggers]); each run sends at most one SportyBet request */
-  async scheduled(event, env, ctx) { ctx.waitUntil(cronPass(env, ctx).catch((e) => console.log("tennis cron failed", String(e && e.message || e)))); },
+  async scheduled(event, env, ctx) {
+    /* 90k background / 10k app (all engines): past 90,000 requests today the cron rests until 00:00 UTC */
+    const bg = await backgroundAllowed(env).catch(() => ({ ok: true }));
+    if (!bg.ok) { console.log("background paused: account used " + bg.used + " of the " + bg.cap + " background share today"); return; }
+    ctx.waitUntil(cronPass(env, ctx).catch((e) => console.log("tennis cron failed", String(e && e.message || e)))); },
 };
