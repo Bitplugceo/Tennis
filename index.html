@@ -392,7 +392,7 @@ body {
   align-items: center;
   justify-content: space-between;
   margin: 0;
-  padding-top: 12px;
+  padding-top: calc(12px + env(safe-area-inset-top, 0px)); /* HDR-SAFE-AREA-V1: clears the phone status bar, as in basketball */
   padding-left: max(14px, env(safe-area-inset-left));
   padding-right: max(14px, env(safe-area-inset-right));
   padding-bottom: 10px;
@@ -401,6 +401,19 @@ body {
   color: #fff;
   box-shadow: none;
   border-bottom: none;
+}
+/* HDR-SAFE-AREA-V1 (owner 18 Dec 2026: "don't let them keep entering the header's screen"; same as basketball).
+   A red strip fixed over the status-bar area, so scrolled content never shows behind the clock and battery. */
+body::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: env(safe-area-inset-top, 0px);
+  background: #e41827;
+  z-index: 60;
+  pointer-events: none;
 }
 
 /* >> TN-CSS-0017 | .brand-name | 9 lines */
