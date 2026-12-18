@@ -228,6 +228,8 @@ ok("while paused: booking refused without touching SportyBet", r.status === 429 
 const c2 = await cronPass(ENV, ctx);
 ok("a booking pause: the cron run still works (snapshot fresh, no SportyBet request), old snapshot kept", c2.log.job === null && sbCalls === lim && (await call("/sporty/snapshot")).body.n === 2, JSON.stringify(c2.log));
 { const G = await import("../worker/gate.js"); const rr = await G.sbJson(ENV, "factsCenter/pcUpcomingEvents?x=1", { kind: "snapshot" }); ok("a refused read pauses the read lane", rr.error === "gate_limited"); }
+{ const G = await import("../worker/gate.js"); const st = await G.gateStatus(ENV); const d = st.days && st.days[new Date().toISOString().slice(0, 10)];
+  ok("gate keeps a per-day count of reads, bookings and rate limits, and the recent requests with their spacing", d && d.reads >= 1 && d.books >= 1 && d.limited >= 2 && Array.isArray(st.recent) && st.recent.length >= 3 && st.recent.some((x) => x.limited) && st.recent[st.recent.length - 1].afterMs >= 0, JSON.stringify(d)); }
 const lim2 = sbCalls; const c2b = await cronPass(ENV, ctx);
 ok("reads paused: the next run picks no job and sends nothing", sbCalls === lim2 && c2b.log.job === null && c2b.log.wait && c2b.log.wait.paused === true, JSON.stringify(c2b.log));
 r = await call("/sporty/live?ids=sr:match:22");

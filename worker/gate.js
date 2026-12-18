@@ -51,7 +51,19 @@ export class SbGate {
   gap() { return Math.max(gapMs(), Math.min(GAP_MAX_MS, this.s.gap || 0)); }
   laneOf(req) { return req.kind === "book" ? "book" : "read"; }
   async save() { if (this.state && this.state.storage) await this.state.storage.put("gate", this.s); }
-  status() { return { nextAt: this.s.nextAt, pausedUntil: this.s.pausedUntil, pauseMs: this.s.pauseMs, today: this.s.day, count: this.s.count, cap: DAILY_CAP, gapMs: this.gap(), baseGapMs: gapMs(), last: this.s.last, limitedTotal: this.s.limited, lastLimitAt: this.s.lastLimitAt, book: this.s.book }; }
+  /* history kept for good (owner question 18 Dec 2026: "how many times has it called SportyBet, has it hit any limit?"):
+     per-day totals for the last 120 days and the last 300 requests with the spacing from the previous one */
+  note(at, kind, status, limited) {
+    const d = new Date(at).toISOString().slice(0, 10), days = this.s.days || (this.s.days = {});
+    const row = days[d] || (days[d] = { reads: 0, books: 0, limited: 0 });
+    if (kind === "book") row.books++; else row.reads++;
+    if (limited) row.limited++;
+    const keys = Object.keys(days).sort(); while (keys.length > 120) delete days[keys.shift()];
+    const rec = this.s.recent || (this.s.recent = []), prev = rec.length ? rec[rec.length - 1] : null;
+    rec.push({ at, kind: String(kind || "read").slice(0, 12), status, limited: !!limited, afterMs: prev ? at - prev.at : null });
+    if (rec.length > 300) rec.splice(0, rec.length - 300);
+  }
+  status() { return { days: this.s.days || {}, lastLimit: this.s.lastLimit || null, recent: (this.s.recent || []).slice(-60), nextAt: this.s.nextAt, pausedUntil: this.s.pausedUntil, pauseMs: this.s.pauseMs, today: this.s.day, count: this.s.count, cap: DAILY_CAP, gapMs: this.gap(), baseGapMs: gapMs(), last: this.s.last, limitedTotal: this.s.limited, lastLimitAt: this.s.lastLimitAt, book: this.s.book }; }
 
   /* req = { path, method, body, kind, reuseMs, maxWaitMs } -> { gate, status, text, at, reused } */
   run(req) {
@@ -77,16 +89,17 @@ export class SbGate {
       const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), req.kind === "book" ? 15000 : 20000);
       const res = await fetch(SB_BASE + req.path, { method: req.method || "GET", headers: req.method === "POST" ? BOOK_HEADERS : READ_HEADERS, body: req.body || undefined, signal: ctl.signal });
       status = res.status; text = await res.text(); clearTimeout(t);
-    } catch (e) { this.s.last = { at: Date.now(), path: req.path, kind: req.kind, error: String(e && e.message || e) }; await this.save(); return { gate: "error", error: "sportybet_fetch_failed: " + String(e && e.message || e) }; }
+    } catch (e) { this.s.last = { at: Date.now(), path: req.path, kind: req.kind, error: String(e && e.message || e) }; this.note(this.s.last.at, req.kind, 0, false); await this.save(); return { gate: "error", error: "sportybet_fetch_failed: " + String(e && e.message || e) }; }
     const at = Date.now();
     if (limitedAnswer(status, text)) {
       L.pauseMs = Math.min(PAUSE_MAX_MS, L.pauseMs ? L.pauseMs * 2 : PAUSE_MIN_MS);
-      L.pausedUntil = at + L.pauseMs; this.s.limited++; this.s.lastLimitAt = at;
+      L.pausedUntil = at + L.pauseMs; this.s.limited++; this.s.lastLimitAt = at; this.note(at, req.kind, status, true);
       if (!book) this.s.gap = widenGap(this.gap(), gapMs());
-      this.s.last = { at, path: req.path.slice(0, 120), kind: req.kind, status, limited: true, sample: String(text || "").replace(/\s+/g, " ").slice(0, 240) }; /* what SportyBet actually said (no secrets in it) */
+      this.s.last = { at, path: req.path.slice(0, 120), kind: req.kind, status, limited: true, sample: String(text || "").replace(/\s+/g, " ").slice(0, 240) }; /* what SportyBet actually said (no secrets in it) */ this.s.lastLimit = this.s.last;
       await this.save();
       return { gate: "limited", status, text: text.slice(0, 300), retryAt: L.pausedUntil, reason: "SportyBet rate limit; " + (book ? "booking" : "SportyBet reads") + " paused for " + Math.round(L.pauseMs / 60000) + " min" };
     }
+    this.note(at, req.kind, status, false);
     L.pauseMs = 0; if (!book) this.s.gap = narrowGap(this.gap(), gapMs()); this.s.last = { at, path: req.path.slice(0, 120), kind: req.kind, status };
     if ((req.method || "GET") === "GET" && status === 200 && req.reuseMs > 0) { this.memo.set(key, { at, status, text }); if (this.memo.size > 12) this.memo.delete(this.memo.keys().next().value); }
     await this.save();
