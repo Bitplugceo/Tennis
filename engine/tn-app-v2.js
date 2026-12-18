@@ -465,14 +465,19 @@ function tnV2RenderRows(table, rows, lg, nameA, nameB, model) {
   if (lg && (toTrack.length || AppState.fixture)) trackPicks(toTrack, lg, nameA, nameB);
 }
 function tnV2Explain(p, m) {
+  /* TN-WHY-SHORT-V1 (owner 18 Dec 2026: "Only Grade, the h2h check and projection vs edge and Required alone is ok.
+     Nothing else"): four lines, as in basketball. A NO PLAY row keeps its first reason after the grade. */
   const d = document.createElement("details"); d.className = "why-pick-details"; const s = document.createElement("summary"); s.style.display = "none"; d.appendChild(s);
   const ul = document.createElement("ul"); ul.className = "why-pick-list";
-  const meta = p.meta;
-  /* basketball-style bullets: one fact per line (the reason's sentences, then the projection and the line's source) */
-  const facts = String(p.reason || "").split(/(?<=[.:])\s+(?=[A-Z])/).map((x) => x.trim()).filter(Boolean);
-  const pr = Number(p.eval && p.eval.projection), ed = Number(p.edge), ab = p.marketKey === "gh" || p.marketKey === "sh" || p.marketKey === "fh";
-  if (Number.isFinite(pr) && p.line !== null && Number.isFinite(Number(p.line))) facts.push(ab ? "Projected margin for " + (AppState.nameA || "Player A") + ": " + (pr > 0 ? "+" : "") + pr.toFixed(1) + (Number.isFinite(ed) ? "; edge " + (ed > 0 ? "+" : "") + ed.toFixed(1) : "") + "." : "Projection " + pr.toFixed(1) + " vs line " + p.line + (Number.isFinite(ed) ? " (edge " + (ed > 0 ? "+" : "") + ed.toFixed(1) + ")" : "") + ".");
-  if (meta && meta.source) facts.push("Line: " + meta.source + (meta.at ? ", " + fmtDT(meta.at) : "") + ".");
+  const isNo = p.pick === "NO PLAY", facts = [];
+  const why1 = String(p.reason || "").split(/(?<=[.])\s+(?=[A-Z])/)[0].trim();
+  facts.push("Grade: " + (isNo ? "NO PLAY" + (why1 ? " — " + why1.replace(/\.$/, "") : "") : (/^[ABC]$/.test(String(p.grade)) ? p.grade : "—")));
+  const q = p.h2hQ;
+  facts.push("H2H check: " + (!q ? "not checked" : q.status === "UNAVAILABLE" ? "no qualifying meetings" : q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needed " + q.required + ")" : "") + " — " + (q.status === "PASS" ? "passed" : "failed")));
+  const pr = Number(p.eval && p.eval.projection), ed = Number(p.edge), ab = p.marketKey === "gh" || p.marketKey === "sh" || p.marketKey === "fh", ln = Number(p.line);
+  if (Number.isFinite(pr)) facts.push(ab ? "Projected margin " + (AppState.nameA || "Player A") + " " + (pr > 0 ? "+" : "") + pr.toFixed(1) + (p.line !== null && Number.isFinite(ln) ? " vs line " + (ln > 0 ? "+" : "") + ln : "") + (Number.isFinite(ed) ? " · edge " + (ed > 0 ? "+" : "") + ed.toFixed(1) + " games" : "")
+    : "Projection " + pr.toFixed(1) + (p.line !== null && Number.isFinite(ln) ? " vs line " + ln : "") + (Number.isFinite(ed) ? " · edge " + (ed > 0 ? "+" : "") + ed.toFixed(1) + " games" : ""));
+  facts.push("Required: edge " + (TN_V2.minEdge * 100).toFixed(1) + " pts over the fair price" + (Number.isFinite(Number(p.diff)) ? " (this pick " + (Number(p.diff) * 100).toFixed(1) + " pts)" : ""));
   facts.forEach((t) => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
   const b = document.createElement("div"); b.className = "why-pick-body"; b.appendChild(ul); d.appendChild(b); return d;
 }
