@@ -31,7 +31,7 @@ Measured background before anyone used the page: 36–39 requests an hour.
 ≈ **26,000 of 100,000**. Ten devices open all day ≈ 77,000. Using 70–90k is fine; the aim is only never to reach 100k.
 
 Guard: before each hourly run the job reads the account's real count for the day from Cloudflare analytics and skips
-the run once 85,000 is reached, so the automatic work can never be what pushes the day over.
+the run once 70,000 is reached (owner order 18 Dec 2026: 70,000 for background work, 30,000 always kept for using the app), so the automatic work can never be what pushes the day over.
 
 ## Durable Objects
 
