@@ -6250,9 +6250,10 @@ function explainDetails(p, C, nameA, nameB) {
 /* >> TN-JS-0235 | function tnBookSel | 2 lines */
 /* ===== [TN-AUDIT-SECTION 00669] JS | AREA=TRACKER-SETTLEMENT-STORAGE | CALC=YES | function tnPublishPicks ===== */
 /* BOOK: exact SportyBet selection behind a priced pick (event + market + specifier + outcome), used by Auto Parlay "Book on SportyBet". Never invented: null when any part is unknown. */
-function tnBookSel(r, f) { try { if (!r || !r.priced || !f) return null; const m = AppState.lineMeta && AppState.lineMeta[r.marketKey]; const sb = m && m.sb;
+function tnBookSel(r, f) { try { if (!r || !f) return null; /* [TN-NOPRICE-BOOK-V1] owner 18 Dec 2026: a SportyBet line with no price still books (no line = no play) */ const m = AppState.lineMeta && AppState.lineMeta[r.marketKey]; const sb = m && m.sb;
   if (!sb || String(sb.eventId) !== String(f.eventId) || !sb.marketId) return null;
   if (sb.line != null && !(Number(r.line) === Number(sb.line))) return null; /* a typed line is not the SportyBet selection */
+  if (!r.priced && sb.line == null) return null; /* unpriced: only when the SportyBet line itself is known and equal */
   const first = r.side === "OVER" || r.side === "A", oid = first ? sb.o1 : sb.o2; if (!oid) return null;
   return { eventId: String(f.eventId), marketId: String(sb.marketId), specifier: String(sb.specifier || ""), outcomeId: String(oid) }; } catch (_e) { return null; } }
 /* >> TN-JS-0236 | function tnPublishPicks | 4 lines */
@@ -9452,12 +9453,14 @@ body.dark-mode #apAllTbl td.apSt-pending,html.dark-mode #apAllTbl td.apSt-pendin
     <button type="button" class="apTool warn" id="apClear">🗑 Clear</button>
     <!-- >> TN-HTML-0800 | <button #apSettingsBtn .apTool> -->
     <button type="button" class="apTool" id="apSettingsBtn">⚙ Settings</button>
+    <button type="button" class="apTool" id="apTicketBtn" title="Book all pending tracked picks on SportyBet" aria-label="Book all pending tracked picks on SportyBet">🎫</button>
   </div>
 
   <!-- >> TN-HTML-0801 | <div #apStatus> -->
   <div id="apStatusRow"><div id="apStatus">Choose leagues and tap Predict.</div><button type="button" id="apSortTime" title="Sort by kickoff time" aria-label="Sort tables by kickoff time" aria-pressed="false">⏰</button></div>
   <!-- >> TN-HTML-0802 | <div #apBar> -->
   <div id="apBar"><i></i></div>
+  <div id="apTicketOut" style="margin:6px 0"></div>
 
   <!-- >> TN-HTML-0803 | <div #apSettings> -->
   <div id="apSettings">
@@ -11468,6 +11471,53 @@ function bindMulti() {
       s.classList.toggle("open");
       $("apSettingsBtn").classList.toggle("on", s.classList.contains("open"));
     });
+    /* [TN-TICKET-BOOK-V1] 18 Dec 2026 (owner: "tiny personal book on sportybet ... 🎫 ... book all the games currently on the
+       tracked picks table ... immediately in front of settings"). One tap: every pending, not-started tracked pick goes through
+       the same snapshot check as Book on SportyBet (no SportyBet request), then ONE /sporty/book. A pick without a saved
+       selection is matched to the snapshot by market and exact line; no line = skipped. */
+    var tkBusy = false, tkLast = 0;
+    function tkStart(x) { var v = x && x.eventDate; var t = typeof v === "number" ? v : /^\d{10,13}$/.test(String(v || "")) ? Number(v) : Date.parse(String(v || "")); return isFinite(t) ? t : NaN; }
+    async function tkGames(skipped) {
+      var all = (typeof g_tracker !== "undefined" && g_tracker && Array.isArray(g_tracker.picks)) ? g_tracker.picks : [], now = Date.now(), out = [], seen = {};
+      for (var i = 0; i < all.length; i++) {
+        var p = all[i]; if (!p || p.resultStatus !== "pending") continue;
+        var t = tkStart(p), name = p.homeTeam + " vs " + p.awayTeam;
+        if (!(t > now + 60000)) { if (t > now - 6 * 3600e3) skipped.push(name + " (already started)"); continue; }
+        var k = p.sportyBook && p.sportyBook.marketId ? p.sportyBook : null;
+        if (!k) {
+          var ev = await fetchEvent(p.eventId, false, null), d = ev && ev.data, L = null;
+          (d && d.sbAll || []).forEach(function (x) { if (!L && x.tnKey === p.marketKey && Number(x.line) === Number(p.line)) L = x; });
+          if (!L) { skipped.push(name + " — " + (p.market || p.marketKey) + " (SportyBet does not offer line " + p.line + ")"); continue; }
+          var first = p.side === "OVER" || p.side === "A";
+          k = { eventId: String(d.eventId), marketId: String(L.marketId), specifier: String(L.specifier || ""), outcomeId: String(first ? L.s1.outcomeId : L.s2.outcomeId) };
+        }
+        var id = [k.eventId, k.marketId, k.specifier].join("|"); if (seen[id]) continue; seen[id] = 1;
+        out.push({ key: "tk|" + p.signature, home: p.homeTeam, away: p.awayTeam, league: p.league, eventDate: new Date(t).toISOString(), best: { book: k, marketKey: p.marketKey, odds: p.odds, pick: p.pick, line: p.line }, tkLabel: name + " — " + (p.market || p.marketKey) + " " + (p.pick || "") });
+      }
+      return out;
+    }
+    async function tkBook(btn) {
+      var out = $("apTicketOut"); if (!out || tkBusy) return;
+      if (Date.now() - tkLast < 15000) { out.innerHTML = '<div class="apNote">Just booked. Wait a few seconds before booking again.</div>'; return; }
+      tkBusy = true; var old = btn.textContent; btn.disabled = true; btn.textContent = "🎫…";
+      var skipped = [];
+      try {
+        out.innerHTML = '<div class="apMuted">🎫 Checking tracked picks against the SportyBet line snapshot…</div>';
+        var games = await tkGames(skipped);
+        var pf = preflightLegs(games); skipped = skipped.concat(pf.skipped);
+        if (!pf.candidates.length) { out.innerHTML = '<div class="apNote">🎫 Nothing to book: no pending tracked pick with a SportyBet line that has not started.</div>' + skipHtmlOf(skipped); return; }
+        var accepted = await validateLegs(pf.candidates, skipped);
+        if (!accepted.length) { out.innerHTML = '<div class="apNote">🎫 Nothing booked: no tracked pick passed the SportyBet line check.</div>' + skipHtmlOf(skipped); return; }
+        btn.textContent = "🎫 " + accepted.length;
+        tkLast = Date.now();
+        var code = await postBook(accepted);
+        out.innerHTML = '<div class="apNote apCodeCard" style="text-align:center"><div class="apMuted">🎫 Tracked picks · ' + accepted.length + ' game' + (accepted.length === 1 ? "" : "s") + '</div><div style="font-size:28px;font-weight:900;letter-spacing:3px;margin:6px 0">' + esc(code) + '</div><button type="button" class="apTool" data-tk-copy="' + esc(code) + '">📋 Copy code</button><div class="apMuted" style="text-align:left;margin-top:6px">' + accepted.map(function (v, i) { return (i + 1) + ". " + esc(v.game.tkLabel); }).join("<br>") + '</div></div>' + warnHtmlOf() + skipHtmlOf(skipped);
+      } catch (e) {
+        out.innerHTML = '<div class="apNote" style="color:#d92d2a">🎫 Could not book: ' + esc(e && e.message ? e.message : e) + '</div>' + skipHtmlOf(skipped);
+      } finally { tkBusy = false; btn.disabled = false; btn.textContent = old; }
+    }
+    $("apTicketBtn").addEventListener("click", function () { tkBook($("apTicketBtn")); });
+    document.addEventListener("click", function (e) { var c = e.target && e.target.closest ? e.target.closest("[data-tk-copy]") : null; if (!c) return; try { navigator.clipboard.writeText(c.getAttribute("data-tk-copy")).then(function () { c.textContent = "✅ Copied"; }, function () { c.textContent = "Copy not available"; }); } catch (_c) { c.textContent = "Copy not available"; } });
     function seg(id, fn) { $(id).addEventListener("click", function (e) { var b = e.target && e.target.closest && e.target.closest("button"); if (!b) return; fn(b); save(); render(); renderParlay(); }); }
     seg("apGradeSeg", function (b) { S.cfg.minGrade = b.dataset.g; });
     seg("apRankSeg", function (b) { S.cfg.rankBy = b.dataset.r === "EV" || b.dataset.r === "TIME" ? b.dataset.r : "WIN"; });
