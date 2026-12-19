@@ -46,6 +46,8 @@ const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
    refuses every request without the token (reads too, like basketball); a write is allowed when its request came
    through that gate. Without the secret there is no lock. */
 import { TN_LOCK } from "./lock-instance.js";
+import { pushSettled, pushItemOf } from "./push.js";
+export const TN_PUSH_CFG = { engine: "tn", name: "Tennis", subject: "https://bitplugceo.github.io/Tennis/", watch: false }; /* PUSH-V1 */
 export async function writeAllowed(request, env) { return TN_LOCK.allowed(request, env); }
 
 /* ---------------- SportyBet routes ----------------
@@ -276,7 +278,7 @@ const daysAround = (t) => [utcDay(t - DAY), utcDay(t), utcDay(t + DAY)];
 
 const SR_PER_PASS = 15;
 export async function settleStored(env) {
-  const memo = new Map(); const now = Date.now(); let picks = 0, ledger = 0;
+  const memo = new Map(); const now = Date.now(); let picks = 0, ledger = 0; const notify = []; /* PUSH-V1: what this pass settled */
   const pending = (await readRange(env, PK.kind, now - 7 * DAY, now, PK.key, PK.at)).filter((x) => x.status === "pending" && keptPick(x) && Number(x.p && x.p.eventDate) < now - 30 * 60e3 && Number(x.p.eventDate) > now - 7 * DAY);
   const verdicts = new Map();
   /* a stored SportyBet final first; otherwise Sportradar match_info (final within ~1 min of the last point),
@@ -284,12 +286,12 @@ export async function settleStored(env) {
   let srLeft = SR_PER_PASS, srUsed = 0; const srRows = new Map();
   const srRow = async (id) => { if (srRows.has(id)) return srRows.get(id); if (srLeft <= 0) return null; srLeft--; srUsed++; const r = srRowOf(await srMatch(id, 600), id); srRows.set(id, r); return r; };
   for (const x of pending) { const rows = await loadDays(env, daysAround(Number(x.p.eventDate)), memo); const row = rows.get(x.p.eventId) || (Number(x.p.eventDate) < now - 45 * 60e3 ? await srRow(x.p.eventId) : null); const s = settleFromRow(x.p, row); if (s) verdicts.set(x.sig, s); }
-  if (verdicts.size) await writeRows(env, PK.kind, pending.filter((x) => verdicts.has(x.sig)), PK.key, PK.time, (r) => { const s = verdicts.get(r && r.sig); if (!r || !s || r.status !== "pending") return undefined; r.status = s.status; r.actual = s.actual; r.settled = Date.now(); r.note = s.note; r.by = "worker"; picks++; return r; });
+  if (verdicts.size) await writeRows(env, PK.kind, pending.filter((x) => verdicts.has(x.sig)), PK.key, PK.time, (r) => { const s = verdicts.get(r && r.sig); if (!r || !s || r.status !== "pending") return undefined; r.status = s.status; r.actual = s.actual; r.settled = Date.now(); r.note = s.note; r.by = "worker"; picks++; notify.push(pushItemOf(r.p, s.status, s.actual)); return r; });
   const open = (await readRange(env, LG.kind, now - 7 * DAY, now, LG.key, LG.at)).filter((x) => !x.result && Number(x.start) < now - 45 * 60e3 && Number(x.start) > now - 7 * DAY);
   const results = new Map();
   for (const x of open) { const rows = await loadDays(env, daysAround(Number(x.start)), memo); const r = ledgerResultOf(rows.get(x.eventId) || await srRow(x.eventId)); if (r) results.set(x.eventId, r); }
   if (results.size) await writeRows(env, LG.kind, open.filter((x) => results.has(x.eventId)), LG.key, LG.time, (r) => { if (!r || r.result) return undefined; r.result = results.get(r.eventId); ledger++; return r; });
-  return { picks, ledger, pendingChecked: pending.length, ledgerChecked: open.length, sportradar: srUsed };
+  return { picks, ledger, pendingChecked: pending.length, ledgerChecked: open.length, sportradar: srUsed, notify };
 }
 
 export function prunePlayers(p, now) { const cut = now - PLAYER_KEEP_DAYS * DAY; let n = 0; Object.keys(p).forEach((k) => { const a = p[k]; if (!Array.isArray(a) || !a.length || !(Math.max(...a.map((x) => Number(x && x.t) || 0)) >= cut)) { delete p[k]; n++; } }); return n; }
@@ -388,6 +390,8 @@ export async function cronPass(env, ctx) {
   if (meta.purged !== PURGE_VERSION) { try { log.purge = await purgeRemovedMarkets(env); meta.purged = PURGE_VERSION; } catch (e) { log.purge = { error: String(e && e.message || e) }; } }
   /* settlement reads stored finals and Sportradar, never SportyBet: every 10 min, and right after new finals */
   if (!meta.lastSettle || now - meta.lastSettle >= SETTLE_EVERY || (log.harvest && log.harvest.newFinals)) { try { log.settle = await settleStored(env); meta.lastSettle = now; } catch (e) { log.settle = { error: String(e && e.message || e) }; } }
+  /* PUSH-V1: one grouped phone notification for the picks this pass settled (works with the app closed) */
+  if (log.settle && Array.isArray(log.settle.notify)) { const items = log.settle.notify; delete log.settle.notify; if (items.length) log.push = await pushSettled(env, TN_PUSH_CFG, items); }
   /* derived tables every 2 h; sooner while they are still empty and this run stored the first finals */
   const fresh = (log.harvest && log.harvest.newFinals) || 0;
   if (!meta.derivedAt || now - meta.derivedAt > DERIVED_EVERY || (fresh && !(meta.derivedN > 0))) { try { log.derived = await rebuildDerived(env); meta.derivedAt = now; meta.derivedN = log.derived.matches || 0; } catch (e) { log.derived = { error: String(e && e.message || e) }; } }

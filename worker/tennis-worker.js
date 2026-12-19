@@ -15,7 +15,8 @@
    Secrets: CLOUDBET_API_KEY (same secret the basketball worker uses); optional TN_ENGINE_PIN.
    Bindings: BRAIN_BUCKET (R2 bucket thebetceo-tennis on the tennis-only Cloudflare account, keys under tennis/v2/), SB_GATE (Durable Object SbGate). */
 import { mapEvent, orient, pickMain, matchFixture } from "./cloudbet-map.js";
-import { backendRoute, cronPass } from "./backend.js";
+import { backendRoute, cronPass, TN_PUSH_CFG } from "./backend.js";
+import { pushRoute } from "./push.js";
 import { usageRoute, backgroundAllowed } from "./usage.js";
 import { TN_LOCK } from "./lock-instance.js";
 export { SbGate } from "./gate.js";
@@ -130,6 +131,7 @@ export default {
       /* ENGINE-LOCK-V3: /lock/v1/*, then every other route needs the PIN token when TN_ENGINE_PIN is set */
       const lr = await TN_LOCK.route(request, env, url); if (lr) return lr;
       const g = await TN_LOCK.gate(request, env, url); if (g.response) return g.response; request = g.request; url = g.url;
+      { const pr = await pushRoute(request, url, env, TN_PUSH_CFG); if (pr) return pr; } /* PUSH-V1: phone notifications with the app closed */
       const b = await backendRoute(request, url, env, ctx, json); if (b) return b;
       if (request.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
       if (url.pathname === "/usage/v1") return await usageRoute(env, json);
