@@ -25,6 +25,7 @@ jobs:
           node tests/backend.test.mjs
           node tests/sb-lines.test.mjs
           node tests/cb-fallback.test.mjs
+          node tests/league-trust.test.mjs
 
       # The tennis engine has its own Cloudflare account. Two repo secrets point the deploy at it:
       #   CLOUDFLARE_ACCOUNT_ID  optional: the tennis account's Account ID (32 hex). Without it the deploy uses the one account the token reaches.

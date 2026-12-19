@@ -8277,6 +8277,43 @@ function tnApplyPredMode(rows) {
   });
   return rows;
 }
+/* LEAGUE-TRUST-V1 (owner order 19 Dec 2026: "the learner is studying leagues critically too, not just markets ... pause a
+   league if it's performing very poorly till it gains the trust back"). The worker grades every league hourly from the
+   settled prediction ledger (worker/league-trust.js via /tn/league-trust). A PAUSED league is still predicted and its
+   picks are still written to the ledger (as heldPick), so its shadow record keeps building; only the pick shown,
+   tracked and played is NO PLAY until the record earns probation. */
+const TN_TRUST_KEY = "TN_LEAGUE_TRUST_V1";
+let g_tnTrust = (() => { try { const v = JSON.parse(localStorage.getItem(TN_TRUST_KEY) || "null"); return v && v.leagues && Date.now() - Number(v.fetchedAt || 0) < 6 * 3600e3 ? v : null; } catch (_e) { return null; } })(), g_tnTrustAt = 0;
+async function tnLoadLeagueTrust(force) {
+  if (!force && Date.now() - g_tnTrustAt < 15 * 60e3) return g_tnTrust;
+  g_tnTrustAt = Date.now();
+  try {
+    const r = await fetch(TN_WORKER_URL + "/tn/league-trust", { cache: "no-store" }); const j = await r.json();
+    if (j && j.ok && j.leagues) { g_tnTrust = Object.assign({}, j, { fetchedAt: Date.now() }); try { localStorage.setItem(TN_TRUST_KEY, JSON.stringify(g_tnTrust)); } catch (_s) {} }
+  } catch (_e) {}
+  return g_tnTrust;
+}
+function tnLeaguePausedWhy(name) {
+  const l = g_tnTrust && g_tnTrust.leagues && g_tnTrust.leagues[name];
+  if (!l || l.state !== "paused") return "";
+  return "LEAGUE PAUSED by the learner: " + l.wins + "/" + l.plays + " (" + Math.round((l.hit || 0) * 100) + "% vs " + Math.round((l.be || 0) * 100) + "% needed), " + l.units + " units. Shadow since pause: " + (l.sincePlays || 0) + " plays, " + (l.sinceUnits || 0) + " units.";
+}
+function tnLeaguePauseRows(rows, lg) {
+  const why = tnLeaguePausedWhy(lg && lg.name); if (!why) return rows;
+  (rows || []).forEach((r) => { if (!r || r.pick === "NO PLAY") return; r.heldPick = r.pick; r.blockedPick = r.pick; r.pick = "NO PLAY"; r.grade = ""; r.leaguePaused = true; r.reason = why; });
+  return rows;
+}
+function tnLeagueTrustHtml(row, muted) {
+  const T = g_tnTrust, E = tnV2Esc;
+  if (!T || !T.leagues) return muted("League trust not loaded yet. The worker checks every league hourly.");
+  const R = T.rules || {}, order = { paused: 0, probation: 1, trusted: 2, ok: 3, new: 4 }, lab = { paused: "⛔ PAUSED", probation: "🟡 PROBATION", trusted: "🟢 TRUSTED", ok: "OK", new: "NEW (learning)" };
+  const list = Object.keys(T.leagues).map((k) => Object.assign({ lg: k }, T.leagues[k])).sort((a, b) => (order[a.state] - order[b.state]) || (b.plays - a.plays));
+  const rows = list.map((l) => row(E(l.lg), (lab[l.state] || E(l.state)) + " · " + l.wins + "/" + l.plays + " (" + Math.round((l.hit || 0) * 100) + "% vs " + Math.round((l.be || 0) * 100) + "%) · " + l.units + "u · " + E(l.consistency || "—") + (l.state === "paused" || l.state === "probation" ? " · shadow since pause " + (l.sincePlays || 0) + " plays, " + (l.sinceUnits || 0) + "u" : ""))).join("");
+  const log = (T.log || []).slice(0, 20).map((e) => row(fmtDT(e.at) + " · " + E(e.lg), E(e.from) + " → " + E(e.to) + ": " + E(e.why || ""))).join("");
+  return muted("Automatic. Every hour each league's last " + (R.WINDOW_DAYS || 60) + " days of settled picks are graded. A league with " + (R.MIN_JUDGE || 20) + "+ plays that is losing units and whose 80% confidence hit rate stays below break-even, or that collapses over its last " + (R.RECENT || 20) + " plays, is PAUSED: its picks show NO PLAY but it keeps being predicted in the shadow. After " + (R.REGAIN_PLAYS || 15) + "+ shadow plays in profit at or above break-even it goes on PROBATION (picks back on); " + (R.PROBATION_PLAYS || 15) + " probation plays without loss return it to OK, a " + (R.PROBATION_LOSS || 4) + "-unit loss pauses it again. Consistent = 60%+ of 10-play blocks at or above break-even.")
+    + (rows || muted("No settled picks yet.")) + muted("<b>Changes</b>") + (log || muted("No changes yet."));
+}
+if (typeof document !== "undefined") setTimeout(() => { tnLoadLeagueTrust(true); setInterval(() => tnLoadLeagueTrust(false), 20 * 60e3); }, 1500);
 function tnSetPredMode(c, mode, persist) {
   mode = mode === "normal" || mode === "strong" ? mode : "hard";
   if (c) {
@@ -8341,6 +8378,7 @@ function tnV2RunEngine() {
   window.__tnLastModel = { league: lg.name, bo, model, C };
   rows.forEach((r) => { r.model = model; });
   tnApplyPredMode(rows);
+  tnLeaguePauseRows(rows, lg); /* LEAGUE-TRUST-V1 */
   /* [TN-SB-ONLY-MARKETS] owner order 18 Dec 2026: a market SportyBet does not offer for this match (no line) is not
      predicted or shown at all (e.g. no Set Handicap line = no Set Handicap row). The ledger still logs the model. */
   const offered = rows.filter((r) => !(r.line === null && /No bookmaker line/.test(String(r.reason || ""))));
@@ -8532,7 +8570,7 @@ function tnV2LedgerRecord(lg, A, B, m, rows, inputs) {
   const f = AppState.fixture; if (TN_TEST_MODE || !f || !f.eventId || Number(f.start) <= Date.now()) return;
   const L = tnV2LedgerLoad(); const i = L.findIndex((x) => x.eventId === String(f.eventId));
   const rec = { eventId: String(f.eventId), start: Number(f.start), at: Date.now(), build: TN_V2.build, league: lg.name, cat: lg.cat, gender: m.C.gender, surface: (AppState.historyContext || {}).surface || "", ground: (AppState.serve && AppState.serve.ground && AppState.serve.ground.g) || "", indoor: AppState.serve && AppState.serve.ground ? /indoor/i.test(AppState.serve.ground.g) : null, model: m.use, bo: AppState.bo, format: m.format.mix, players: [A, B], conf: m.conf.level, src: m.st.src,
-    markets: rows.map((r) => ({ k: r.marketKey, line: r.line, s1: r.eval.model ? r.eval.model.s1 : null, push: r.eval.model ? r.eval.model.push : null, proj: r.proj, o1: inputs[r.marketKey].o1, o2: inputs[r.marketKey].o2, fair1: r.eval.book ? r.eval.book.p1 : null, pick: r.pick, side: r.side })),
+    markets: rows.map((r) => ({ k: r.marketKey, line: r.line, s1: r.eval.model ? r.eval.model.s1 : null, push: r.eval.model ? r.eval.model.push : null, proj: r.proj, o1: inputs[r.marketKey].o1, o2: inputs[r.marketKey].o2, fair1: r.eval.book ? r.eval.book.p1 : null, pick: r.pick, side: r.side, heldPick: r.heldPick || null })), /* LEAGUE-TRUST-V1: heldPick = a paused league's pick, still graded */
     windows: Object.fromEntries(Object.entries(m.byWindow).map(([w, x]) => [w, x.probs])), result: null };
   const recR = tnV2Round(rec); /* 4 decimals: plenty for log loss and calibration, half the size */
   if (i >= 0 && L[i].result) return; if (i >= 0) L[i] = recR; else L.push(recR); tnV2LedgerSave(L);
@@ -8849,6 +8887,7 @@ function tnV2LearningHtml() {
     + sec("courts", "Courts of settled predictions", muted("From Sportradar (tournament ground). Recorded for every prediction so surface and indoor can be tested on their own.") + (courtHtml || muted("Needs settled predictions.")))
     + sec("upgrades", "Blend, calibration and underdog check", tnV2UpgradesHtml(W, row, muted))
     + sec("calibration", "Calibration, every market", muted("Window in use, side 1 of each market (Over / Player A).") + (calHtml || muted("Needs settled predictions.")))
+    + sec("leagueTrust", "League trust (consistent, inconsistent, paused)", tnLeagueTrustHtml(row, muted)) /* LEAGUE-TRUST-V1 */
     + sec("learnLog", "Learner change log", muted("Every change a learner made by itself, newest first (blend weights are logged when they move by a whole percent).") + (learnLog.length ? learnLog.slice(0, 30).map((x) => row(fmtDT(x.at), tnV2Esc(x.t))).join("") : muted("No automatic change yet. The learners change settings only on held-out evidence; each change will be listed here.")))
     + sec("settings", "Settings in use", muted("Starting values: set them from this page's evidence, not by feel.") + settings)
     + sec("engineHealthLearner", "Engine health (live diagnostics)", row("Predictions saved", H.saved) + row("Settled", H.settled) + row("Waiting for a final", H.waiting) + row("Strength model", H.model) + '<button type="button" class="alt" onclick="typeof toggleTrackerHealthView===&quot;function&quot;&&toggleTrackerHealthView()">Open full Engine Health view</button>')

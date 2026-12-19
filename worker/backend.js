@@ -31,7 +31,7 @@ import { srMatch, srRowOf, srLiveEvent } from "./sr.js";
 import { getJson, putJson, update, list, hasStore, remove, PREFIX } from "./store.js";
 import { readRange, writeRows, migrateLegacy, pruneShards, purgeRows } from "./shards.js";
 import { serveStats } from "./serve.js";
-import { compactEvent, isTerminal, isEnded, isDoubles, isSimulated, finalOf, historyRow, settleFromRow, ledgerResultOf, catStats, fitRatings, normName, nameKey, shardOf, genderOf, REMOVED_MARKETS } from "./results.js";
+import { compactEvent, isTerminal, isEnded, isDoubles, isSimulated, finalOf, historyRow, settleFromRow, ledgerResultOf, actualOf, gradeOf, catStats, fitRatings, normName, nameKey, shardOf, genderOf, REMOVED_MARKETS } from "./results.js";
 
 const GISMO = "https://stats.fn.sportradar.com/sportradar/en/Etc:UTC/gismo/";
 const DAY = 864e5;
@@ -48,6 +48,7 @@ const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
    through that gate. Without the secret there is no lock. */
 import { TN_LOCK } from "./lock-instance.js";
 import { pushSettled, pushItemOf } from "./push.js";
+import { evaluateLeagues, LEAGUE_TRUST_RULES } from "./league-trust.js"; /* LEAGUE-TRUST-V1 */
 export const TN_PUSH_CFG = { engine: "tn", name: "Tennis", subject: "https://bitplugceo.github.io/Tennis/", watch: false }; /* PUSH-V1 */
 export async function writeAllowed(request, env) { return TN_LOCK.allowed(request, env); }
 
@@ -298,6 +299,44 @@ export async function settleStored(env) {
 export function prunePlayers(p, now) { const cut = now - PLAYER_KEEP_DAYS * DAY; let n = 0; Object.keys(p).forEach((k) => { const a = p[k]; if (!Array.isArray(a) || !a.length || !(Math.max(...a.map((x) => Number(x && x.t) || 0)) >= cut)) { delete p[k]; n++; } }); return n; }
 export function oldFinalsKeys(keys, now) { const cut = utcDay(now - FINALS_KEEP_DAYS * DAY); return keys.filter((k) => { const m = /finals\/(\d{4}-\d{2}-\d{2})\.json$/.exec(k); return m && m[1] < cut; }); }
 const levelOf = (cat) => /^(atp|wta)$/i.test(cat) ? "main" : /challenger|125k/i.test(cat) ? "challenger" : "other";
+/* LEAGUE-TRUST-V1 (owner order 19 Dec 2026: "the learner is studying leagues critically too, not just markets ... pause a
+   league if it's performing very poorly till it gains the trust back"). Every hour each league's last 60 days of settled
+   ledger picks are graded (worker/league-trust.js). The ledger holds the engine's own main-line pick for every match it
+   predicted, including picks the page held back while the league was paused, so a paused league keeps a shadow record. */
+export const TRUST_KEY = "league-trust.json", TRUST_EVERY = 3600e3;
+function finalFromResult(res) {
+  if (!res || !Array.isArray(res.sets) || !res.sets.length) return null;
+  const sets = res.sets.map((x) => [Number(x[0]), Number(x[1])]), n = sets.length, mtb = !!res.mtb;
+  let gA = 0, gB = 0, sa = 0, sb = 0;
+  sets.forEach((x, i) => { if (x[0] > x[1]) sa++; else sb++; if (mtb && i === n - 1) { if (x[0] > x[1]) gA++; else gB++; } else { gA += x[0]; gB += x[1]; } });
+  return { sets, sa, sb, gA, gB, total: gA + gB, nsets: n, mtb };
+}
+export function trustRowsOfLedger(recs) {
+  const out = [];
+  (recs || []).forEach((r) => {
+    const f = r && r.league && finalFromResult(r.result); if (!f || !Array.isArray(r.markets)) return;
+    r.markets.forEach((q) => {
+      const pick = q && (q.heldPick || q.pick); if (!pick || pick === "NO PLAY" || !q.side || REMOVED_MARKETS.has(String(q.k))) return;
+      const g = gradeOf({ marketKey: q.k, side: q.side, line: q.line }, actualOf(q.k, f)); if (g !== "win" && g !== "loss") return;
+      const price = Number(q.side === "OVER" || q.side === "A" ? q.o1 : q.o2);
+      out.push({ lg: r.league, t: Number(r.start), win: g === "win", odds: price > 1 ? price : 0, play: true });
+    });
+  });
+  return out;
+}
+export async function leagueTrustPass(env, now) {
+  now = now || Date.now();
+  const recs = await readRange(env, LG.kind, now - LEAGUE_TRUST_RULES.WINDOW_DAYS * DAY, now, LG.key, LG.at);
+  const rows = trustRowsOfLedger(recs);
+  const prev = (await getJson(env, TRUST_KEY, null)).value;
+  const next = evaluateLeagues(rows, prev, now);
+  await putJson(env, TRUST_KEY, next);
+  return { rows: rows.length, counts: next.counts };
+}
+export async function leagueTrustGet(env) {
+  const d = (await getJson(env, TRUST_KEY, null)).value;
+  return d ? Object.assign({ ok: true }, d) : { ok: true, at: 0, leagues: {}, log: [], counts: {}, rules: LEAGUE_TRUST_RULES, note: "first check runs within the hour" };
+}
 export async function rebuildDerived(env) {
   const all = (await list(env, "finals/")).filter((k) => /finals\/\d{4}-\d{2}-\d{2}\.json$/.test(k)).sort();
   const old = oldFinalsKeys(all, Date.now()); await remove(env, old); /* sorted by day, so the old files are the first ones */
@@ -432,6 +471,8 @@ export async function cronPass(env, ctx, cb) {
   /* derived tables every 2 h; sooner while they are still empty and this run stored the first finals */
   const fresh = (log.harvest && log.harvest.newFinals) || 0;
   if (!meta.derivedAt || now - meta.derivedAt > DERIVED_EVERY || (fresh && !(meta.derivedN > 0))) { try { log.derived = await rebuildDerived(env); meta.derivedAt = now; meta.derivedN = log.derived.matches || 0; } catch (e) { log.derived = { error: String(e && e.message || e) }; } }
+  /* LEAGUE-TRUST-V1: hourly league grades from the settled ledger */
+  if (!meta.trustAt || now - meta.trustAt >= TRUST_EVERY) { try { log.trust = await leagueTrustPass(env, now); meta.trustAt = now; } catch (e) { log.trust = { error: String(e && e.message || e) }; } }
   meta.lastPass = now; meta.lastLog = log; await putJson(env, "meta.json", meta);
   return { ok: true, log };
 }
@@ -504,6 +545,7 @@ export async function backendRoute(request, url, env, ctx, json) {
   if ((p === "/tn/picks" || p === "/tn/ledger" || p === "/tn/fast" || p === "/tn/pool") && request.method === "POST" && !(await writeAllowed(request, env))) return json({ ok: false, error: "locked", message: "PIN required" }, 401);
   if (p === "/tn/picks") return picksRoute(request, url, env, json);
   if (p === "/tn/ledger") return ledgerRoute(request, url, env, json);
+  if (p === "/tn/league-trust") return hasStore(env) ? json(await leagueTrustGet(env)) : json({ ok: false, error: "no_store" }, 503); /* LEAGUE-TRUST-V1 */
   if (p === "/tn/fast") return fastRoute(request, url, env, json);
   if (p === "/tn/pool") return poolRoute(request, url, env, json);
   if (p === "/tn/serve") {
