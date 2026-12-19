@@ -1017,5 +1017,5 @@ if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeo
   setTimeout(() => { tnV2LedgerSync().catch(() => {}); }, 25000);
   setInterval(() => { tnV2LedgerSync().catch(() => {}); }, 10 * 60000);
   /* home-screen app: the service worker only caches the page shell; worker API calls always go to the network */
-  if ("serviceWorker" in navigator && /^https:/.test(location.protocol)) { try { navigator.serviceWorker.register("sw.js").catch(() => {}); } catch (_e) {} }
+  if ("serviceWorker" in navigator && /^https:/.test(location.protocol)) { try { navigator.serviceWorker.register("sw-app.js?v=20261219a").catch(() => {}); } catch (_e) {} }
 }
