@@ -1,0 +1,44 @@
+/* TN-CB-FALLBACK-V1: while the SportyBet snapshot is old, Cloudbet tennis matches are served under their SportyBet
+   identity (Sportradar match id = SportyBet event id) with SportyBet market ids, specifiers and outcome ids; only
+   Cloudbet keys checked live are used; SportyBet's own snapshot always wins. Run: node tests/cb-fallback.test.mjs */
+import { buildSupplement, servedSnapshot, srCompactDay, srPair, snapshotAgeMs, FALLBACK_AGE_MS } from "../worker/cb-fallback.js";
+import { VERIFIED_KEYS } from "../worker/cloudbet-map.js";
+let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL:", m); } };
+const now = Date.parse("2026-12-19T12:00:00Z"), t1 = now + 3 * 3600e3, uts = Math.floor(t1 / 1000);
+/* Sportradar shape as read live on 19 Dec 2026 (UTR Loughborough): ids map to SportyBet's tid / catId / hid */
+const srJs = { doc: [{ data: { sport: { realcategories: [{ _id: 2516, name: "UTR Men", tournaments: [{ _utid: 46681, name: "UTR PTT Loughborough Men 01, Group C", matches: [
+  { _id: 77949394, _dt: { uts }, teams: { home: { name: "Weir, Phoenix", uid: 812372 }, away: { name: "Worthington, Ilias Hirani", uid: 1111147 } } },
+  { _id: 77949400, _dt: { uts }, teams: { home: { name: "Smith, John", uid: 1 }, away: { name: "Brown, Adam", uid: 2 } } }] }] },
+  { _id: 9, name: "ITF Men", tournaments: [{ _utid: 5, name: "ITF M15", matches: [{ _id: 1, _dt: { uts }, teams: { home: { name: "Itf, One", uid: 3 }, away: { name: "Itf, Two", uid: 4 } } }] }] }] } } }] };
+const sr = srCompactDay(srJs);
+ok(sr.length === 3 && sr[0].tid === "sr:tournament:46681" && sr[0].catId === "sr:category:2516" && sr[0].hid === "sr:competitor:812372", "Sportradar day compacted with SportyBet-shaped ids: " + JSON.stringify(sr[0]));
+const sel = (o, params, price) => ({ outcome: o, params, price, status: "SELECTION_ENABLED" });
+const cbEv = (id, h, a, markets) => ({ id, home: { name: h }, away: { name: a }, status: "TRADING", cutoffTime: new Date(t1).toISOString(), markets, _comp: { key: "tennis-utr", name: "UTR Loughborough", category: { name: "UTR Men" } } });
+const mk = {
+  "tennis.total_games": { submarkets: { "period=match": { selections: [sel("over", "total=22.5", 1.9), sel("under", "total=22.5", 1.9)] } } },
+  "tennis.game_handicap": { submarkets: { "period=match": { selections: [sel("home", "handicap=-3.5", 1.85), sel("away", "handicap=-3.5", 1.95)] } } } };
+const fixtures = [
+  cbEv(1001, "Phoenix Weir", "Ilias Hirani Worthington", mk),            /* same order as Sportradar */
+  cbEv(1002, "Adam Brown", "John Smith", mk),                             /* Cloudbet home = Sportradar away */
+  cbEv(1003, "Nobody Here", "Someone Else", mk),                          /* no Sportradar match */
+  cbEv(1004, "One Itf", "Two Itf", mk)];                                  /* ITF: never */
+const deps = { cbFixtures: async () => ({ events: fixtures, errors: [] }), srDay: async () => sr };
+const s0 = await buildSupplement(null, deps, now);
+ok(s0.n === 0 && s0.skipped.noLines === 2, "no verified Cloudbet keys yet: nothing is served (" + JSON.stringify(s0.skipped) + ")");
+VERIFIED_KEYS.add("tennis.total_games|tg"); VERIFIED_KEYS.add("tennis.game_handicap|gh");
+const sup = await buildSupplement({ events: [] }, deps, now);
+ok(sup.n === 2 && sup.skipped.noSportradar === 1 && sup.skipped.league === 1, "two matches served, unmatched and ITF left out: " + JSON.stringify(sup.skipped));
+const a = sup.events.find((e) => e.id === "sr:match:77949394"), b = sup.events.find((e) => e.id === "sr:match:77949400");
+ok(a && a.src === "cloudbet" && a.cbId === "1001" && a.tid === "sr:tournament:46681" && a.hid === "sr:competitor:812372" && a.h === "Weir, Phoenix", "served under the SportyBet id with SportyBet identity");
+const line = (e, k) => e.L[e.M[k][0]];
+ok(a && JSON.stringify(line(a, "tg").slice(0, 8)) === JSON.stringify(["tg", 22.5, "189", "total=22.5", "12", 1.9, "13", 1.9]), "total games -> SportyBet 189 total=22.5, outcomes 12/13: " + JSON.stringify(a && line(a, "tg")));
+ok(a && JSON.stringify(line(a, "gh").slice(0, 8)) === JSON.stringify(["gh", -3.5, "187", "hcp=-3.5", "1714", 1.85, "1715", 1.95]), "game handicap -> SportyBet 187 hcp=-3.5, outcomes 1714/1715: " + JSON.stringify(a && line(a, "gh")));
+ok(b && JSON.stringify(line(b, "gh").slice(0, 8)) === JSON.stringify(["gh", 3.5, "187", "hcp=3.5", "1714", 1.95, "1715", 1.85]), "swapped players: handicap from Sportradar's home side (+3.5), prices swapped: " + JSON.stringify(b && line(b, "gh")));
+const snap = { v: 2, at: now - 2 * 3600e3, pageAt: { 1: now - 2 * 3600e3 }, events: [{ id: "sr:match:77949394", t: t1, tid: "sr:tournament:46681", tn: "UTR Loughborough M01", L: [], M: {} }] };
+ok(snapshotAgeMs(snap, now) > FALLBACK_AGE_MS, "a 2-hour-old snapshot counts as old");
+const sup2 = await buildSupplement(snap, deps, now);
+ok(sup2.n === 1 && sup2.skipped.inSnapshot === 1, "a match SportyBet's snapshot holds is not taken from Cloudbet");
+const served = servedSnapshot(snap, sup, now);
+ok(served.n === 2 && served.cloudbet.n === 1 && served.events.filter((e) => e.id === "sr:match:77949394").length === 1 && served.events.find((e) => e.id === "sr:match:77949394").src !== "cloudbet", "served copy: SportyBet's match kept, Cloudbet's extra match added once");
+ok(srPair(sr, "Phoenix Weir", "Ilias Hirani Worthington", t1 + 5 * 3600e3) === null, "a start more than 3 hours apart is not paired");
+console.log("tennis cloudbet-fallback tests: " + pass + " passed, " + fail + " failed"); if (fail) process.exit(1);

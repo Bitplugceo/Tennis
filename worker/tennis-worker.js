@@ -150,7 +150,7 @@ export default {
     /* 90k background / 10k app (all engines): past 90,000 requests today the cron rests until 00:00 UTC */
     const bg = await backgroundAllowed(env).catch(() => ({ ok: true }));
     if (!bg.ok) { console.log("background paused: account used " + bg.used + " of the " + bg.cap + " background share today"); return; }
-    ctx.waitUntil(cronPass(env, ctx).catch((e) => console.log("tennis cron failed", String(e && e.message || e)))); },
+    ctx.waitUntil(cronPass(env, ctx, { keyed: !!String(env && env.CLOUDBET_API_KEY || "").trim(), fixtures: (dates) => fixturesFor(env, dates) }).catch((e) => console.log("tennis cron failed", String(e && e.message || e)))); },
 };
 
 /* APP-MIRROR-V1 19 Dec 2026 (owner: "if I just deployed a new page too it won't update the old one until I turn on vpn").

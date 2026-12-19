@@ -40,7 +40,8 @@ export async function refreshSnapshot(env, meta, stored) {
 export async function loadSnapshotText(env) {
   const e = await edgeGetText("snapshot", 60e3); if (e) return e;
   if (!hasStore(env)) return null;
-  const obj = await env.BRAIN_BUCKET.get(PREFIX + SNAPSHOT_KEY); if (!obj) return null;
+  /* TN-CB-FALLBACK-V1: while the SportyBet snapshot is old the cron stores a served copy with Cloudbet's extra matches */
+  const obj = (await env.BRAIN_BUCKET.get(PREFIX + "sb/served.json")) || (await env.BRAIN_BUCKET.get(PREFIX + SNAPSHOT_KEY)); if (!obj) return null;
   const text = await obj.text(); await edgePutText("snapshot", text, 300);
   return text;
 }

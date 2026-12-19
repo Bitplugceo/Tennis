@@ -23,7 +23,8 @@
    rows from validated finals; hourly backfill older finals; every 2 hours rebuild category stats + ratings + Elo.
    ITF, doubles and Simulated Reality are dropped everywhere (sb-lines.js leagueBlockReason). */
 import TNEngine from "../engine/tn-engine.js";
-import { refreshSnapshot, SNAPSHOT_KEY, loadSnapshot, loadSnapshotText, bookSelections, cleanSelections, edgeGet, edgePut, SPORT } from "./sporty.js";
+import { buildSupplement, servedSnapshot, snapshotAgeMs, srCompactDay, FALLBACK_AGE_MS, SUPPLEMENT_KEY, SERVED_KEY, REBUILD_MS } from "./cb-fallback.js";
+import { refreshSnapshot, SNAPSHOT_KEY, loadSnapshot, loadSnapshotText, bookSelections, cleanSelections, edgeGet, edgePut, edgePutText, SPORT } from "./sporty.js";
 import { leagueAllowed, sportyShape } from "./sb-lines.js";
 import { gateStatus, gateMode } from "./gate.js";
 import { srMatch, srRowOf, srLiveEvent } from "./sr.js";
@@ -367,7 +368,40 @@ async function harvest(env, snap, now) {
   return Object.assign({ watching: Object.keys(watch).length, added, asked, finals: done }, st);
 }
 
-export async function cronPass(env, ctx) {
+/* TN-CB-FALLBACK-V1: Sportradar's tennis fixture list for one day, compacted and kept 3 h in R2 (read through the
+   same gismo address as /sr/gismo; no SportyBet request) */
+async function srDayCompact(env, date) {
+  const k = "srid/day-5-" + date + ".json", now = Date.now();
+  const got = (await getJson(env, k, null)).value;
+  if (got && Array.isArray(got.games) && now - Number(got.at || 0) < 3 * 3600e3) return got.games;
+  try {
+    const r = await fetch(GISMO + "sport_matches/5/" + date + "/1", { headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0", Referer: "https://www.sportybet.com/" } });
+    if (r.ok) { const games = srCompactDay(await r.json()); if (games.length) { await putJson(env, k, { at: now, games }); return games; } }
+  } catch (_e) {}
+  return got && Array.isArray(got.games) ? got.games : [];
+}
+/* the served copy: SportyBet snapshot alone while it is fresh, plus the Cloudbet supplement while it is old */
+async function cbFallbackStep(env, meta, snap, cb, now) {
+  const age = snapshotAgeMs(snap, now), stale = age > FALLBACK_AGE_MS;
+  const out = { snapshotAgeMin: Number.isFinite(age) ? Math.round(age / 60e3) : null, stale, keyed: !!(cb && cb.keyed) };
+  if (!stale || !cb || !cb.keyed) {
+    if (meta.served) { try { await env.BRAIN_BUCKET.delete(PREFIX + SERVED_KEY); } catch (_d) {} meta.served = null; await edgePutText("snapshot", "", 1).catch(() => null); }
+    return Object.assign(out, { served: "snapshot" });
+  }
+  let sup = (await getJson(env, SUPPLEMENT_KEY, null)).value;
+  if (!sup || now - Number(sup.at || 0) >= REBUILD_MS) {
+    sup = await buildSupplement(snap, { cbFixtures: cb.fixtures, srDay: (d) => srDayCompact(env, d) }, now);
+    await putJson(env, SUPPLEMENT_KEY, sup);
+    out.built = { n: sup.n, skipped: sup.skipped, errors: sup.errors };
+  }
+  const served = servedSnapshot(snap, sup, now), text = JSON.stringify(served);
+  await env.BRAIN_BUCKET.put(PREFIX + SERVED_KEY, text, { httpMetadata: { contentType: "application/json" } });
+  await edgePutText("snapshot", text, 300);
+  meta.served = { at: now, cloudbet: served.cloudbet.n };
+  return Object.assign(out, { served: "snapshot+cloudbet", cloudbet: served.cloudbet.n, _snap: served });
+}
+
+export async function cronPass(env, ctx, cb) {
   if (!hasStore(env)) return { ok: false, error: "no_store" };
   const meta = (await getJson(env, "meta.json", {})).value || {}; const now = Date.now(); const log = {};
   const snap = (await getJson(env, SNAPSHOT_KEY, null)).value;
@@ -382,6 +416,9 @@ export async function cronPass(env, ctx) {
     try { const r = await refreshSnapshot(env, meta, snap); log.snapshot = r; if (r.ok) { meta.lastSnapshot = now; snapNow = (await getJson(env, SNAPSHOT_KEY, null)).value || snap; } meta.lastSnapshotErr = r.ok ? (r.partial ? "partial" : null) : (r.error || "failed"); }
     catch (e) { log.snapshot = { error: String(e && e.message || e) }; meta.lastSnapshotErr = log.snapshot.error; }
   }
+  /* TN-CB-FALLBACK-V1: Cloudbet lines under SportyBet ids while the SportyBet snapshot is old */
+  try { log.cbFallback = await cbFallbackStep(env, meta, snapNow, cb, now); } catch (e) { log.cbFallback = { error: String(e && e.message || e) }; }
+  if (log.cbFallback && log.cbFallback._snap) { snapNow = log.cbFallback._snap; delete log.cbFallback._snap; } /* finals are collected for the Cloudbet matches too */
   /* finals from Sportradar for the matches the snapshot listed (no SportyBet request) */
   try { log.harvest = await harvest(env, snapNow, now); if (log.harvest.finals) meta.lastCollect = now; meta.lastCollectErr = null; } catch (e) { log.harvest = { error: String(e && e.message || e) }; meta.lastCollectErr = log.harvest.error; }
   /* one time: the single picks.json / ledger.json files move into day files (worker/shards.js) */
