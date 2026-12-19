@@ -65,11 +65,14 @@ export async function pruneShards(env, kind, keepDays, now) {
 export async function purgeRows(env, kind, fn) {
   const re = SHARD_RE(kind), keys = (await list(env, kind + "/")).filter((k) => re.test(k)); let removed = 0, changedRows = 0, files = 0;
   for (const k of keys) {
+    let r0 = 0, c0 = 0, f0 = 0; /* this file's counts, reset on every attempt: update() runs the callback again after a conflict */
     await update(env, k, { rows: {} }, (v) => {
+      r0 = 0; c0 = 0; f0 = 0;
       v.rows = v.rows || {}; let changed = false;
-      Object.keys(v.rows).forEach((id) => { const before = JSON.stringify(v.rows[id]), next = fn(v.rows[id]); if (next === null) { delete v.rows[id]; removed++; changed = true; } else if (JSON.stringify(next) !== before) { v.rows[id] = next; changedRows++; changed = true; } });
-      if (!changed) return false; files++;
+      Object.keys(v.rows).forEach((id) => { const before = JSON.stringify(v.rows[id]), next = fn(v.rows[id]); if (next === null) { delete v.rows[id]; r0++; changed = true; } else if (JSON.stringify(next) !== before) { v.rows[id] = next; c0++; changed = true; } });
+      if (!changed) return false; f0 = 1;
     });
+    removed += r0; changedRows += c0; files += f0;
   }
   return { files, removed, changed: changedRows };
 }

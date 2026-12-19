@@ -1,6 +1,7 @@
 /* R2 JSON store for the tennis worker (bucket binding BRAIN_BUCKET, every key under tennis/v2/).
-   update() is read-modify-write guarded by the object's etag, retried on a concurrent write, so two
-   devices syncing picks at the same moment cannot silently drop each other's rows. */
+   update() is read-modify-write guarded by the object's etag, retried on a concurrent write. The FIRST write of a new key
+   is unconditional, so two first writes of one day file at the same moment keep only one side's rows; the page sends
+   again any row that a full pull does not return (pullWorkerPicks, tnV2LedgerSync), so nothing is lost for good. */
 export const PREFIX = "tennis/v2/";
 
 export function hasStore(env) { return !!(env && env.BRAIN_BUCKET && typeof env.BRAIN_BUCKET.get === "function"); }

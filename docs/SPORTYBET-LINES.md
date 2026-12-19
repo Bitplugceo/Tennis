@@ -4,7 +4,7 @@ Date: 17 Dec 2026. This page covers where the tennis engine gets its lines and h
 
 ## The idea in one line
 
-The worker downloads the whole tennis slate from SportyBet **once every 5 minutes** and stores it as one file, the "line snapshot". The whole app reads that file: leagues, fixtures, lines, Auto Parlay and booking checks. Predicting 1 match or 100 matches sends **no** requests to SportyBet. Only "Book" sends one request.
+The worker downloads the whole tennis slate from SportyBet **one list page at a time, at least 10 minutes apart** and stores it as one file, the "line snapshot". The whole app reads that file: leagues, fixtures, lines, Auto Parlay and booking checks. Predicting 1 match or 100 matches sends **no** requests to SportyBet. Only "Book" sends one request.
 
 ## What goes to SportyBet, and how often
 
@@ -27,16 +27,16 @@ How pages are merged when there is more than one:
 
 - the page just read replaces what was stored from that page number; the other pages stay
 - a match on two pages (pages shift as matches start) is kept once, newest copy
-- matches that have started, and pages not refreshed for 45 min, are dropped
+- matches more than 60 min past their listed start, and pages not refreshed for 90 min, are dropped
 - the snapshot's time is the **oldest** page kept, so the age shown in the app is honest; `/tn/health` shows `pages`, `nPages` and the page the next run reads
-- with 2 pages each page is refreshed every 10 min; with 3 pages, every 15 min
+- one page is read per 10-minute slot, so with 2 pages each page is refreshed every 20 min; with 3 pages, every 30 min
 
 We do not get around SportyBet's limit (no other IPs, hosts or accounts); we read slowly enough to stay under it.
 
 Every SportyBet request goes through one gate (`worker/gate.js`, a Cloudflare Durable Object). The gate:
 
 - has two lanes with separate queues: **reads** (line pages, results, live scores) and **bookings** (your Book presses). A booking never waits behind the line fetching, and a pause in one lane does not stop the other.
-- reads: one at a time, **at least 10 minutes apart**. On 17 Dec 2026 every request sent 10 min or more after the previous one was answered (4 of 4), and every refusal came less than 10 min after another request. After a refusal the spacing widens (doubling, at most 30 min) and narrows by 10% per answered request, never below 10 min. The cron sends nothing while the next free slot is more than ~2 min away. Reads are at most 144 a day; the daily ceiling is 400.
+- reads: one at a time, **at least 10 minutes apart**. On 17 Dec 2026 every request sent 10 min or more after the previous one was answered (4 of 4), and every refusal came less than 10 min after another request. After a refusal the spacing widens (straight to the 30-min maximum) and narrows by 10% per answered request, never below 10 min. The cron sends nothing while the next free slot is more than ~2 min away. Reads are at most 144 a day; the daily ceiling is 400.
 
 **SportyBet is asked for two things only: line pages (cron) and bookings (your Book presses).** Everything else uses Sportradar match_info (SportyBet's event ids are Sportradar match ids):
 
@@ -44,13 +44,13 @@ Every SportyBet request goes through one gate (`worker/gate.js`, a Cloudflare Du
 - settlement in the worker: a stored SportyBet final if there is one, otherwise Sportradar (cross-checked: the sets in the reply must agree with its own result and winner, or the pick stays pending)
 - player stats in the page: Sportradar `stats_team_lastx`, as before
 - history, ratings and Elo: the stored finals from the Sportradar harvest
-- answers a repeat of the same read from memory if it is recent (live scores: 90 s)
-- stops **all** SportyBet requests if SportyBet ever answers "rate limit" (bizCode 19411, HTTP 429, or a 403 "Request blocked" page). The pause is 10 min, then 20, 40 and so on, up to 4 h. One clean answer resets it. The pause is stored, so a restart cannot forget it.
-- never sends more than 4,000 requests in a day (the plan below uses about 1,500)
+- answers a repeat of the same read from memory if it is recent
+- pauses the lane (reads or bookings) whose request SportyBet answers "rate limit" (bizCode 19411, HTTP 429, or a 403 "Request blocked" page). The pause is 10 min, then 20, 40, doubling up to 4 h. One clean answer resets it. The pause is stored, so a restart cannot forget it.
+- never sends more than 400 requests in a day (DAILY_CAP in worker/gate.js)
 
 | Job | When | Requests |
 |---|---|---|
-| Line snapshot (all 9 markets in one list request, 100 matches per page) | cron, when due (see above) | 1 per run at most, at least 10 min apart |
+| Line snapshot (all 7 markets in one list request, 100 matches per page) | cron, when due (see above) | 1 per run at most, at least 10 min apart |
 | Finals, history, ratings, Elo | Sportradar harvest, every cron run | 0 SportyBet |
 | Live scores on tracked picks | Sportradar, 30 s cache | 0 SportyBet |
 | Booking | when you press Book | 1 per booking code (own lane, 10 s apart) |
@@ -98,7 +98,7 @@ The page, Auto Parlay, the closing-price sweep and the whole-slate shadow run ne
 
 ## Worker routes (all read the snapshot or the store, except live and book)
 
-`/sporty/snapshot` (the file itself), `/sporty/tournaments`, `/sporty/list?tids=`, `/sporty/event?id=`, `/sporty/results?start&end&page` (from stored finals), `/sporty/live` (gate, 90 s reuse), `POST /sporty/book`, and `/tn/health`. Health shows the gate state (pause, count today), the snapshot's age, its match count, and the dropped ITF/doubles/simulated counts.
+`/sporty/snapshot` (the file itself), `/sporty/tournaments`, `/sporty/list?tids=`, `/sporty/event?id=`, `/sporty/results?start&end&page` (from stored finals), `/sporty/live` (Sportradar match_info, 30 s edge cache; SportyBet is not asked), `POST /sporty/book`, and `/tn/health`. Health shows the gate state (pause, count today), the snapshot's age, its match count, and the dropped ITF/doubles/simulated counts.
 
 ## Limits to know
 
@@ -107,7 +107,7 @@ The page, Auto Parlay, the closing-price sweep and the whole-slate shadow run ne
 
 ## Fast predict and the Cloudflare budget (17 Dec 2026)
 
-The whole-slate run (`.github/workflows/shadow-run.yml`, hourly) predicts every match starting within 6 h and saves each match's fetched stats to the worker (`/tn/fast`, kept until the match starts, at most 6 h). Picking that match in the app reuses them (no stats fetch, only the line snapshot); "Refresh stats" fetches fresh ones. Matches saved less than 2 h ago are skipped by the next run.
+The whole-slate run (`.github/workflows/shadow-run.yml`, hourly) predicts every match starting within 12 h and saves each match's fetched stats to the worker (`/tn/fast`, kept until the match starts, at most 6 h). Picking that match in the app reuses them (no stats fetch, only the line snapshot); "Refresh stats" fetches fresh ones. Matches saved less than 2 h ago are skipped by the next run.
 
 Worker requests a day (free plan: 100,000), estimated:
 
@@ -131,7 +131,7 @@ Typical total: well under 20,000 a day.
 ### Later the same evening: Market Lines down to four boxes
 
 - Total Sets is removed for good: no input box, no prediction, no output row, no pick. SportyBet does not offer the market,
-  so it only ever showed a projection. Picks tracked before this change still settle (the settlement code for `ts` stays).
+  so it only ever showed a projection. Picks tracked before this change are deleted, on the device and on the worker, and are never settled.
 - Game Handicap is hidden from the home-page Market Lines, like the winner and set-handicap boxes. It is still filled from
   the SportyBet snapshot, still predicted, still in the output table, and can still be picked and booked.
 - Visible boxes: Total Games | 1st Set Total Games, Player A Games | Player B Games.
@@ -143,8 +143,8 @@ Typical total: well under 20,000 a day.
   schedule stays as a backup and only one run is ever queued.
 - Nothing is stored forever:
   - tracked picks: 120 days after the match, on the device and in the worker;
-  - prediction ledger: 180 days (device and worker), at most 3000 matches on the device;
+  - prediction ledger: 365 days on the worker; 180 days on the device, at most 1.8 MB (the oldest settled rows go first);
   - fast-predict stats: deleted at kickoff;
-  - finished-match files (`finals/`): deleted after 130 days (ratings use the last 120);
+  - finished-match files (`finals/`) and served match statistics (`serve/`): deleted after 730 days (ratings use the last 120);
   - player history: last 30 matches per player, and a player with no match in a year is dropped;
   - match watch list: 2 days.

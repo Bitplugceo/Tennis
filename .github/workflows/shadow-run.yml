@@ -43,7 +43,7 @@ jobs:
           npx playwright install --with-deps chromium
       # Cloudflare's free plan allows 100,000 worker requests a day for the whole tennis account. Before each run the job
       # reads today's real count from Cloudflare's analytics (read-only, the deploy token) and skips the run at 90,000 (owner order 18 Dec 2026: 90k for background work, 10k kept for using the app),
-      # leaving the other half for the page and the worker's own 5-minute job. A run costs at most ~175 requests.
+      # so at least 10,000 (10 %) stay for the page and the worker's own 5-minute job. A run costs at most ~175 requests.
       - name: Check today's Cloudflare usage
         id: cf
         env:

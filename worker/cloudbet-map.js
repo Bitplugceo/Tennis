@@ -29,7 +29,7 @@ export function periodOf(mk, subParams, selParams) {
   return "other";
 }
 
-/* Classify one Cloudbet market key + submarket into one of the 10 tennis markets, or null. */
+/* Classify one Cloudbet market key + submarket into a tennis market key, or null: the 7 engine markets plus the removed mw, fw and ts. */
 export function classify(mk, sub, sel) {
   const k = String(mk || "").toLowerCase();
   if (!k.startsWith("tennis.")) return null;

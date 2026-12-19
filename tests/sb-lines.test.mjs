@@ -145,7 +145,7 @@ g = await G.run({ path: "a", reuseMs: 0 }); ok("gate: reuse 0 -> real request", 
 G.s.nextAt = Date.now() + 5000; g = await G.run({ path: "z", maxWaitMs: 1000 });
 ok("gate: caller that cannot wait gets busy, no request", g.gate === "busy" && calls === c1 + 1); G.s.nextAt = 0;
 mode = "limited"; g = await G.run({ path: "x" }); const c2 = calls;
-ok("gate: bizCode 19411 pauses everything for 10 min", g.gate === "limited" && G.s.pausedUntil - Date.now() > 9 * 60e3 && G.s.pausedUntil - Date.now() <= 10 * 60e3);
+ok("gate: bizCode 19411 pauses the read lane for 10 min", g.gate === "limited" && G.s.pausedUntil - Date.now() > 9 * 60e3 && G.s.pausedUntil - Date.now() <= 10 * 60e3);
 g = await G.run({ path: "y" }); ok("gate: while paused no request is sent", g.gate === "paused" && calls === c2);
 G.s.pausedUntil = 0; g = await G.run({ path: "y" }); ok("gate: second rate limit doubles the pause (20 min)", g.gate === "limited" && G.s.pauseMs === 20 * 60e3);
 G.s.pausedUntil = 0; mode = "blocked"; g = await G.run({ path: "y" }); ok("gate: CloudFront 403 'Request blocked' also pauses (40 min)", g.gate === "limited" && G.s.pauseMs === 40 * 60e3);

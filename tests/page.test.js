@@ -133,7 +133,7 @@ const CB = {
   ok(r2.picks.every((p) => p[3] > 0 && p[3] < 1), "published win probability is unconditional");
   ok(r2.out.length === r2.picks.length && r2.out.every((x) => ["win", "loss", "push"].includes(x[4])), "tracked A/B picks settle from the final: " + JSON.stringify(r2.out));
   const ghRow = r2.out.find((x) => x[0] === "gh"); if (ghRow) ok(ghRow[3] === 3 && ghRow[4] === (ghRow[1] === "A" ? "win" : "loss"), "game handicap A -1.5 with margin +3 graded correctly: " + JSON.stringify(ghRow));
-  ok(JSON.stringify(r2.g) === JSON.stringify(["loss", 19, 9, "win", null, null]), "MTB decider grading (gh A-1.5 loses at 0 margin, total 19, first set 9, sets B +1.5 (A line -1.5) wins; removed markets Total Sets and Match Winner are never graded): " + JSON.stringify(r2.g));
+  ok(JSON.stringify(r2.g) === JSON.stringify(["loss", 19, 9, "win", null, null]), "MTB decider grading (gh A-1.5 loses at a +1 margin, total 19, first set 9, sets B +1.5 (A line -1.5) wins; removed markets Total Sets and Match Winner are never graded): " + JSON.stringify(r2.g));
   ok(errors.length === 0, "page errors after manual run: " + errors.join(" | "));
 
   /* basketball-parity pages: real-price money report, closing price capture, v2 learning page, health, error page, Auto Parlay grade C, 429 cool-down */
@@ -172,7 +172,7 @@ const CB = {
     const ap = [tnApplyWorkerRow(a, { status: "win", actual: 3 }, 1), tnApplyWorkerRow(b, { status: "loss", actual: 1 }, 1), tnApplyWorkerRow(c, { status: "loss", actual: 1 }, 1), tnApplyWorkerRow(d, { status: "pending", actual: null })];
     const st = [a.resultStatus, a.actual, b.resultStatus, c.resultStatus, d.resultStatus];
     const txt = [tnV2ActualText(a), tnV2ActualText(Object.assign({}, c, { actual: -2 })), tnV2ActualText({ marketKey: "tg", actual: 21 })];
-    AppState.elo = { A: [1600, 30], B: [1500, 25] }; const elo = tnV2EloText(); AppState.elo = { A: [1600, 3], B: [1500, 25] }; const eloFew = tnV2EloText(); AppState.elo = null;
+    AppState.elo = null;
     const auto = mk({ marketKey: "tg", side: "OVER", line: 20.5, auto: true, signature: "auto|sr:match:78|tg", eventDate: Date.now() + 3600e3, eventId: "sr:match:78" });
     g_tracker.picks.unshift(auto);
     document.getElementById("trackerToggleBtn").click(); setTrackerModalView("picks"); await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)));
@@ -195,12 +195,12 @@ const CB = {
     /* ledger sync: local row pushed, worker result merged, a worker-only (AUTO) row added */
     const L0 = [{ eventId: "led-1", start: Date.now() - 5 * 3600e3, at: 2, markets: [], result: null }]; localStorage.setItem("TN_V2_LEDGER", JSON.stringify(L0));
     const sync = await tnV2LedgerSync(); const L1 = tnV2LedgerLoad(); localStorage.removeItem("TN_V2_LEDGER");
-    return { ap, st, txt, elo, eloFew, allRows, autoRows, badge, myBadge, gate, unlocked, lockDbg, sync, L1: L1.map((x) => [x.eventId, !!x.result, !!x.synced]) };
+    return { ap, st, txt, allRows, autoRows, badge, myBadge, gate, unlocked, lockDbg, sync, L1: L1.map((x) => [x.eventId, !!x.result, !!x.synced]) };
   });
   const posts = globalThis.__ledgerPosts || [];
   ok(JSON.stringify(r6.ap) === "[true,true,true,false]" && JSON.stringify(r6.st) === JSON.stringify(["win", 3, "loss", "loss", "pending"]), "worker rows settle A/B markets with the local line and side: " + JSON.stringify(r6));
   ok(r6.txt[0] === "+3 games (A)" && r6.txt[1] === "-2 sets (A)" && r6.txt[2] === "21 games", "settled score text: " + JSON.stringify(r6.txt));
-  ok(/64\.0%/.test(r6.elo) && /learner candidate "e10"/.test(r6.elo) && /not enough stored matches/.test(r6.eloFew), "Elo cross-check text: " + r6.elo);
+    /* (the Elo cross-check text was removed: Elo is a learner candidate, e10 and u10) */
   ok(r6.autoRows === 1 && r6.badge && !r6.myBadge && r6.allRows >= 1, "All / My picks / Auto filter and AUTO badge: " + JSON.stringify([r6.allRows, r6.autoRows, r6.badge, r6.myBadge]));
   ok(r6.gate && r6.unlocked, "PIN lock (basketball lock): shown when the worker is locked, held requests wait and run after the unlock, typing is never cleared, the token is stored: " + JSON.stringify({ gate: r6.gate, d: r6.lockDbg }));
   ok(r6.sync.pushed === 1 && r6.sync.results === 1 && r6.sync.pulled === 1 && !r6.sync.err, "ledger sync pushes, merges results, adds worker rows: " + JSON.stringify(r6.sync));
@@ -277,11 +277,11 @@ const CB = {
       L.push({ eventId: "t" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "gh", line: -0.5, fair1: 0.6 }],
         windows: { 10: [{ k: "gh", s1: sG, push: 0 }], s10: [{ k: "gh", s1: sS, push: 0 }] } }); } return L; };
     const run = (L) => { localStorage.setItem("TN_V2_LEDGER", JSON.stringify(L)); const w = tnV2PickWindow(), rep = tnV2LedgerReport(); localStorage.removeItem("TN_V2_LEDGER"); return { w, rep }; };
-    return { better: run(mk(0.55, 0.69, 220)), worse: run(mk(0.69, 0.9, 220)), few: run(mk(0.55, 0.69, 150)) };
+    return { better: run(mk(0.55, 0.69, 400)), /* 400: clearly above the 2.77 x match-clustered standard error bar */ worse: run(mk(0.69, 0.9, 220)), few: run(mk(0.55, 0.69, 150)) };
   });
-  ok(r4.better.w.window === 10 && r4.better.w.use === "s10" && r4.better.w.paired.s10.n === 220 && r4.better.w.paired.s10.passes, "learner switches to serve & return when it is clearly better on the same matches: " + JSON.stringify(r4.better.w.paired.s10));
+  ok(r4.better.w.window === 10 && r4.better.w.use === "s10" && r4.better.w.paired.s10.n === 400 && r4.better.w.paired.s10.passes, "learner switches to serve & return when it is clearly better on the same matches: " + JSON.stringify(r4.better.w.paired.s10));
   ok(r4.worse.w.use === "10" && r4.few.w.use === "10" && /150 of 200/.test(r4.few.w.why), "learner keeps the default when the candidate is worse or has too few: " + r4.worse.w.why + " | " + r4.few.w.why);
-  ok(r4.better.rep.length === 2 && r4.better.rep.some((r) => r.window === "s10" && r.bookN === 0) && r4.better.rep.some((r) => r.window === 10 && r.bookN === 220), "report has a row per model with the bookmaker baseline on the default");
+  ok(r4.better.rep.length === 2 && r4.better.rep.some((r) => r.window === "s10" && r.bookN === 0) && r4.better.rep.some((r) => r.window === 10 && r.bookN === 400), "report has a row per model with the bookmaker baseline on the default");
   /* noise must not switch: the candidate is the default plus +-1.2 pt noise that does not depend on the result */
   const r4n = await page.evaluate(() => { const L = []; for (let i = 0; i < 400; i++) { const aWins = i % 10 < 7; const j = (i * 7919) % 13 / 1000;
       L.push({ eventId: "n" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "gh", line: -0.5, fair1: 0.6 }], windows: { 10: [{ k: "gh", s1: 0.69, push: 0 }], r10: [{ k: "gh", s1: 0.69 + (((i * 2654435761) >>> 0) % 1000 < 500 ? 1 : -1) * j, push: 0 }] } }); }
@@ -364,12 +364,45 @@ const CB = {
     return { raw: tnFilterRecentContext(raw, target).list.length, joined: tnFilterRecentContext(joined, target).list.length, lg: joined[0] && joined[0].lg, surface: joined[0] && joined[0].surface };
   }, SRX);
   ok(r8.raw === 0, "without the join no match passes the context filter (" + JSON.stringify(r8) + ")");
-  ok(r8.joined === 10 && r8.lg === "Challenger - ATP Challenger Blumenau, Brazil Men Singles" && r8.surface === "clay", "Sportradar join: 10 context matches with category, tournament and surface " + JSON.stringify(r8));
+  ok(r8.joined === 11 && r8.lg === "Challenger - ATP Challenger Blumenau, Brazil Men Singles" && r8.surface === "clay", "Sportradar join: all 11 context matches with category, tournament and surface (loadPlayerHistory keeps the newest 10 after the time filter) " + JSON.stringify(r8));
   /* picks are not kept forever: older than 120 days -> dropped (the worker drops its copy by the same rule) */
   const kp = await page.evaluate(() => { const keep = g_tracker.picks; const D = 864e5, now = Date.now();
     g_tracker.picks = [{ signature: "k1", eventDate: now - 121 * D }, { signature: "k2", eventDate: now - 119 * D }, { signature: "k3", createdAt: now - 200 * D }, { signature: "k4" }];
     const n = tnPruneOldPicks(), left = g_tracker.picks.map((p) => p.signature).join(); g_tracker.picks = keep; return { n, left }; });
   ok(kp.n === 2 && kp.left === "k2,k4", "tracker drops picks whose match is over 120 days old: " + JSON.stringify(kp));
+  /* audit fixes (Issues 1, 60, 21, 22, 41, 27, 56, 57, 72): regression checks on the loaded page */
+  const rx = await page.evaluate(() => {
+    const out = {};
+    const pk = (mk, side, line) => ({ marketKey: mk, side, line, bo: 3, league: "ATP Doha", cat: "ATP", resultStatus: "pending" });
+    const ret = (p, sets) => { settleRetired(p, tnCountSets(sets.map((s) => s.slice()))); return p.resultStatus; };
+    out.ret = [
+      ret(pk("ft", "OVER", 9.5), [[7, 6], [1, 0]]), ret(pk("ft", "UNDER", 9.5), [[6, 2], [1, 0]]), ret(pk("ft", "OVER", 9.5), [[6, 2], [1, 0]]),
+      ret(pk("ft", "OVER", 9.5), [[5, 5]]), ret(pk("ft", "UNDER", 9.5), [[3, 2]]),
+      ret(pk("fh", "A", -1.5), [[6, 2], [1, 0]]), ret(pk("fh", "B", -1.5), [[6, 2], [1, 0]]), ret(pk("fh", "A", 2.5), [[7, 5], [0, 1]]),
+      ret(pk("fh", "A", -1.5), [[3, 2]]), ret(pk("sh", "A", 1.5), [[6, 3], [2, 1]]), ret(pk("sh", "A", -1.5), [[6, 3], [2, 1]]),
+      ret(pk("tg", "OVER", 20.5), [[6, 4], [6, 4], [1, 0]])];
+    const ms = (mk, a, b) => { const r = tnManualScoreActual({ marketKey: mk, bo: 3 }, a, b, ""); return r.ok ? r.actual : "refused"; };
+    out.man = [ms("gh", "13", "8"), ms("sh", "1", "2"), ms("ft", "7", "6"), ms("fh", "4", "6"), ms("ft", "5", "3"), ms("tg", "12", "9"), ms("pa", "12", "9"), ms("pb", "12", "9")];
+    out.manVal = tnValidateManualSettlement({ marketKey: "fh", bo: 3, line: 2.5, side: "A" }, "win", -2).ok;
+    const P = window.BBAutoParlay, base = { pick: "B +3.5", displayPick: "B +3.5", winProbability: 0.6 };
+    out.full = [P.isFullPlay(Object.assign({ marketKey: "gh", line: -3.5, displayLineUsed: -3.5 }, base)), P.isFullPlay(Object.assign({ marketKey: "gh", line: 3.5, displayLineUsed: 3.5 }, base)), P.isFullPlay(Object.assign({ marketKey: "tg", line: -1, displayLineUsed: -1 }, base))];
+    const keep = g_tracker.picks.slice();
+    const sp = (st, sig) => ({ signature: sig, eventId: "sr:match:41" + sig, marketKey: "tg", side: "OVER", line: 20.5, prob: 0.6, pushProbability: 0.1, resultStatus: st, eventDate: Date.now() - 864e5, createdAt: Date.now() - 864e5 });
+    g_tracker.picks = [sp("win", "w"), sp("loss", "l")];
+    try { const T = P.buildTrackRecord(P._t.readTrackedPicks()); out.mp = T.M.tg.mp / T.M.tg.n; } catch (e) { out.mp = "error " + e.message; }
+    g_tracker.picks = keep;
+    const fm = (c) => { const s = c.split(" ").map((x) => x.split("-").map(Number)); const r = finishMatch({ sets: s }); return r ? r.total : null; };
+    out.fin = ["6-4 4-6 8-6", "6-4 4-6 1-0", "6-4 4-6 10-8", "6-0 6-0 10-8", "6-4 10-8", "6-4 6-4 4-6 8-6", "6-4 4-6 15-9"].map(fm);
+    out.gone = ["runEngineV1", "computeModel", "evaluate", "sigm", "erf", "normCdf", "parseSeries", "TN_LOCK_REGISTRY", "configText", "TN_GOD_RETIRED", "TennisGOD",
+      "lockSection", "tnOutcomeIds", "trackerCorrelationBlock", "tnV2EloText", "tnV2Pct", "relabel", "tnPricesFor"].filter((n) => typeof window[n] !== "undefined");
+    return out;
+  });
+  ok(JSON.stringify(rx.ret) === JSON.stringify(["win", "win", "loss", "win", "void", "win", "loss", "win", "void", "win", "void", "win"]), "retirement settles decided first-set and handicap picks and voids undecided ones (Issues 1, 60): " + JSON.stringify(rx.ret));
+  ok(JSON.stringify(rx.man) === JSON.stringify([5, -1, 13, -2, "refused", 21, 12, 9]) && rx.manVal === true, "manual settlement accepts gh, sh, ft and fh with their actuals (Issue 21): " + JSON.stringify(rx.man) + " " + rx.manVal);
+  ok(JSON.stringify(rx.full) === JSON.stringify([true, true, false]), "Auto Parlay keeps negative handicap lines and still refuses a non-positive total (Issue 22): " + JSON.stringify(rx.full));
+  ok(typeof rx.mp === "number" && Math.abs(rx.mp - 0.6) < 0.001, "Auto Parlay track record uses the unconditional probability (Issue 41): " + rx.mp);
+  ok(JSON.stringify(rx.fin) === JSON.stringify([34, 21, 21, null, null, null, null]), "page final-score rule matches the worker's (Issue 64): " + JSON.stringify(rx.fin));
+  ok(rx.gone.length === 0, "retired v1, Tennis GOD and unused helpers are gone (Issues 27, 56, 72): " + rx.gone.join(","));
   await browser.close();
   console.log(`page tests: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

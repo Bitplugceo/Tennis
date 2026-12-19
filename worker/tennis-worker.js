@@ -6,7 +6,7 @@
 
    Routes (GET, JSON, CORS *):
      /health                                   build, whether the Cloudbet key is configured
-     /tn-cb/match?home=&away=&start=<ms>       find the Cloudbet event for a fixture + its 10-market lines,
+     /tn-cb/match?home=&away=&start=<ms>       find the Cloudbet event for a fixture + its market lines,
                                                oriented to Player A = `home`, Player B = `away`
      /tn-cb/event?id=<cloudbet id>&home=&away= lines for a known Cloudbet event
      /tn-cb/fixtures?date=YYYY-MM-DD           Cloudbet tennis fixtures for one UTC day

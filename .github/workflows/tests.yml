@@ -4,6 +4,9 @@ on:
     paths: ["engine/**", "worker/**", "tests/**", "tools/**", "index.html", "sw.js", "manifest.webmanifest"]
   pull_request:
   workflow_dispatch:
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -23,6 +26,8 @@ jobs:
           node tests/pool.test.mjs
           node tests/usage.test.mjs
           node tests/league-trust.test.mjs
+          node tests/lock.test.mjs
+          node tests/audit-fixes.test.mjs
       - name: Page test (headless Chromium)
         run: |
           npm i --no-save playwright@1

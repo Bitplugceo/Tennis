@@ -6,7 +6,7 @@
      1. Scoring:  point -> game -> tiebreak -> set -> match. Exact dynamic programming over every
                   reachable score, with the service order carried across sets (a tiebreak counts
                   as one game for the rotation) and every supported format.
-     2. Markets:  all 10 markets are read from the same final-scoreline distribution.
+     2. Markets:  all 7 markets are read from the same final-scoreline distribution.
      3. Strength: point probabilities from a hold-logit gap (game share, rating or Elo routes),
                   Elo engine, serve/return model, form/fatigue/H2H/layoff/age features and a
                   symmetric logistic blender. Every constant is a starting value to be tuned. */
@@ -352,7 +352,7 @@
         const sA = m.winner === "a" ? 1 : 0, w = (m.slam ? cfg.slamWeight : 1) * (m.retired ? cfg.retiredWeight : 1);
         const step = (pl, opp, s, useSurf) => {
           const n = useSurf ? pl.ns[sf] : pl.n, r = useSurf ? pl.surf[sf] : pl.r, ro = useSurf ? opp.surf[sf] : opp.r;
-          return eloK(n) * (pl.boost > 0 ? cfg.layoffK : 1) * w * (s - eloExpected(r, ro));
+          return eloK(n, cfg) * (pl.boost > 0 ? cfg.layoffK : 1) * w * (s - eloExpected(r, ro));
         };
         const dA = step(A, B, sA, false), dB = step(B, A, 1 - sA, false);
         let dAs = 0, dBs = 0; if (sf) { dAs = step(A, B, sA, true); dBs = step(B, A, 1 - sA, true); }

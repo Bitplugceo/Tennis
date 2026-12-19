@@ -22,7 +22,6 @@
 
 export const SB_MARKET_IDS = ["186", "187", "188", "189", "190", "191", "202", "203", "204"];
 export const TN_KEYS = ["tg", "gh", "pa", "pb", "sh", "ft", "fh"];
-const AB_KEYS = new Set(["gh", "sh", "fh"]);
 
 /* ---------- allowed leagues: no ITF, no doubles, no simulations; everything else is welcome ---------- */
 export function leagueBlockReason(cat, tn, home, away, source) {
@@ -64,12 +63,13 @@ export function mapMarket(m) {
     else { tnKey = "ft"; kind = "total"; line = num(spec.total); }
   }
   if (!Number.isFinite(line)) return { issue: `market ${id} ${m.specifier || ""}: no line in the specifier` };
+  if (Math.abs(line * 2 - Math.round(line * 2)) > 1e-9) return { issue: `market ${id} ${m.specifier || ""}: quarter line, not supported` };
   let a, b;
   if (kind === "hcp") { a = outcomeOf(m, ["1714"], /^home\b/i); b = outcomeOf(m, ["1715"], /^away\b/i); }
   else { a = outcomeOf(m, ["12"], /^over\b/i); b = outcomeOf(m, ["13"], /^under\b/i); }
   if (!a || !b) return { issue: `market ${id} ${m.specifier || ""}: outcomes not recognised` };
   if (kind === "hcp") { const da = descLine(a.desc), db = descLine(b.desc); if (!(Math.abs(da - line) < 1e-9 && Math.abs(db + line) < 1e-9)) return { issue: `market ${id} ${m.specifier}: outcome labels "${a.desc}" / "${b.desc}" do not match the line` }; }
-  if (kind === "total") { const da = descLine(a.desc.replace(/^over\s+/i, "(") + ")"), db = descLine(b.desc.replace(/^under\s+/i, "(") + ")"); if (!(Math.abs(da - line) < 1e-9 && Math.abs(db - line) < 1e-9)) return { issue: `market ${id} ${m.specifier}: outcome labels "${a.desc}" / "${b.desc}" do not match the line` }; }
+  if (kind === "total") { const da = descLine(String(a.desc || "").replace(/^over\s+/i, "(") + ")"), db = descLine(String(b.desc || "").replace(/^under\s+/i, "(") + ")"); if (!(Math.abs(da - line) < 1e-9 && Math.abs(db - line) < 1e-9)) return { issue: `market ${id} ${m.specifier}: outcome labels "${a.desc}" / "${b.desc}" do not match the line` }; }
   const s1 = sideOf(a, open), s2 = sideOf(b, open);
   return { tnKey, line, marketId: id, specifier: String(m.specifier || ""), s1, s2, suspended: !(s1.odds && s2.odds), favourite: Number(m.favourite) === 1, verified: true, source: "SportyBet", changedAt: Number(m.lastOddsChangeTime) || null };
 }
@@ -134,7 +134,7 @@ export function buildSnapshot(pages, meta) {
   const events = new Map(), skipped = { itf: 0, doubles: 0, simulated: 0, "not pre-match": 0, "no id": 0 }, issues = [];
   pages.forEach((body) => {
     const d = body && body.data; const tours = Array.isArray(d) ? d : (d && Array.isArray(d.tournaments) ? d.tournaments : []);
-    tours.forEach((t) => (t.events || []).forEach((e) => { const r = compactSbEvent(e, t); if (r.skip) { skipped[r.skip] = (skipped[r.skip] || 0) + 1; return; } events.set(r.ev.eventId, r.ev); r.ev.issues.forEach((x) => issues.push(r.ev.eventId + ": " + x)); }));
+    tours.forEach((t) => (t.events || []).forEach((e) => { let r; try { r = compactSbEvent(e, t); } catch (_e) { r = { skip: "malformed event" }; } /* one bad event must not stop the page */ if (r.skip) { skipped[r.skip] = (skipped[r.skip] || 0) + 1; return; } events.set(r.ev.eventId, r.ev); r.ev.issues.forEach((x) => issues.push(r.ev.eventId + ": " + x)); }));
   });
   const list = [...events.values()].sort((x, y) => x.start - y.start).map(packEvent);
   return Object.assign({ ok: true, v: 2, at: Date.now(), n: list.length, skipped, issues: issues.slice(0, 50), events: list }, meta || {});
@@ -172,7 +172,7 @@ export function mergeSnapshotPage(prev, body, pageNum, at, size) {
   const skipped = {}; Object.values(skippedBy).forEach((o) => Object.entries(o || {}).forEach(([k, v]) => { skipped[k] = (skipped[k] || 0) + v; }));
   const times = Object.values(pageAt), have = Object.keys(pageAt).length;
   return { ok: true, v: 2, at: Math.min(...times), newestAt: Math.max(...times), n: events.length, skipped, skippedBy, issues, events,
-    pages: have, nPages, pageSize, totalNum, pageAt, partial: have < nPages, partialReason: have < nPages ? "pages " + have + " of " + nPages + " read so far (one page per 5-minute run)" : null,
+    pages: have, nPages, pageSize, totalNum, pageAt, partial: have < nPages, partialReason: have < nPages ? "pages " + have + " of " + nPages + " read so far (one page per read slot: at least 10 min apart, longer while SportyBet slows the gate)" : null,
     next: pageNum >= nPages ? 1 : pageNum + 1 };
 }
 
@@ -182,4 +182,3 @@ export function sportyShape(ev) {
   return { eventId: ev.eventId, estimateStartTime: ev.start, status: 0, matchStatus: "Not start", homeTeamName: ev.h, awayTeamName: ev.a, homeTeamId: ev.hid, awayTeamId: ev.aid,
     sport: { id: "sr:sport:5", name: "Tennis", category: { id: ev.catId, name: ev.cat, tournament: { id: ev.tid, name: ev.tn } } } };
 }
-export const isAB = (k) => AB_KEYS.has(k);

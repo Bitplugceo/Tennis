@@ -4,6 +4,8 @@
    last 10 matches BEFORE it (nothing after it is ever used) give the game share, H2H comes from earlier meetings, the
    gap is converted exactly (TNEngine.gapForShareLogit) and the one scoreline distribution is scored on what happened:
    log-likelihood of the actual total games, game margin, first-set score and winner (lower "loss" is better).
+   Held-out matches use the rating gap instead, with ratings fitted on the training days only, once both players have
+   5 rated matches (the page's ratingMinN, engine/tn-app-v2.js); the grid fit on the training days keeps the game share.
 
    Grid: tau (match-day variation), n0 (game-share prior), h2hK (H2H shrinkage). The grid is fitted on every match
    except the last 30 days, then the best setting and the current constants are both scored on those held-out 30 days.
@@ -16,7 +18,7 @@
      BACKTEST_OUT=docs/BACKTEST.md node tools/backtest.mjs   also writes the report */
 import fs from "fs";
 import TNEngine from "../engine/tn-engine.js";
-import { finalOf, catStats, nameKey } from "../worker/results.js";
+import { finalOf, catStats, nameKey, fitRatings } from "../worker/results.js";
 
 export const DEFAULTS = { tau: 0.35, n0: 4, h2hK: 8 }, CURRENT = DEFAULTS; /* the engine's starting values (TN_V2) */
 export const GRID = { tau: [0.2, 0.35, 0.5, 0.65], n0: [2, 4, 8], h2hK: [4, 8, 16] };
@@ -24,10 +26,10 @@ const DAY = 864e5, HOLDOUT_DAYS = 30, MIN_PRIOR = 5, WIN = 10;
 const logit = (p) => Math.log(p / (1 - p));
 
 /* per match: what the model needs from the past (computed once, used by every grid point) */
-export function prepare(rows) {
+export function prepare(rows, cut) {
   const done = rows.map((r) => ({ r, f: finalOf(r) })).filter((x) => x.f && !x.f.mtb).sort((a, b) => a.r.t - b.r.t);
   const past = new Map(), cases = [];
-  const cats = catStats(done.map((x) => x.r)); /* category centres from the whole pool (averages only, no player data) */
+  const cats = catStats(done.filter((x) => !(x.r.t >= cut)).map((x) => x.r)); /* category centres from matches before the held-out window only */
   for (const { r, f } of done) {
     const ka = nameKey(r.h), kb = nameKey(r.a), pa = past.get(ka) || [], pb = past.get(kb) || [];
     const C = cats[r.cat] && cats[r.cat].n >= 30 ? cats[r.cat] : null; /* a thin category has no reliable centre */
@@ -35,7 +37,7 @@ export function prepare(rows) {
       const last = (list) => list.slice(-WIN);
       const sum = (list) => list.reduce((s, m) => [s[0] + m.w, s[1] + m.l], [0, 0]);
       const h2h = pa.filter((m) => m.opp === kb).slice(-5).map((m) => Math.log((m.w + 0.5) / (m.l + 0.5)));
-      cases.push({ t: r.t, cat: r.cat, C, bo: f.bestOf, A: sum(last(pa)), B: sum(last(pb)), h2h, f });
+      cases.push({ t: r.t, cat: r.cat, C, bo: f.bestOf, A: sum(last(pa)), B: sum(last(pb)), h2h, f, ka, kb });
     }
     const add = (k, w, l, opp) => { const L = past.get(k) || []; L.push({ w, l, opp }); past.set(k, L); };
     add(ka, f.gA, f.gB, kb); add(kb, f.gB, f.gA, ka);
@@ -61,7 +63,7 @@ export function losses(cases, P) {
   const out = [];
   for (const x of cases) {
     const share = (g) => (g[0] + P.n0 * 6) / (g[0] + g[1] + P.n0 * 12), sA = share(x.A), sB = share(x.B);
-    let xg = logit(sA) - logit(sB);
+    let xg = x.rg !== undefined ? x.rg : logit(sA) - logit(sB); /* the page's input: the rating gap once both players are rated (engine/tn-app-v2.js lines 113-115) */
     if (x.h2h.length) xg += x.h2h.reduce((s, y) => s + (y - xg), 0) / (x.h2h.length + P.h2hK);
     const v = (g, s) => 1 / ((g[0] + g[1] + P.n0 * 12) * s * (1 - s)), seX = Math.sqrt(v(x.A, sA) + v(x.B, sB));
     const c = cal(x.C).c, d = TNEngine.gapForShareLogit(c, xg), seD = seX / Math.max(0.2, TNEngine.shareSlope(c, d));
@@ -79,8 +81,10 @@ export function paired(cases, A, B) {
 }
 export function run(rows, now, currentIn) {
   const CURRENT = currentIn || DEFAULTS;
-  const cases = prepare(rows), cut = (now || Date.now()) - HOLDOUT_DAYS * DAY;
+  const cut = (now || Date.now()) - HOLDOUT_DAYS * DAY, cases = prepare(rows, cut);
   const train = cases.filter((x) => x.t < cut), hold = cases.filter((x) => x.t >= cut);
+  const RT = {}; Object.entries(fitRatings(rows.filter((r) => r.t < cut))).forEach(([nm, v]) => { RT[nameKey(nm)] = v; }); /* ratings from the training days only, keyed as tools/pool-fit.mjs keys them */
+  hold.forEach((x) => { const a = RT[x.ka], b = RT[x.kb]; if (a && b && a[1] >= 5 && b[1] >= 5) x.rg = a[0] - b[0]; }); /* ratingMinN 5, as the page */
   const grid = []; GRID.tau.forEach((tau) => GRID.n0.forEach((n0) => GRID.h2hK.forEach((h2hK) => grid.push({ tau, n0, h2hK }))));
   const fitted = grid.map((P) => ({ P, train: score(train, P) })).filter((x) => x.train !== null).sort((a, b) => a.train - b.train);
   const best = fitted[0] ? fitted[0].P : null;
@@ -96,9 +100,10 @@ export function run(rows, now, currentIn) {
 }
 export function report(res) {
   const f = (x) => (x === null || x === undefined ? "—" : x.toFixed(4));
-  return `# Tennis strength backtest\n\nGenerated ${res.at} by tools/backtest.mjs from the Sportradar pool (chronological: each match only sees matches before it).\n\n` +
+  return `# Tennis strength backtest\n\nGenerated ${res.at} by tools/backtest.mjs from the Sportradar pool (player form and H2H use only earlier matches; category centres use only matches before the held-out ${HOLDOUT_DAYS} days).\n\n` +
     `Matches scored: ${res.cases} (training ${res.train}, held-out last ${HOLDOUT_DAYS} days ${res.holdout}).\n` +
-    `Score: mean negative log-likelihood of total games, game margin, first-set score and winner (lower is better).\n\n` +
+    `Score: mean negative log-likelihood of total games, game margin, first-set score and winner (lower is better).\n` +
+    `Not modelled: the page's optional surface and recency weighting (engine/tn-app-v2.js tnV2Strength).\n\n` +
     `| Setting | tau | n0 | h2hK | training | held-out |\n|---|---|---|---|---|---|\n` +
     `| current${res.current === DEFAULTS ? "" : " (applied earlier)"} | ${res.current.tau} | ${res.current.n0} | ${res.current.h2hK} | ${f(res.trainCurrent)} | ${f(res.holdCurrent)} |\n` +
     (res.best ? `| best on training | ${res.best.tau} | ${res.best.n0} | ${res.best.h2hK} | ${f(res.trainBest)} | ${f(res.holdBest)} |\n` : "") +
@@ -113,7 +118,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const fetch = (u, o) => nf(LOCK && u.indexOf("/lock/v1/") < 0 ? u + (u.indexOf("?") >= 0 ? "&" : "?") + "lk=" + encodeURIComponent(LOCK) : u, o);
     if (process.argv[2]) rows = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).rows;
     else {
-      const r = await fetch(W + "/tn/pool"); rows = (await r.json()).rows || [];
+      const r = await fetch(W + "/tn/pool"), j = await r.json().catch(() => null);
+      if (!r.ok || !j || !Array.isArray(j.rows)) throw new Error("pool read failed: HTTP " + r.status + (j && j.error ? " " + j.error : "")); /* exit 1: no report is written or committed */
+      rows = j.rows;
       /* the constants the page uses now (a setting applied by an earlier run, else the engine's starting values) */
       try { const j = await (await fetch(W + "/tn/ratings?names=")).json(); if (j && j.params) live = { tau: j.params.tau, n0: j.params.n0, h2hK: j.params.h2hK }; } catch (_e) { live = null; }
     }
