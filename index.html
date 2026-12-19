@@ -10186,6 +10186,9 @@ body.dark-mode #apAllTbl td.apSt-pending,html.dark-mode #apAllTbl td.apSt-pendin
     var off = keyToOffset(g.dayKey);
     if (!isFinite(off) || off < 0) { g.status = "gone"; return; }
     if (hasStarted(g)) { g.status = "gone"; return; }
+    var _tracked = null; try { _tracked = trackedPicksFor(g); } catch (_eTr) { _tracked = null; }
+    if (_tracked) { g.src = "tracked"; finishGame(g, _tracked.picks, _tracked.meta); return; } /* AP-REUSE-TRACKED-V1: already predicted */
+    g.src = "";
     /* >> TN-JS-0402 | IIFE > if-block: !hasFixture(g.league, g.value) | 4 lines */
     if (!hasFixture(g.league, g.value)) {
       await ensureFixtures(g.league, off, true);
@@ -10232,6 +10235,12 @@ body.dark-mode #apAllTbl td.apSt-pending,html.dark-mode #apAllTbl td.apSt-pendin
       var rt = $("results"), txt = rt && rt.textContent ? rt.textContent.replace(/\s+/g, " ").trim().slice(0, 160) : "";
       g.status = "nodata"; g.err = txt || "Engine returned no result"; g.at = Date.now(); return;
     }
+    finishGame(g, picks, meta);
+  }
+  /* AP-REUSE-TRACKED-V1 19 Dec 2026 (owner: "no need for it to start predicting all over again if the games have already
+     been predicted and already in tracked picks ... it will just fill the current auto parlay table with them"). The end
+     of a game's prediction is shared by a fresh engine run and a game taken from Tracked Picks. */
+  function finishGame(g, picks, meta) {
     var res = bestOfGame(picks, meta);
     g.at = Date.now(); g.err = ""; g.eventId = String(meta.eventId || g.value || "");
     if (meta.eventDate && !g.eventDate) g.eventDate = String(meta.eventDate);
@@ -10262,6 +10271,32 @@ body.dark-mode #apAllTbl td.apSt-pending,html.dark-mode #apAllTbl td.apSt-pendin
       g.alts = [];
     }
   }
+  /* the game's picks already in Tracked Picks (pending, not started), latest row per market; null = predict as before */
+  function trackedPicksFor(g) {
+    var rows = typeof g_tracker !== "undefined" && g_tracker && Array.isArray(g_tracker.picks) ? g_tracker.picks : []; if (!rows.length || !g) return null;
+    var tn = function (v) { return String(v == null ? "" : v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim(); };
+    var ids = [g.value, g.eventId, g.sbId].map(function (v) { return String(v == null ? "" : v).trim(); }).filter(Boolean);
+    var ko = startMs(g), h = tn(g.home), a = tn(g.away), byMk = {};
+    rows.forEach(function (p) {
+      if (!p || p.lean || String(p.resultStatus || "pending").toLowerCase() !== "pending") return;
+      var same = ids.indexOf(String(p.eventId || "")) >= 0;
+      if (!same && h && a) { var t = Number(p.eventDate) || Date.parse(String(p.eventDate || "")); same = tn(p.homeTeam) === h && tn(p.awayTeam) === a && isFinite(ko) && isFinite(t) && Math.abs(t - ko) < 6 * 3600e3; }
+      if (!same) return;
+      var at = Number(p.createdAt) || Date.parse(String(p.createdAt || "")) || 0, mk = String(p.marketKey || "");
+      if (!byMk[mk] || at >= byMk[mk].at) byMk[mk] = { p: p, at: at };
+    });
+    var keys = Object.keys(byMk); if (!keys.length) return null;
+    var first = byMk[keys[0]].p, t0 = Number(first.eventDate) || Date.parse(String(first.eventDate || ""));
+    if (isFinite(t0) && t0 <= Date.now()) return null;
+    var picks = keys.map(function (k) {
+      var t = byMk[k].p, txt = String(t.displayPick || t.pick || "").trim();
+      return Object.assign({}, t, { name: t.marketName || t.market || t.name || String(t.marketKey || "").toUpperCase(), pick: txt, displayPick: txt,
+        winProbability: fin(t.winProbability) ? Number(t.winProbability) : fin(t.prob) ? Number(t.prob) : NaN,
+        confidenceDisplay: t.confidenceDisplay || t.grade || t.confidence || "", marketPrice: fin(t.marketPrice) ? t.marketPrice : t.odds, fromTracked: true });
+    });
+    return { picks: picks, meta: { eventId: String(g.value || first.eventId || ""), homeTeam: first.homeTeam || g.home, awayTeam: first.awayTeam || g.away, eventDate: first.eventDate } };
+  }
+
   /* >> TN-JS-0410 | IIFE > function pendingFor | 6 lines */
   /* ===== [TN-AUDIT-SECTION 00952] JS | AREA=AUTO-PARLAY | CALC=NO | nested function pendingFor ===== */
   function pendingFor(dk) {
