@@ -6251,7 +6251,9 @@ function explainDetails(p, C, nameA, nameB) {
 /* >> TN-JS-0235 | function tnBookSel | 2 lines */
 /* ===== [TN-AUDIT-SECTION 00669] JS | AREA=TRACKER-SETTLEMENT-STORAGE | CALC=YES | function tnPublishPicks ===== */
 /* BOOK: exact SportyBet selection behind a priced pick (event + market + specifier + outcome), used by Auto Parlay "Book on SportyBet". Never invented: null when any part is unknown. */
-function tnBookSel(r, f) { try { if (!r || !f) return null; /* [TN-NOPRICE-BOOK-V1] owner 18 Dec 2026: a SportyBet line with no price still books (no line = no play) */ const m = AppState.lineMeta && AppState.lineMeta[r.marketKey]; const sb = m && m.sb;
+function tnBookSel(r, f) { try { if (!r || !f) return null; /* [TN-NOPRICE-BOOK-V1] owner 18 Dec 2026: a SportyBet line with no price still books (no line = no play) */ const m = AppState.lineMeta && AppState.lineMeta[r.marketKey]; const sb0 = m && m.sb;
+  /* [TN-BUFFER-LINE-V1] a buffered pick books its own listed alt line */
+  const sb = sb0 && r.bufferSb && Number(r.bufferSb.line) === Number(r.line) ? Object.assign({}, sb0, r.bufferSb) : sb0;
   if (!sb || String(sb.eventId) !== String(f.eventId) || !sb.marketId) return null;
   if (sb.line != null && !(Number(r.line) === Number(sb.line))) return null; /* a typed line is not the SportyBet selection */
   if (!r.priced && sb.line == null) return null; /* unpriced: only when the SportyBet line itself is known and equal */
@@ -8176,6 +8178,57 @@ function tnV2Evaluate(M, inputs, conf, calib) {
 }
 
 
+/* ---------------- [TN-BUFFER-LINE-V1] buffer (alt) line ----------------
+   Owner order 19 Dec 2026 (lowest price confirmed at 1.55): an Over/Under pick moves up to 2 listed SportyBet lines toward
+   its safe side (Over -> lower line, Under -> higher line). Each alt line is priced again with its OWN SportyBet odds
+   (never interpolated); the farthest line that is still a play on the same side, with that side's price 1.55 or more,
+   is used. A single listed line, a missing price or a lost edge keeps the main line. Grade, tracking, booking and
+   settlement use the adjusted line; midLine / midPick / midDiff keep the main line for learning. */
+const TN_BUFFER_MAX_STEPS = 2, TN_BUFFER_MIN_PRICE = 1.55, TN_BUFFER_KEYS = new Set(["tg", "pa", "pb", "ft"]);
+function tnBufferLadder(k) {
+  const raw = window.__bbSportyRaw, f = AppState.fixture, meta = (AppState.lineMeta || {})[k], sb = meta && meta.sb;
+  if (!raw || !f || !sb || String(raw.eventId) !== String(f.eventId) || String(sb.eventId) !== String(f.eventId)) return null;
+  const seen = new Set(), out = [];
+  (raw.sbAll || []).forEach((L) => {
+    if (!L || L.tnKey !== k || String(L.marketId) !== String(sb.marketId) || L.suspended) return;
+    const ln = Number(L.line); if (!Number.isFinite(ln) || seen.has(ln)) return;
+    const o1 = Number(L.s1 && L.s1.odds), o2 = Number(L.s2 && L.s2.odds);
+    if (!(o1 > 1) || !(o2 > 1)) return;
+    seen.add(ln); out.push({ line: ln, o1, o2, specifier: String(L.specifier || ""), oid1: String(L.s1.outcomeId), oid2: String(L.s2.outcomeId) });
+  });
+  out.sort((a, b) => a.line - b.line);
+  return { sb, ladder: out };
+}
+function tnBufferCandidates(ladder, mainLine, side, maxSteps, minPrice) {
+  const out = [], rows = (ladder || []).filter((x) => x && Number.isFinite(Number(x.line))).slice().sort((a, b) => a.line - b.line);
+  if (rows.length < 2 || (side !== "OVER" && side !== "UNDER")) return out;
+  const i0 = rows.findIndex((x) => Math.abs(Number(x.line) - Number(mainLine)) < 1e-6); if (i0 < 0) return out;
+  for (let k = 1; k <= maxSteps; k++) {
+    const r = rows[side === "OVER" ? i0 - k : i0 + k]; if (!r) break;
+    const pr = Number(side === "OVER" ? r.o1 : r.o2); if (!(Number.isFinite(pr) && pr >= minPrice)) break;
+    out.push(Object.assign({ price: pr, steps: k }, r));
+  }
+  return out;
+}
+function tnV2BufferRows(rows, M, inputs, conf, calib) {
+  (rows || []).forEach((row, idx) => {
+    if (!row || !TN_BUFFER_KEYS.has(row.marketKey) || row.pick === "NO PLAY" || (row.side !== "OVER" && row.side !== "UNDER")) return;
+    const L = tnBufferLadder(row.marketKey); if (!L || Number(L.sb.line) !== Number(row.line)) return;
+    const cands = tnBufferCandidates(L.ladder, row.line, row.side, TN_BUFFER_MAX_STEPS, TN_BUFFER_MIN_PRICE);
+    for (let i = cands.length - 1; i >= 0; i--) {
+      const c = cands[i], alt = Object.assign({}, inputs);
+      alt[row.marketKey] = Object.assign({}, inputs[row.marketKey], { line: c.line, o1: c.o1, o2: c.o2 });
+      const r2 = tnV2Evaluate(M, alt, conf, calib).find((x) => x.marketKey === row.marketKey);
+      if (!r2 || r2.pick === "NO PLAY" || r2.side !== row.side) continue;
+      Object.assign(r2, { midLine: row.line, midPick: row.pick, midDiff: row.diff, midOdds: row.odds, bufferSteps: c.steps, bufferPrice: c.price,
+        bufferSb: { marketId: String(L.sb.marketId), specifier: c.specifier, line: c.line, o1: c.oid1, o2: c.oid2 }, bufferVersion: "TN-BUFFER-LINE-V1" });
+      rows[idx] = r2;
+      return;
+    }
+  });
+  return rows;
+}
+
 /* ---------------- run ---------------- */
 let g_tnV2Last = null;
 /* ---------------- [TN-MODE-V1] Normal / Hard / Strong + same-market H2H qualification ----------------
@@ -8275,6 +8328,8 @@ function tnV2RunEngine() {
   const sigR = sel.sigR, D = dists[use], M = TNEngine.marginals(D);
   const conf = tnV2Confidence(st, C, format), inputs = tnV2ReadInputs();
   const CB = tnV2Calibration(use), rows = tnV2Evaluate(M, inputs, conf, CB.use);
+  const rowsMain = rows.slice(); /* [TN-BUFFER-LINE-V1] the learning ledger stays on the main line (its window probabilities are main-line) */
+  try { tnV2BufferRows(rows, M, inputs, conf, CB.use); } catch (_bufE) { console.warn("[TN-BUFFER-LINE-V1]", _bufE); }
   const pts = sel.pts || TNEngine.pointsFromGap(sel.c, sel.d);
   const byWindow = {};
   const probsOf = (Dx) => tnV2Evaluate(TNEngine.marginals(Dx), inputs, conf).map((r) => ({ k: r.marketKey, s1: r.eval.model ? r.eval.model.s1 : null, push: r.eval.model ? r.eval.model.push : null, proj: r.proj }));
@@ -8288,9 +8343,9 @@ function tnV2RunEngine() {
   /* [TN-SB-ONLY-MARKETS] owner order 18 Dec 2026: a market SportyBet does not offer for this match (no line) is not
      predicted or shown at all (e.g. no Set Handicap line = no Set Handicap row). The ledger still logs the model. */
   const offered = rows.filter((r) => !(r.line === null && /No bookmaker line/.test(String(r.reason || ""))));
-  if (!offered.length) { tnV2LedgerRecord(lg, nameA, nameB, model, rows, inputs); return stop("SportyBet offers no lines for this match yet, so nothing is predicted. Lines come from the SportyBet snapshot (refreshed every 10-20 minutes)."); }
+  if (!offered.length) { tnV2LedgerRecord(lg, nameA, nameB, model, rowsMain, inputs); return stop("SportyBet offers no lines for this match yet, so nothing is predicted. Lines come from the SportyBet snapshot (refreshed every 10-20 minutes)."); }
   tnV2RenderRows(table, offered, lg, nameA, nameB, model);
-  tnV2LedgerRecord(lg, nameA, nameB, model, rows, inputs);
+  tnV2LedgerRecord(lg, nameA, nameB, model, rowsMain, inputs);
   setTimeout(() => { try { table.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (_e) {} }, 300);
 }
 const tnV2Pct = (p) => (p === null || p === undefined || !Number.isFinite(p) ? "–" : (p * 100).toFixed(1) + "%");
