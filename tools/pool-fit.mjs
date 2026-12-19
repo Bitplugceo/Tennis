@@ -38,7 +38,7 @@ export function mergePool(oldRows, addRows, now) {
       fatigue: { n, g: {b, se, use}, m: {b, se, use} }, ids: {competitorId: nameKey}, cats, matches, from } */
 export function fitPool(rows, now) {
   const t0 = now || Date.now();
-  const singles = rows.filter((r) => !isDoubles(r.h, r.a) && !isSimulated(r.cat) && finalOf(r));
+  const singles = rows.filter((r) => !isDoubles(r.h, r.a) && !isSimulated(r.cat) && leagueAllowed(r.cat, r.tn, r.h, r.a) && finalOf(r)); /* ITF, doubles and simulations never reach ratings or Elo (as the worker's finals fit) */
   const ratings = {}; Object.entries(fitRatings(singles)).forEach(([nm, v]) => { ratings[nameKey(nm)] = v; });
   const ids = {}; singles.forEach((r) => { if (r.hid) ids[r.hid] = nameKey(r.h); if (r.aid) ids[r.aid] = nameKey(r.a); });
   const elo = {}, pools = new Map();
@@ -53,7 +53,7 @@ export function fitPool(rows, now) {
       const la = loadOf(seen.get(ka), r.t), lb = loadOf(seen.get(kb), r.t);
       fat.push({ off: logit(TNEngine.eloExpected(ra.r, rb.r)), g: (la.g7 - lb.g7) / 10, m: la.m3 - lb.m3, y: f.sa > f.sb ? 1 : 0 });
     }
-    try { P.update({ t: r.t, a: ka, b: kb, winner: f.sa > f.sb ? "a" : "b", surface: surfaceOf(r.ground), level: levelOf(r.cat), slam: false, retired: false, walkover: false }); } catch (_e) { /* equal times out of order */ }
+    try { P.update({ t: r.t, a: ka, b: kb, winner: f.sa > f.sb ? "a" : "b", surface: surfaceOf(r.ground), level: levelOf(r.cat), slam: /(australian open|french open|roland garros|us open|wimbledon)/i.test(String(r.tn || "")) && !/qualif/i.test(String(r.tn || "")), walkover: false }); } catch (_e) { /* a row earlier than the last one processed: skip (retirements never get here: finalOf keeps only Ended matches) */ }
     const games = gamesOf(r.g); [ka, kb].forEach((k) => { if (!seen.has(k)) seen.set(k, []); seen.get(k).push({ t: r.t, games }); });
   });
   pools.forEach((P) => P.players.forEach((pl, id) => {

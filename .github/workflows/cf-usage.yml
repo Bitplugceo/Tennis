@@ -6,6 +6,9 @@ name: Cloudflare usage (tennis account)
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   usage:
     runs-on: ubuntu-latest

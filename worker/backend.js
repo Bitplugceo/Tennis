@@ -1,12 +1,12 @@
 /* The tennis data backend that the old tennis-engine worker used to provide (that worker is gone: every route
    answers Cloudflare error 1042). Same response shapes the page already reads:
 
-     /sporty/snapshot               the SportyBet line snapshot (whole slate, 9 markets, packed; see sb-lines.js)
+     /sporty/snapshot               the SportyBet line snapshot (whole slate, 7 markets, packed; see sb-lines.js)
      /sporty/tournaments            [{id, name: "Category - Tournament", cat, n}]       (from the snapshot)
      /sporty/list?tids=a,b          {tournaments:[...]} not-started events of those tournaments (from the snapshot)
      /sporty/event?id=sr:match:N    one snapshot event in SportyBet shape + its packed lines (data.tn)
      /sporty/results?start&end&page stored finals in eventResultList shape (no SportyBet request)
-     /sporty/live                   in-play rows of eventResultList, status set to 1 (gate, 90 s reuse)
+     /sporty/live                   in-play scores from Sportradar match_info (30 s edge cache; SportyBet is not asked)
      POST /sporty/book {selections} one booking code through the gate (PIN token needed when a PIN is set)
      /sr/gismo/<path>               Sportradar gismo pass-through (cached)
      /tn/health                     store, gate, snapshot and collector status
@@ -17,10 +17,13 @@
      /tn/cats                       per-category stats from stored finals (only categories with >= 150 matches)
      /tn/ratings?names=A|B&ids=a|b  {rows:{name:[rating, matches]}, elo:{name:[elo, matches]}, eloS:{name:[hard,n,clay,n,grass,n]}, fatigue, params, at}
      /tn/history?name=&id=          {rows:[{id, t, lg, h, a, hid, aid, s, gender, bestOf}]} newest first
-     /lock/v1/check?pin=            PIN gate (only when the TN_ENGINE_PIN secret is set)
+     /tn/pool        GET            the Sportradar ratings pool {rows}   POST ?part=derived|params from tools/pool-fit.mjs and the backtest
+     /tn/serve?ids=<match id>@<start ms>,...  serve and return statistics of finished matches (at most 40)
+     POST /tn/cron                  one cron pass on demand (write-protected, writeAllowed)
+     /lock/v1/check?token=          PIN gate (only when the TN_ENGINE_PIN secret is set)
 
    Cron (every 5 min, at most one SportyBet request, 10 min apart): line snapshot pages, then finals; settles picks and ledger every 10 min from stored finals or Sportradar
-   rows from validated finals; hourly backfill older finals; every 2 hours rebuild category stats + ratings + Elo.
+   rows from validated finals; every 2 hours rebuild category stats + ratings + Elo.
    ITF, doubles and Simulated Reality are dropped everywhere (sb-lines.js leagueBlockReason). */
 import TNEngine from "../engine/tn-engine.js";
 import { refreshSnapshot, SNAPSHOT_KEY, loadSnapshot, loadSnapshotText, bookSelections, cleanSelections, edgeGet, edgePut, SPORT } from "./sporty.js";
@@ -49,8 +52,8 @@ import { TN_LOCK } from "./lock-instance.js";
 export async function writeAllowed(request, env) { return TN_LOCK.allowed(request, env); }
 
 /* ---------------- SportyBet routes ----------------
-   Nothing here calls SportyBet except /sporty/live (at most once per 90 s for everyone, through the gate) and
-   /sporty/book (one POST per booking, through the gate). Fixtures, leagues and lines all come from the snapshot
+   Nothing here calls SportyBet except /sporty/book (one POST per booking, through the gate);
+   /sporty/live reads Sportradar match_info. Fixtures, leagues and lines all come from the snapshot
    the cron stores every 5 minutes; results come from the finals the cron stores. */
 function snapEvents(snap) { return (snap && Array.isArray(snap.events)) ? snap.events : []; }
 function groupTournaments(events) {
@@ -172,16 +175,17 @@ async function picksRoute(request, url, env, json) {
   const picks = Array.isArray(body && body.picks) ? body.picks : null;
   if (!picks || !picks.length || picks.length > 200) return json({ ok: false, error: "picks_array_required" }, 400);
   const bad = picks.findIndex((p) => !pickValid(p)); if (bad >= 0) return json({ ok: false, error: "invalid_pick", index: bad }, 400);
-  let added = 0, updated = 0;
+  const outcome = new Map(); /* the last outcome per row: update() runs the callback again on every retry (worker/store.js lines 22-24) */
   const cut = Date.now() - PICKS_KEEP_DAYS * DAY;
   const dropped = picks.filter((p) => REMOVED_MARKETS.has(p.marketKey)).length;
   const incoming = picks.filter((p) => Number(p.eventDate) >= cut && !REMOVED_MARKETS.has(p.marketKey)).map((p) => { const clean = JSON.parse(JSON.stringify(p)); delete clean.synced; delete clean.syncFail; return { sig: p.signature, p: clean }; });
   await writeRows(env, PK.kind, incoming, PK.key, PK.time, (ex, r) => {
-    if (!ex) { added++; return { sig: r.sig, status: "pending", actual: null, settled: 0, p: r.p, at: Date.now() }; }
+    if (!ex) { outcome.set(r.sig, "added"); return { sig: r.sig, status: "pending", actual: null, settled: 0, p: r.p, at: Date.now() }; }
     if (!sameBet(ex.p, r.p)) { ex.status = "pending"; ex.actual = null; ex.settled = 0; ex.note = "re-run changed the bet"; }
-    ex.p = r.p; ex.at = Date.now(); updated++; return ex;
+    ex.p = r.p; ex.at = Date.now(); outcome.set(r.sig, "updated"); return ex;
   });
-  return json({ ok: true, added, updated, dropped });
+  const added = [...outcome.values()].filter((v) => v === "added").length;
+  return json({ ok: true, added, updated: outcome.size - added, dropped });
 }
 
 /* ---------------- fast predict (basketball BB-FAST-REPREDICT parity) ----------------
@@ -230,13 +234,13 @@ async function ledgerRoute(request, url, env, json) {
   const rows = Array.isArray(body && body.rows) ? body.rows : null;
   if (!rows || !rows.length || rows.length > 500) return json({ ok: false, error: "rows_array_required" }, 400);
   if (rows.some((r) => !r || typeof r.eventId !== "string" || !Number.isFinite(Number(r.start)) || !Array.isArray(r.markets))) return json({ ok: false, error: "invalid_row" }, 400);
-  let n = 0;
+  const stored = new Set(); /* the last outcome per row, as in picksRoute */
   await writeRows(env, LG.kind, rows.map((r) => { const clean = stripLedgerRow(JSON.parse(JSON.stringify(r))); delete clean.synced; return clean; }), LG.key, LG.time, (ex, clean) => {
     if (ex && ex.result) { if (!clean.result) clean.result = ex.result; }
-    if (ex && Number(ex.at) > Number(clean.at) && !(clean.result && !ex.result)) return undefined; /* keep the newer prematch record */
-    n++; return clean;
+    if (ex && Number(ex.at) > Number(clean.at) && !(clean.result && !ex.result)) { stored.delete(clean.eventId); return undefined; } /* keep the newer prematch record */
+    stored.add(clean.eventId); return clean;
   });
-  return json({ ok: true, stored: n });
+  return json({ ok: true, stored: stored.size });
 }
 
 /* ---------------- stored finals ---------------- */
@@ -276,7 +280,7 @@ const daysAround = (t) => [utcDay(t - DAY), utcDay(t), utcDay(t + DAY)];
 
 const SR_PER_PASS = 15;
 export async function settleStored(env) {
-  const memo = new Map(); const now = Date.now(); let picks = 0, ledger = 0;
+  const memo = new Map(); const now = Date.now(); const settledSigs = new Set(), resultIds = new Set(); /* the last outcome per row: a retried update() runs the callbacks again */
   const pending = (await readRange(env, PK.kind, now - 7 * DAY, now, PK.key, PK.at)).filter((x) => x.status === "pending" && keptPick(x) && Number(x.p && x.p.eventDate) < now - 30 * 60e3 && Number(x.p.eventDate) > now - 7 * DAY);
   const verdicts = new Map();
   /* a stored SportyBet final first; otherwise Sportradar match_info (final within ~1 min of the last point),
@@ -284,12 +288,12 @@ export async function settleStored(env) {
   let srLeft = SR_PER_PASS, srUsed = 0; const srRows = new Map();
   const srRow = async (id) => { if (srRows.has(id)) return srRows.get(id); if (srLeft <= 0) return null; srLeft--; srUsed++; const r = srRowOf(await srMatch(id, 600), id); srRows.set(id, r); return r; };
   for (const x of pending) { const rows = await loadDays(env, daysAround(Number(x.p.eventDate)), memo); const row = rows.get(x.p.eventId) || (Number(x.p.eventDate) < now - 45 * 60e3 ? await srRow(x.p.eventId) : null); const s = settleFromRow(x.p, row); if (s) verdicts.set(x.sig, s); }
-  if (verdicts.size) await writeRows(env, PK.kind, pending.filter((x) => verdicts.has(x.sig)), PK.key, PK.time, (r) => { const s = verdicts.get(r && r.sig); if (!r || !s || r.status !== "pending") return undefined; r.status = s.status; r.actual = s.actual; r.settled = Date.now(); r.note = s.note; r.by = "worker"; picks++; return r; });
+  if (verdicts.size) await writeRows(env, PK.kind, pending.filter((x) => verdicts.has(x.sig)), PK.key, PK.time, (r, x) => { const s = verdicts.get(x.sig); if (!r || !s || r.status !== "pending") { settledSigs.delete(x.sig); return undefined; } r.status = s.status; r.actual = s.actual; r.settled = Date.now(); r.note = s.note; r.by = "worker"; settledSigs.add(x.sig); return r; });
   const open = (await readRange(env, LG.kind, now - 7 * DAY, now, LG.key, LG.at)).filter((x) => !x.result && Number(x.start) < now - 45 * 60e3 && Number(x.start) > now - 7 * DAY);
   const results = new Map();
   for (const x of open) { const rows = await loadDays(env, daysAround(Number(x.start)), memo); const r = ledgerResultOf(rows.get(x.eventId) || await srRow(x.eventId)); if (r) results.set(x.eventId, r); }
-  if (results.size) await writeRows(env, LG.kind, open.filter((x) => results.has(x.eventId)), LG.key, LG.time, (r) => { if (!r || r.result) return undefined; r.result = results.get(r.eventId); ledger++; return r; });
-  return { picks, ledger, pendingChecked: pending.length, ledgerChecked: open.length, sportradar: srUsed };
+  if (results.size) await writeRows(env, LG.kind, open.filter((x) => results.has(x.eventId)), LG.key, LG.time, (r, x) => { if (!r || r.result) { resultIds.delete(x.eventId); return undefined; } r.result = results.get(r.eventId); resultIds.add(x.eventId); return r; });
+  return { picks: settledSigs.size, ledger: resultIds.size, pendingChecked: pending.length, ledgerChecked: open.length, sportradar: srUsed };
 }
 
 export function prunePlayers(p, now) { const cut = now - PLAYER_KEEP_DAYS * DAY; let n = 0; Object.keys(p).forEach((k) => { const a = p[k]; if (!Array.isArray(a) || !a.length || !(Math.max(...a.map((x) => Number(x && x.t) || 0)) >= cut)) { delete p[k]; n++; } }); return n; }
@@ -311,7 +315,7 @@ export async function rebuildDerived(env) {
   const elo = {}; const pools = new Map();
   rows.filter((r) => !isDoubles(r.h, r.a) && !isSimulated(r.cat)).map((r) => ({ r, f: finalOf(r) })).filter((x) => x.f).sort((a, b) => a.r.t - b.r.t).forEach(({ r, f }) => {
     const g = genderOf(r.cat, r.tn) || "x"; if (!pools.has(g)) pools.set(g, TNEngine.createEloPool()); const P = pools.get(g);
-    try { P.update({ t: r.t, a: nameKey(r.h), b: nameKey(r.a), winner: f.sa > f.sb ? "a" : "b", level: levelOf(r.cat), slam: false, retired: false, walkover: false }); } catch (_e) { /* equal timestamps out of order: skip */ }
+    try { P.update({ t: r.t, a: nameKey(r.h), b: nameKey(r.a), winner: f.sa > f.sb ? "a" : "b", level: levelOf(r.cat), slam: /(australian open|french open|roland garros|us open|wimbledon)/i.test(String(r.tn || "")) && !/qualif/i.test(String(r.tn || "")), walkover: false }); } catch (_e) { /* a row earlier than the last one processed: skip (retirements never get here: finalOf keeps only Ended matches) */ }
   });
   pools.forEach((P) => P.players.forEach((pl, id) => { elo[id] = [Math.round(pl.r * 10) / 10, pl.n]; }));
   const derived = { at: Date.now(), days: keys.length, from: keys.length ? keys[0].slice(7, 17) : null, matches: rows.length, cats, ratings, elo, ids };
@@ -491,7 +495,7 @@ export async function backendRoute(request, url, env, ctx, json) {
     const names = String(url.searchParams.get("names") || "").split("|").map((x) => x.trim()).slice(0, 20);
     const ids = String(url.searchParams.get("ids") || "").split("|").map((x) => x.trim()).slice(0, 20);
     /* the pool ratings (Sportradar histories, 365 days; ratings/NN.json shards) first, the worker's own finals second */
-    const d = hasStore(env) ? await derived(env) : null; const rows = {}, elo = {}, eloS = {}, shards = new Map(); let fromPool = 0;
+    const d = hasStore(env) ? await derived(env) : null; const rows = {}, elo = {}, eloS = {}, shards = new Map(); let fromPool = 0; const fin = {}, finElo = {}; /* finals-fit answers, used only when no name is in the pool */
     const shard = async (k) => { const n = shardOf(k); if (!shards.has(n)) shards.set(n, hasStore(env) ? (await getJson(env, "ratings/" + n + ".json", null)).value : null); return shards.get(n); };
     const pm = hasStore(env) ? (await getJson(env, "pool-meta.json", null)).value : null;
     for (let i = 0; i < names.length; i++) {
@@ -499,8 +503,11 @@ export async function backendRoute(request, url, env, ctx, json) {
       let k = null; if (pm && ids[i]) { const sh = await shard("id:" + ids[i]); k = sh && sh.id && sh.id["id:" + ids[i]] || null; }
       k = k || nameKey(nm); const sh = pm ? await shard(k) : null;
       if (sh && sh.r && sh.r[k]) { rows[nm] = sh.r[k]; if (sh.e && sh.e[k]) elo[nm] = sh.e[k]; if (sh.s && sh.s[k]) eloS[nm] = sh.s[k]; fromPool++; continue; }
-      const byId = ids[i] && d && d.ids && d.ids[ids[i]]; const k2 = byId || nameKey(nm); if (d && d.ratings && d.ratings[k2]) rows[nm] = d.ratings[k2]; if (d && d.elo && d.elo[k2]) elo[nm] = d.elo[k2];
+      const byId = ids[i] && d && d.ids && d.ids[ids[i]]; const k2 = byId || nameKey(nm); if (d && d.ratings && d.ratings[k2]) fin[nm] = d.ratings[k2]; if (d && d.elo && d.elo[k2]) finElo[nm] = d.elo[k2];
     }
+    /* one scale per answer: each ridge fit centres on its own population (worker/results.js fitRatings), and the pool
+       includes ITF while the finals fit does not, so a pool value and a finals value are never compared */
+    if (!fromPool) { Object.assign(rows, fin); Object.assign(elo, finElo); }
     return json({ ok: true, at: (pm && pm.at) || (d && d.at) || null, rows, elo, eloS, fatigue: (pm && pm.fatigue) || null, params: (pm && pm.params) || null, basis: fromPool ? "opponent-adjusted game-share log-odds from the Sportradar pool (365 days)" : "opponent-adjusted game-share log-odds from stored SportyBet finals", window: pm ? { matches: pm.matches, from: pm.from, players: pm.players } : d ? { days: d.days, from: d.from, matches: d.matches } : null });
   }
   if (p === "/tn/history") {

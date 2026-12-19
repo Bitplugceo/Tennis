@@ -9,6 +9,9 @@ on:
       - ".github/workflows/deploy-tennis-worker.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -19,11 +22,20 @@ jobs:
         with:
           node-version: 22
 
+      - name: Install the pinned wrangler
+        working-directory: worker
+        run: npm ci
+
       - name: Test the worker before deploying
         run: |
           node tests/worker.test.mjs
           node tests/backend.test.mjs
           node tests/sb-lines.test.mjs
+          node tests/usage.test.mjs
+          node tests/engine.test.js
+          node tests/pool.test.mjs
+          node tests/lock.test.mjs
+          node tests/audit-fixes.test.mjs
 
       # The tennis engine has its own Cloudflare account. Two repo secrets point the deploy at it:
       #   CLOUDFLARE_ACCOUNT_ID  optional: the tennis account's Account ID (32 hex). Without it the deploy uses the one account the token reaches.
@@ -67,9 +79,9 @@ jobs:
         run: |
           export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "${ACC:-$CF_ACC_FOUND}" | tr -d '[:space:]')"
           B="$(sed -n 's/^bucket_name = "\(.*\)"/\1/p' wrangler.toml | head -1)"
-          if npx --yes wrangler@latest r2 bucket list 2>&1 | tee /tmp/r2.txt | grep -q "$B"; then echo "R2 bucket $B exists"; exit 0; fi
+          if npx --no wrangler r2 bucket list 2>&1 | tee /tmp/r2.txt | grep -q "$B"; then echo "R2 bucket $B exists"; exit 0; fi
           if grep -qi "enable R2\|10042\|not entitled" /tmp/r2.txt; then echo "::error::R2 is not switched on in the tennis Cloudflare account. Open R2 Object Storage in the dashboard once and enable it (free tier), then re-run."; exit 1; fi
-          npx --yes wrangler@latest r2 bucket create "$B" || { echo "::error::Could not create the R2 bucket $B. If the message above mentions R2 not being enabled, open R2 Object Storage in the dashboard once and enable it, then re-run."; exit 1; }
+          npx --no wrangler r2 bucket create "$B" || { echo "::error::Could not create the R2 bucket $B. If the message above mentions R2 not being enabled, open R2 Object Storage in the dashboard once and enable it, then re-run."; exit 1; }
 
       - name: Deploy to Cloudflare
         id: deploy
@@ -77,7 +89,7 @@ jobs:
         run: |
           export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "${ACC:-$CF_ACC_FOUND}" | tr -d '[:space:]')"
           set +e +o pipefail
-          npx --yes wrangler@latest deploy --config wrangler.toml 2>&1 | tee /tmp/deploy.txt
+          npx --no wrangler deploy --config wrangler.toml 2>&1 | tee /tmp/deploy.txt
           rc=${PIPESTATUS[0]}
           set -e
           if grep -qi "workers.dev subdomain" /tmp/deploy.txt && [ "$rc" != 0 ]; then echo "::error::The tennis account has no workers.dev subdomain yet. Open Workers & Pages in the dashboard once and choose one, then re-run."; fi
@@ -97,18 +109,26 @@ jobs:
           TN_PIN: ${{ secrets.TN_ENGINE_PIN || secrets.ENGINE_PIN || secrets.BB_ENGINE_PIN || secrets.PIN || secrets.ENGINE_LOCK_PIN || secrets.LOCK_PIN || secrets.APP_PIN }}
           RAW: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_USAGE_RAW: ${{ secrets.CF_USAGE_API_TOKEN }}
+          TN_KEY: ${{ secrets.TN_LOCK_KEY }}
         run: |
           export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "${ACC:-$CF_ACC_FOUND}" | tr -d '[:space:]')"
           CB_KEY="$(printf '%s' "$CB_KEY" | tr -d '[:space:]')"
-          if [ -n "$CB_KEY" ]; then printf '%s' "$CB_KEY" | npx --yes wrangler@latest secret put CLOUDBET_API_KEY --config wrangler.toml; else echo "CLOUDBET_API_KEY not set: the backup Cloudbet routes stay off (SportyBet is the line source)"; fi
+          if [ -n "$CB_KEY" ]; then printf '%s' "$CB_KEY" | npx --no wrangler secret put CLOUDBET_API_KEY --config wrangler.toml; else echo "CLOUDBET_API_KEY not set: the backup Cloudbet routes stay off (SportyBet is the line source)"; fi
           # ENGINE-LOCK-V3 PIN (4-8 digits): read from TN_ENGINE_PIN, or ENGINE_PIN / BB_ENGINE_PIN / PIN / ENGINE_LOCK_PIN /
           # LOCK_PIN / APP_PIN, whichever repo secret exists; with it the worker refuses every request without the PIN token
           PIN="$(printf '%s' "$TN_PIN" | tr -d '[:space:]')"
-          if [ -n "$PIN" ]; then printf '%s' "$PIN" | npx --yes wrangler@latest secret put TN_ENGINE_PIN --config wrangler.toml; else echo "::warning::no PIN secret found (TN_ENGINE_PIN, ENGINE_PIN, BB_ENGINE_PIN, PIN, ENGINE_LOCK_PIN, LOCK_PIN or APP_PIN): the tennis worker has NO lock"; fi
-          # the debug page's N/100k badge: the worker reads today's request count from Cloudflare's analytics (read-only use)
-          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            printf '%s' "$CLOUDFLARE_API_TOKEN" | npx --yes wrangler@latest secret put CF_USAGE_TOKEN --config wrangler.toml
-            printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | npx --yes wrangler@latest secret put CF_USAGE_ACCOUNT --config wrangler.toml
+          if [ -n "$PIN" ]; then printf '%s' "$PIN" | npx --no wrangler secret put TN_ENGINE_PIN --config wrangler.toml; else echo "::warning::no PIN secret found (TN_ENGINE_PIN, ENGINE_PIN, BB_ENGINE_PIN, PIN, ENGINE_LOCK_PIN, LOCK_PIN or APP_PIN): the tennis worker has NO lock"; fi
+          # ENGINE-LOCK-V3 token key: repo secret TN_LOCK_KEY, 64 hex characters (openssl rand -hex 32). Without it tokens stay keyed by the PIN alone.
+          KEY="$(printf '%s' "$TN_KEY" | tr -d '[:space:]')"
+          if [ -n "$KEY" ]; then printf '%s' "$KEY" | npx --no wrangler secret put TN_LOCK_KEY --config wrangler.toml; else echo "::warning::TN_LOCK_KEY is not set: unlock tokens stay keyed by the PIN alone. Save a 64-hex TN_LOCK_KEY secret."; fi
+          # the debug page's N/100k badge: a separate READ-ONLY token (Account Analytics: Read), repo secret CF_USAGE_API_TOKEN.
+          # Until that secret exists the deploy token is stored as before, with a warning (owner choice 19 Dec 2026).
+          USAGE="$(printf '%s' "$CF_USAGE_RAW" | tr -d '[:space:]')"
+          if [ -z "$USAGE" ] && [ -n "$CLOUDFLARE_API_TOKEN" ]; then echo "::warning::CF_USAGE_API_TOKEN is not set: the worker still reads usage with the deploy token. Save a read-only analytics token as CF_USAGE_API_TOKEN."; USAGE="$CLOUDFLARE_API_TOKEN"; fi
+          if [ -n "$USAGE" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            printf '%s' "$USAGE" | npx --no wrangler secret put CF_USAGE_TOKEN --config wrangler.toml
+            printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | npx --no wrangler secret put CF_USAGE_ACCOUNT --config wrangler.toml
           else echo "no account id: the N/100k badge stays empty"; fi
 
       - name: Check the deployed worker
@@ -116,5 +136,6 @@ jobs:
           URL: ${{ steps.deploy.outputs.url }}
         run: |
           sleep 10
-          curl -s "$URL/health"; echo
+          curl -fsS --retry 3 --retry-delay 5 "$URL/health" | tee /tmp/health.json; echo
+          grep -q '"ok":true' /tmp/health.json || { echo "::error::the deployed worker's /health did not answer ok"; exit 1; }
           curl -s "$URL/tn/health" | head -c 800; echo

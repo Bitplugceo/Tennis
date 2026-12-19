@@ -8,7 +8,6 @@ export const MARKET_KEYS = ["tg", "gh", "pa", "pb", "sh", "ft", "fh"];
 /* removed for good (owner orders 17 Dec 2026): Match Winner, 1st Set Winner, Total Sets, Winner & Total Games.
    Never stored, never settled; old rows are purged once (backend purgeRemovedMarkets). */
 export const REMOVED_MARKETS = new Set(["mw", "fw", "ts", "wt"]);
-const AB = new Set(["gh", "sh", "fh"]);
 
 export function normName(n) { return String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
 /* Order-insensitive name key: "Djokovic, Novak" and "Novak Djokovic" give the same key ("djokovic novak"). */
@@ -50,16 +49,16 @@ export function finalOf(row) {
   if (sa !== ss[0] || sb !== ss[1]) return null;
   const W = Math.max(sa, sb), n = sets.length;
   if ((W !== 2 && W !== 3) || Math.min(sa, sb) >= W) return null;
-  let ra = 0, rb = 0;
+  let ra = 0, rb = 0, lastMtb = false;
   for (let i = 0; i < n; i++) {
     const [x, y] = sets[i], w = Math.max(x, y), l = Math.min(x, y), last = i === n - 1;
     if (ra === W || rb === W) return null; /* sets after the match was already decided */
-    const mtb = last && n >= 2 && n <= 3 && w >= 10;
-    const ok = (w === 6 && l <= 4) || (w === 7 && (l === 5 || l === 6)) || (mtb && w - l >= 2 && (w === 10 || w - l === 2)) || (last && !mtb && w >= 8 && w - l === 2);
+    const decider = last && (n === 3 || n === 5) && ra === rb, mtb = decider && n === 3 && (w >= 10 || (w === 1 && l === 0)); if (last) lastMtb = mtb; /* the same rule as the page's setKind / finishMatch */
+    const ok = (w === 6 && l <= 4) || (w === 7 && (l === 5 || l === 6)) || (mtb && (w === 1 || (w - l >= 2 && (w === 10 || w - l === 2)))) || (decider && !mtb && ((w >= 8 && w - l === 2) || (n === 5 && w === 13 && l === 12)));
     if (!ok) return null;
     if (x > y) ra++; else rb++;
   }
-  const mtb = n >= 2 && n <= 3 && Math.max(...sets[n - 1]) >= 10;
+  const mtb = lastMtb;
   let gA = 0, gB = 0;
   sets.forEach((s, i) => { if (mtb && i === n - 1) { if (s[0] > s[1]) gA++; else gB++; } else { gA += s[0]; gB += s[1]; } });
   return { sets, sa, sb, gA, gB, total: gA + gB, nsets: n, mtb, bestOf: W * 2 - 1 };
@@ -84,7 +83,6 @@ export function gradeOf(p, actual) {
   if (!Number.isFinite(line)) return null;
   const x = a + line; if (Math.abs(x) < 1e-9) return "push"; return (x > 0) === (p.side === "A") ? "win" : "loss";
 }
-export const isAB = (k) => AB.has(k);
 
 /* Settle one stored pick from a stored final row. Returns the new worker row fields, or null to leave it pending.
    Retirements are left to the page (its settleRetired rules decide which bets stand). */
@@ -143,7 +141,7 @@ export function catStats(rows, minN) {
 /* Opponent-adjusted game-share rating, one pool per gender (ridge least squares, Gauss-Seidel):
      y = log((games won + 0.5) / (games lost + 0.5)) for each match, model y_ij = r_i - r_j,
      r_i = sum_j (y_ij + r_j) / (n_i + lambda).
-   Same scale as the page's game-share logit (TN_V2.opp * (rA - rB) is the hold-logit gap).
+   Same scale as the page's game-share logit: rA - rB is a game-share log-odds gap, and TNEngine.gapForShareLogit turns it into the hold-logit gap.
    Simulated Reality matches and doubles are excluded. Returns { name: [rating, matches] }. */
 export function fitRatings(rows, opt) {
   const lambda = (opt && opt.lambda) || 3, iters = (opt && opt.iters) || 40;

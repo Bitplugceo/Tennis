@@ -9,8 +9,6 @@ import { SB_MARKET_IDS, mergeSnapshotPage, rawEventCount } from "./sb-lines.js";
 import { putJson, getJson, hasStore, PREFIX } from "./store.js";
 
 export const SPORT = "sr:sport:5";
-const tournamentsOf = (body) => { const d = body && body.data; return Array.isArray(d) ? d : (d && Array.isArray(d.tournaments) ? d.tournaments : []); };
-export { tournamentsOf };
 
 /* ---------- the line snapshot: the whole tennis slate with all 9 markets, built by the cron only ---------- */
 export const SNAPSHOT_KEY = "sb/snapshot.json";
@@ -82,26 +80,6 @@ export async function bookSelections(env, selections) {
   return { ok: false, status: r.status >= 200 && r.status < 300 ? 422 : 502, error: message || "upstream_error", reason: bookReason(bizCode, message), bizCode, upstreamStatus: r.status };
 }
 
-/* ---------- results list (finals + in-play rows) ---------- */
-export async function resultsWindow(env, start, end, maxPages, opt) {
-  const o = Object.assign({ kind: "results", reuseMs: 60e3, maxWaitMs: 120e3 }, opt || {}); const from = Math.max(1, Number(o.fromPage) || 1); delete o.fromPage;
-  const tours = []; let total = 0, pages = 0, err = null, done = false;
-  for (let page = from; page < from + (maxPages || 10); page++) {
-    const r = await sbJson(env, "factsCenter/eventResultList?sportId=" + encodeURIComponent(SPORT) + "&startTime=" + Math.floor(start) + "&endTime=" + Math.floor(end) + "&pageNum=" + page + "&pageSize=100", o);
-    if (!r.body) { err = r; break; } pages++;
-    total = Number(r.body.data && r.body.data.totalNum) || 0;
-    tours.push(...tournamentsOf(r.body));
-    if (page * 100 >= total) { done = true; break; }
-  }
-  /* complete: every page of the window has been read (false when stopped by maxPages or an error) */
-  return { tournaments: tours, totalNum: total, pages, error: err ? err.error : null, reason: err ? err.reason : null, retryAt: err ? err.retryAt : null, complete: done && !err };
-}
-
-/* In-play rows: status 3 with "set N" / break text in the results list. */
-export const IN_PLAY = /^(set \d|1st set|2nd set|3rd set|4th set|5th set|break|pause|interrupt|tiebreak|started|in progress)/i;
-export function liveOnly(tournaments, allowed) {
-  return tournaments.map((t) => Object.assign({}, t, { events: (t.events || []).filter((e) => IN_PLAY.test(String(e.matchStatus || "")) && !/ended|cancel|retired|walkover|abandon/i.test(String(e.matchStatus || "")) && (!allowed || allowed(e, t))).map((e) => Object.assign({}, e, { status: 1, sbStatus: e.status })) })).filter((t) => t.events.length);
-}
 
 /* ---------- edge cache helpers (per Cloudflare location; R2 is the shared copy) ---------- */
 async function edgeGetText(name, maxAgeMs) {

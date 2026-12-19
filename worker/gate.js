@@ -6,10 +6,10 @@
      - read lane: at least GAP_MS (10 MIN) between requests. On 17 Dec 2026 every request sent 10 min or
        more after the previous one was answered (4 of 4); every refusal came less than 10 min after another
        request (10 s, 30 s, and the third in a row at 5-min spacing). After a rate-limit answer the gap
-       widens (x2, at most 30 min) and narrows by 10% per answered request, never below 10 min
+       widens (at once to 3x the 10-min floor, then x2; at most 30 min) and narrows by 10% per answered request, never below 10 min
      - book lane: BOOK_GAP_MS (10 s) between bookings, its own pause on a rate-limit answer
      - identical GETs asked again within `reuseMs` get the last answer (no new request)
-     - a rate-limit answer (bizCode 19411, HTTP 429, or a 403 "Request blocked" page) pauses ALL requests:
+     - a rate-limit answer (bizCode 19411, HTTP 429, or a 403 "Request blocked" page) pauses the lane (read or book) that got it:
        10 min, then 20, 40 ... up to 4 h; one clean answer resets it
      - a daily ceiling (DAILY_CAP) that is never exceeded
      - a caller that cannot be served within its maxWaitMs gets { gate: "busy" } instead of waiting forever
@@ -111,6 +111,14 @@ export class SbGate {
   async fetch(request) {
     const u = new URL(request.url);
     if (u.pathname === "/status") { await this.ready; return Response.json(this.status()); }
+    if (u.pathname === "/lock-try") { /* ENGINE-LOCK-V3 wrong-PIN counter: only storage calls are awaited between get and put, so the input gate keeps each read-modify-write whole */
+      const q = await request.json(), k = "lf:" + String(q.key || ""), now = Date.now();
+      if (q.clear) { await this.state.storage.delete(k); return Response.json({ ok: true }); }
+      const f = (await this.state.storage.get(k)) || { n: 0, until: 0 };
+      if (f.until > now) return Response.json({ allow: false, retryInMs: f.until - now });
+      f.n += 1; f.until = f.n > q.free ? now + Math.min(3600e3, 30e3 * Math.pow(2, f.n - q.free - 1)) : 0;
+      await this.state.storage.put(k, f); return Response.json({ allow: true, n: f.n, until: f.until });
+    }
     const req = await request.json();
     const r = await this.run(req); const text = r.text || ""; const meta = Object.assign({}, r); delete meta.text;
     return new Response(text, { headers: { "X-Gate": JSON.stringify(meta) } });
