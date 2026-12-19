@@ -377,7 +377,7 @@ let g_tnV2Last = null;
 const TN_PRED_MODE_KEY = "TN_PRED_MODE_V1";
 function tnPredMode() {
   try {
-    if (window.TN_SHADOW) return "hard";
+    if (window.TN_SHADOW) return window.__APP_SHADOW_MODE || "hard"; /* APP-SETTINGS-V1: the mode saved by the app */
     const c = document.getElementById("tnPredModeBtn");
     const m = c && c.dataset.mode ? String(c.dataset.mode).toLowerCase() : String(localStorage.getItem(TN_PRED_MODE_KEY) || "hard").toLowerCase();
     return m === "normal" || m === "strong" ? m : "hard";
