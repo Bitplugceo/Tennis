@@ -448,6 +448,7 @@ function tnV2RunEngine() {
   const bo = isFiniteVal(AppState.bo) ? Number(AppState.bo) : defaultBo(lg);
   const C = tnV2Category(lg), cal = tnV2Calibrate(C), format = tnV2Format(lg, bo, C);
   const W = tnV2PickWindow();
+  try { tnLearnNote(W); } catch (_lnE) {}
   /* the default (game share or rating, key "10") and every candidate that has its data for this match; all are logged,
      the learner decides which one prices the match */
   const cands = tnV2Candidates(cal, format), base = cands["10"], dists = {};
@@ -803,6 +804,34 @@ function tnV2Paired(key) {
   const se = n > 1 ? Math.sqrt(diffs.reduce((s, x) => s + (x - mean) * (x - mean), 0) / (n - 1) / n) : null;
   return { key, n, llG: n ? llG / n : null, llC: n ? llC / n : null, gain: mean, se, passes: n >= TN_V2.windowMinN && se !== null && mean > 2 * se };
 }
+/* [TN-LEARN-LOG-V1] owner order 19 Dec 2026 ("learners 100% automatic ... with a change log"): every learner here
+   already changes by itself (strength model in use, calibration per market, blend weights, backtest parameters);
+   each change is written to a log on this device, shown on the learner page as "Learner change log". */
+const TN_LEARN_SNAP_KEY = "TN_LEARN_SNAP_V1", TN_LEARN_LOG_KEY = "TN_LEARN_LOG_V1";
+function tnLearnState(W) {
+  const st = { model: W ? String(W.use) : "", calib: [], params: { tau: tnV2P("tau"), n0: tnV2P("n0"), h2hK: tnV2P("h2hK") }, blend: "" };
+  try { const CB = tnV2Calibration(W ? W.use : undefined); st.calib = Object.keys(CB.use || {}).sort(); } catch (_e) {}
+  try { const BW = tnV2BlendWeights(); st.blend = Object.entries(BW.w || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + " " + Math.round(v * 100) + "%").join(", "); } catch (_e) {}
+  return st;
+}
+function tnLearnLogLoad() { try { const v = JSON.parse(localStorage.getItem(TN_LEARN_LOG_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch (_e) { return []; } }
+function tnLearnNote(W) {
+  try {
+    if (typeof TN_TEST_MODE !== "undefined" && TN_TEST_MODE) return;
+    const now = tnLearnState(W); let prev = null; try { prev = JSON.parse(localStorage.getItem(TN_LEARN_SNAP_KEY) || "null"); } catch (_e) { prev = null; }
+    localStorage.setItem(TN_LEARN_SNAP_KEY, JSON.stringify(now));
+    if (!prev) return;
+    const ch = [], nm = (k) => k === String(TN_V2.window) ? "game share / rating" : ((TN_V2_CANDIDATES.find(([p]) => k === p + TN_V2.window) || [])[1] || k);
+    if (prev.model !== now.model) ch.push("Strength model: " + nm(prev.model) + " → " + nm(now.model) + (W && W.why ? " (" + W.why + ")" : ""));
+    const on = now.calib.filter((k) => prev.calib.indexOf(k) < 0), off = (prev.calib || []).filter((k) => now.calib.indexOf(k) < 0);
+    if (on.length) ch.push("Calibration switched ON for " + on.map((k) => TN_V2_LABEL[k] || k).join(", ") + " (passed its held-out test)");
+    if (off.length) ch.push("Calibration switched OFF for " + off.map((k) => TN_V2_LABEL[k] || k).join(", ") + " (no longer passes)");
+    ["tau", "n0", "h2hK"].forEach((k) => { if (prev.params && prev.params[k] !== now.params[k]) ch.push("Backtest parameter " + k + ": " + prev.params[k] + " → " + now.params[k]); });
+    if (prev.blend && now.blend && prev.blend !== now.blend) ch.push("Blend weights: " + prev.blend + " → " + now.blend);
+    if (!ch.length) return;
+    const log = tnLearnLogLoad(); ch.forEach((t) => log.unshift({ at: Date.now(), t })); localStorage.setItem(TN_LEARN_LOG_KEY, JSON.stringify(log.slice(0, 60)));
+  } catch (_e) {}
+}
 function tnV2PickWindow() {
   const P = {}; TN_V2_CANDIDATES.forEach(([p]) => { const k = p + TN_V2.window; try { P[k] = tnV2Paired(k); } catch (_e) { P[k] = { key: k, n: 0, llG: null, llC: null, gain: 0, se: null, passes: false }; } });
   const best = Object.values(P).filter((x) => x.passes).sort((a, b) => b.gain - a.gain)[0];
@@ -910,6 +939,7 @@ function tnV2LearningHtml() {
   const L = tnV2LedgerLoad(), now = Date.now();
   const settled = L.filter((x) => x.result && x.result.sets), voided = L.filter((x) => x.result && !x.result.sets), waiting = L.filter((x) => !x.result && now > x.start + 45 * 60e3), upcoming = L.filter((x) => !x.result && now <= x.start + 45 * 60e3);
   const W = tnV2PickWindow(), rep = tnV2LedgerReport(), sync = (typeof window !== "undefined" && window.__tnV2LedgerSync) || null;
+  tnLearnNote(W); const learnLog = tnLearnLogLoad();
   const priced = L.reduce((s, x) => s + (x.markets || []).filter((m) => m.o1 && m.o2).length, 0);
   const minN = W.n, progress = Math.max(0, Math.min(100, Math.round(100 * minN / TN_V2.windowMinN)));
   const changes = W.use === String(TN_V2.window) ? 0 : 1, modelName = changes ? ((TN_V2_CANDIDATES.find(([p]) => W.use === p + TN_V2.window) || [])[1] || W.use).toLowerCase() : "game share / rating";
@@ -955,6 +985,7 @@ function tnV2LearningHtml() {
     + sec("courts", "Courts of settled predictions", muted("From Sportradar (tournament ground). Recorded for every prediction so surface and indoor can be tested on their own.") + (courtHtml || muted("Needs settled predictions.")))
     + sec("upgrades", "Blend, calibration and underdog check", tnV2UpgradesHtml(W, row, muted))
     + sec("calibration", "Calibration, every market", muted("Window in use, side 1 of each market (Over / Player A).") + (calHtml || muted("Needs settled predictions.")))
+    + sec("learnLog", "Learner change log", muted("Every change a learner made by itself, newest first (blend weights are logged when they move by a whole percent).") + (learnLog.length ? learnLog.slice(0, 30).map((x) => row(fmtDT(x.at), tnV2Esc(x.t))).join("") : muted("No automatic change yet. The learners change settings only on held-out evidence; each change will be listed here.")))
     + sec("settings", "Settings in use", muted("Starting values: set them from this page's evidence, not by feel.") + settings)
     + sec("engineHealthLearner", "Engine health (live diagnostics)", row("Predictions saved", H.saved) + row("Settled", H.settled) + row("Waiting for a final", H.waiting) + row("Strength model", H.model) + '<button type="button" class="alt" onclick="typeof toggleTrackerHealthView===&quot;function&quot;&&toggleTrackerHealthView()">Open full Engine Health view</button>')
     + sec("retired", "Previous learner (Tennis GOD, retired)", muted("It was built for four markets and for gates that no longer exist. Its saved data stays on this device and is not used."));
