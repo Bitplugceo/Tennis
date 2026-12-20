@@ -119,6 +119,12 @@ export class SbGate {
       f.n += 1; f.until = f.n > q.free ? now + Math.min(3600e3, 30e3 * Math.pow(2, f.n - q.free - 1)) : 0;
       await this.state.storage.put(k, f); return Response.json({ allow: true, n: f.n, until: f.until });
     }
+    if (u.pathname === "/lock-key") { /* ENGINE-LOCK-V3 token key (audit Issue 6): 32 random bytes made once and kept here; get and put
+      have no other await between them, so two first calls cannot make two keys */
+      let k = await this.state.storage.get("lock-key");
+      if (!/^[0-9a-f]{64}$/.test(String(k || ""))) { const b = new Uint8Array(32); crypto.getRandomValues(b); k = Array.from(b).map((x) => x.toString(16).padStart(2, "0")).join(""); await this.state.storage.put("lock-key", k); }
+      return Response.json({ key: k });
+    }
     const req = await request.json();
     const r = await this.run(req); const text = r.text || ""; const meta = Object.assign({}, r); delete meta.text;
     return new Response(text, { headers: { "X-Gate": JSON.stringify(meta) } });

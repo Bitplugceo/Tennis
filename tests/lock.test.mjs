@@ -40,13 +40,32 @@ ok("a PIN change signs the token out", (await check(L, Object.assign({}, env, { 
 ok("a key change signs the token out", (await check(L, Object.assign({}, env, { TN_LOCK_KEY: crypto.randomBytes(32).toString("hex") }), tok)).body.valid === false);
 ok("the R2 counter is not used while the Durable Object counter answers", r2mem.size === 0);
 
-/* 2. fallback: no key secret -> the PIN-only key as before (owner choice: nothing breaks until TN_LOCK_KEY is saved) */
+/* 2. a lock with no key secret and no key store (local only): the PIN-only key */
 const envNoKey = { TN_ENGINE_PIN: PIN };
 r = await unlock(L, envNoKey, PIN);
 ok("without TN_LOCK_KEY unlock still works", r.status === 200 && !!r.body.token);
 ok("without TN_LOCK_KEY the token is valid", (await check(L, envNoKey, r.body.token)).body.valid === true);
 ok("a short key is not used (PIN-only key until a real secret is set)", (await check(L, Object.assign({}, envNoKey, { TN_LOCK_KEY: "short" }), r.body.token)).body.valid === true);
 ok("a token made without the key is refused once the key is set", (await check(L, env, r.body.token)).body.valid === false);
+
+/* 2b. no key secret, key store bound (the deployed worker): a random key made once in the Durable Object (audit Issue 6) */
+const LK = createEngineLock({ pinVars: ["TN_ENGINE_PIN"], salt: "tn", keyVar: "TN_LOCK_KEY", tries: () => stub, keyStore: () => stub, bucket: () => bucket });
+r = await unlock(LK, envNoKey, PIN);
+ok("key store: unlock works without TN_LOCK_KEY", r.status === 200 && !!r.body.token);
+const tokK = r.body.token;
+ok("key store: the token is valid", (await check(LK, envNoKey, tokK)).body.valid === true);
+ok("key store: the token does not give the PIN away offline", offline(tokK) === null);
+ok("key store: the key is kept in the Durable Object", /^[0-9a-f]{64}$/.test(String(mem.get("lock-key"))));
+const LK2 = createEngineLock({ pinVars: ["TN_ENGINE_PIN"], salt: "tn", keyVar: "TN_LOCK_KEY", keyStore: () => stub });
+ok("key store: another worker copy accepts the same token", (await check(LK2, envNoKey, tokK)).body.valid === true);
+ok("key store: a PIN change signs the token out", (await check(LK2, { TN_ENGINE_PIN: "6150" }, tokK)).body.valid === false);
+const keyBefore = mem.get("lock-key"); await Promise.all([1, 2, 3].map(() => stub.fetch("https://gate/lock-key", { method: "POST" })));
+ok("key store: the key is made once and never replaced", mem.get("lock-key") === keyBefore);
+const LKdown = createEngineLock({ pinVars: ["TN_ENGINE_PIN"], salt: "tn", keyVar: "TN_LOCK_KEY", keyStore: () => ({ fetch: async () => { throw new Error("down"); } }), bucket: () => bucket });
+r = await unlock(LKdown, envNoKey, PIN);
+ok("key store unreachable: unlock fails closed (503), never a PIN-only token", r.status === 503 && r.body.error === "lock_key_unavailable");
+ok("key store unreachable: no token is valid", (await check(LKdown, envNoKey, tokK)).body.valid === false);
+mem.delete("lock-key");
 
 /* 3. fallback: no Durable Object counter -> the R2 counter as before */
 clock += 3600e3 * 2; mem.clear();
@@ -65,6 +84,8 @@ const { TN_LOCK } = await import("../worker/lock-instance.js");
 r = await unlock(TN_LOCK, { TN_ENGINE_PIN: PIN, TN_LOCK_KEY: KEY, SB_GATE: { idFromName: (n) => n, get: () => stub } }, PIN);
 ok("TN_LOCK unlocks through the SB_GATE counter", r.status === 200);
 ok("TN_LOCK keys tokens with TN_LOCK_KEY", offline(r.body.token) === null);
+r = await unlock(TN_LOCK, { TN_ENGINE_PIN: PIN, SB_GATE: { idFromName: (n) => n, get: () => stub } }, PIN);
+ok("TN_LOCK without TN_LOCK_KEY keys tokens with the Durable Object key", r.status === 200 && offline(r.body.token) === null);
 
 Date.now = realNow;
 console.log(`lock tests: ${pass} passed, ${fail} failed`);

@@ -121,9 +121,10 @@ jobs:
           # LOCK_PIN / APP_PIN, whichever repo secret exists; with it the worker refuses every request without the PIN token
           PIN="$(printf '%s' "$TN_PIN" | tr -d '[:space:]')"
           if [ -n "$PIN" ]; then printf '%s' "$PIN" | npx --no wrangler secret put TN_ENGINE_PIN --config wrangler.toml; else echo "::warning::no PIN secret found (TN_ENGINE_PIN, ENGINE_PIN, BB_ENGINE_PIN, PIN, ENGINE_LOCK_PIN, LOCK_PIN or APP_PIN): the tennis worker has NO lock"; fi
-          # ENGINE-LOCK-V3 token key: repo secret TN_LOCK_KEY, 64 hex characters (openssl rand -hex 32). Without it tokens stay keyed by the PIN alone.
+          # ENGINE-LOCK-V3 token key: optional repo secret TN_LOCK_KEY, 64 hex characters (openssl rand -hex 32). Without it the worker
+          # makes its own random key once and keeps it in the gate Durable Object (tokens never depend on the PIN alone).
           KEY="$(printf '%s' "$TN_KEY" | tr -d '[:space:]')"
-          if [ -n "$KEY" ]; then printf '%s' "$KEY" | npx --no wrangler secret put TN_LOCK_KEY --config wrangler.toml; else echo "::warning::TN_LOCK_KEY is not set: unlock tokens stay keyed by the PIN alone. Save a 64-hex TN_LOCK_KEY secret."; fi
+          if [ -n "$KEY" ]; then printf '%s' "$KEY" | npx --no wrangler secret put TN_LOCK_KEY --config wrangler.toml; else echo "TN_LOCK_KEY not set: the worker uses its own random token key from the gate Durable Object"; fi
           # the debug page's N/100k badge: a separate READ-ONLY token (Account Analytics: Read), repo secret CF_USAGE_API_TOKEN.
           # Until that secret exists the deploy token is stored as before, with a warning (owner choice 19 Dec 2026).
           USAGE="$(printf '%s' "$CF_USAGE_RAW" | tr -d '[:space:]')"

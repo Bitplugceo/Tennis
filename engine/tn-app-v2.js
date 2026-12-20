@@ -580,7 +580,7 @@ function tnV2Explain(p, m) {
 }
 
 /* ---------------- SportyBet lines from the line snapshot [TN-SB-SNAP] ----------------
-   The worker's cron keeps the whole tennis slate with all 9 SportyBet markets (one list page per SportyBet request, at least 10 min apart); this reads THAT file
+   The worker's cron keeps the whole tennis slate with all 7 SportyBet markets (one list page per SportyBet request, at least 10 min apart); this reads THAT file
    (shared with fixtures, Auto Parlay and booking), so selecting or predicting a match never sends a request to SportyBet.
    The fixture and its lines come from the same snapshot by SportyBet event id, so the match is always the right one.
    An old snapshot still fills the lines (the age is shown): a moved line shows up in the booking code and is fixed by hand. */

@@ -1,8 +1,8 @@
 /* ENGINE-LOCK-V3 (owner order 18 Dec 2026: "all the locked must use cloudflare too"): the basketball lock
    (BB-PIN-LOCK-V3), shared by the tennis, table tennis and ice hockey workers.
    - The PIN lives only in this Worker (secret, 4-8 digits). Without the secret there is no lock (configured: false).
-   - POST /lock/v1/unlock {pin} -> { token, exp } valid 12 h (HMAC of the expiry, keyed by the lock key secret and the PIN, or the PIN alone until that secret is set: changing either
-     signs everyone out). 4 free wrong tries per IP, then 30 s, 1 min, 2 min ... up to 1 h.
+   - POST /lock/v1/unlock {pin} -> { token, exp } valid 12 h (HMAC of the expiry, keyed by a long random key together with the PIN: the TN_LOCK_KEY secret when it is set, otherwise a random key the
+     worker makes once and keeps in its gate Durable Object, so a token never gives the PIN away. Changing the PIN signs everyone out). 4 free wrong tries per IP, then 30 s, 1 min, 2 min ... up to 1 h.
    - GET /lock/v1/check?token= -> { configured, valid }.
    - Every other route (except CORS preflights and the bare /health) needs the token: query lk= (no preflight, so no
      extra Cloudflare request) or header X-Engine-Proxy-Token. A missing or expired token gets 401 pin_required.
@@ -20,16 +20,26 @@ export function createEngineLock(opt) {
   const bucket = (env) => (opt && typeof opt.bucket === "function" ? opt.bucket(env) : env && env.BRAIN_BUCKET) || null;
   const passed = new WeakSet();
   const pinOf = (env) => { for (const k of vars) { const v = String(env && env[k] || "").trim(); if (/^\d{4,8}$/.test(v)) return v; } return ""; };
-  /* Token key: a Worker secret of 32+ random characters (opt.keyVar) together with the PIN, so a token no longer gives the
-     PIN away offline. Until that secret is set the PIN-only key stays in use (owner choice 19 Dec 2026: nothing breaks). */
-  const keyVar = (opt && opt.keyVar) || "ENGINE_LOCK_KEY";
-  const key = (env) => { const k = String(env && env[keyVar] || ""); return k.length >= 32 ? k + "|" + salt + "-lock-v3|" + pinOf(env) : pinOf(env) + "|" + salt + "-lock-v3"; };
+  /* Token key (audit Issue 6): a random key of 32+ characters together with the PIN, so a token never gives the PIN away offline.
+     The key is the Worker secret opt.keyVar when it is set; otherwise one the worker makes once and keeps in a Durable Object
+     (opt.keyStore, POST /lock-key), so no setup is needed. With a key store bound but unreachable, unlock answers 503 and no
+     token is valid (fail closed). Only a lock with neither (local tests) keeps the PIN-only key. */
+  const keyVar = (opt && opt.keyVar) || "ENGINE_LOCK_KEY", keyStore = opt && typeof opt.keyStore === "function" ? opt.keyStore : null;
+  let storedKey = null; /* the Durable Object key, read once per worker copy */
+  async function key(env) {
+    const k = String(env && env[keyVar] || ""); if (k.length >= 32) return k + "|" + salt + "-lock-v3|" + pinOf(env);
+    const st = keyStore ? keyStore(env) : null;
+    if (!st) return pinOf(env) + "|" + salt + "-lock-v3";
+    if (!storedKey) { try { const j = await (await st.fetch("https://gate/lock-key", { method: "POST" })).json(); if (j && /^[0-9a-f]{64}$/.test(String(j.key))) storedKey = j.key; } catch (_e) { /* unreachable: fail closed below */ } }
+    return storedKey ? storedKey + "|" + salt + "-lock-v3|" + pinOf(env) : null;
+  }
   const H = { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET,POST,OPTIONS", "Access-Control-Allow-Headers": "*" };
   const J = (o, s) => new Response(JSON.stringify(o), { status: s || 200, headers: H });
-  async function makeToken(env, now) { const exp = now + TTL_MS, body = "v3." + exp; return { token: body + "." + await hmacHex(key(env), body), exp }; }
+  async function makeToken(env, now) { const k = await key(env); if (!k) return null; const exp = now + TTL_MS, body = "v3." + exp; return { token: body + "." + await hmacHex(k, body), exp }; }
   async function valid(env, token, now) {
     const m = /^v3\.(\d{10,16})\.([0-9a-f]{64})$/.exec(String(token || "")); if (!m || !(Number(m[1]) > (now || Date.now()))) return false;
-    return sameHex(m[2], await hmacHex(key(env), "v3." + m[1]));
+    const k = await key(env); if (!k) return false;
+    return sameHex(m[2], await hmacHex(k, "v3." + m[1]));
   }
   /* /lock/v1/* -> Response; anything else -> null */
   async function route(request, env, url) {
@@ -55,7 +65,8 @@ export function createEngineLock(opt) {
     if (good) {
       if (t) { try { await tries.fetch("https://gate/lock-try", { method: "POST", body: JSON.stringify({ key: failKey, clear: true }) }); } catch (_e) { /* harmless */ } }
       else if (B && fails.n) { try { await B.delete(failKey); } catch (_e) { /* harmless */ } }
-      const tk = await makeToken(env, now); return J({ ok: true, configured: true, token: tk.token, exp: tk.exp });
+      const tk = await makeToken(env, now); if (!tk) return J({ ok: false, configured: true, error: "lock_key_unavailable" }, 503);
+      return J({ ok: true, configured: true, token: tk.token, exp: tk.exp });
     }
     if (!t) {
       fails.n = (Number(fails.n) || 0) + 1;

@@ -10,7 +10,7 @@ import { putJson, getJson, hasStore, PREFIX } from "./store.js";
 
 export const SPORT = "sr:sport:5";
 
-/* ---------- the line snapshot: the whole tennis slate with all 9 markets, built by the cron only ---------- */
+/* ---------- the line snapshot: the whole tennis slate with all 7 markets, built by the cron only ---------- */
 export const SNAPSHOT_KEY = "sb/snapshot.json";
 export const SNAP_PAGE = 100; /* SportyBet's largest page: 250 was answered with bizCode 19000 "Invalid" (17 Dec 2026, 16:45 UTC) */
 export async function refreshSnapshot(env, meta, stored) {
