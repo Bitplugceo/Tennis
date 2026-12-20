@@ -166,7 +166,7 @@ async function appMirrorRoute(request, url, repoPath) {
   const H = { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", "X-App-Mirror": "1" };
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: Object.assign({ "Access-Control-Allow-Methods": "GET", "Access-Control-Allow-Headers": "*" }, H) });
   if (request.method !== "GET") return new Response("method not allowed", { status: 405, headers: H });
-  const rel = decodeURIComponent(url.pathname.slice("/app-mirror/".length));
+  let rel = ""; try { rel = decodeURIComponent(url.pathname.slice("/app-mirror/".length)); } catch (_d) { return new Response("bad path", { status: 400, headers: H }); } /* a malformed %-escape */
   if (!/^[A-Za-z0-9._\/-]{0,200}$/.test(rel) || rel.indexOf("..") >= 0 || rel.indexOf("//") >= 0) return new Response("bad path", { status: 400, headers: H });
   const file = rel === "" || rel.endsWith("/") ? rel + "index.html" : rel;
   const ext = (/\.([a-z0-9]+)$/i.exec(file) || [])[1] || "";

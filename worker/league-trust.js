@@ -89,7 +89,8 @@ export function evaluateLeagues(rows, prev, now) {
       if (state === "paused" || state === "probation") since = now;
       if (why || state === "trusted" || (was.state === "trusted" && state === "ok")) log.unshift({ at: now, lg, from: was.state || "new", to: state, why: why || (state === "trusted" ? "consistent and winning: " + st.wins + "/" + st.plays + ", " + st.units + " units, " + Math.round((st.blockScore || 0) * 100) + "% of 10-play blocks at or above break-even" : "no longer consistent enough to be trusted"), plays: st.plays, units: st.units });
     }
-    leagues[lg] = Object.assign({ state, since: state === "paused" || state === "probation" ? since : 0, sincePlays: state === "paused" || state === "probation" ? aft.n : null, sinceUnits: state === "paused" || state === "probation" ? r2(aft.units) : null }, st);
+    const held = state === "paused" || state === "probation", aftNow = since === Number(was.since) ? aft : score(plays.filter((p) => p.t > since)); /* a pause or probation that starts now counts from now */
+    leagues[lg] = Object.assign({ state, since: held ? since : 0, sincePlays: held ? aftNow.n : null, sinceUnits: held ? r2(aftNow.units) : null }, st);
   });
   const counts = {}; Object.values(leagues).forEach((l) => { counts[l.state] = (counts[l.state] || 0) + 1; });
   return { v: 1, at: now, rules: R, counts, leagues, log: log.slice(0, R.LOG_KEEP) };

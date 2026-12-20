@@ -23,6 +23,7 @@ jobs:
           node tests/worker.test.mjs
           node tests/backend.test.mjs
           node tests/sb-lines.test.mjs
+          node tests/cb-fallback.test.mjs
           node tests/pool.test.mjs
           node tests/usage.test.mjs
           node tests/league-trust.test.mjs
@@ -33,3 +34,5 @@ jobs:
           npm i --no-save playwright@1
           npx playwright install --with-deps chromium
           node tests/page.test.js
+          node tests/page-audit.test.js
+          node tests/buffer-line.test.js

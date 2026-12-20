@@ -39,6 +39,15 @@ const ok = (name, c, extra) => { if (c) pass++; else { fail++; console.log("  FA
     const d = run([L(main, 1.9, 1.9), L(main + 1, 8.0, 1.56)]); out.d = { line: d.after.line, before: d.before.line };
     /* a typed line that is not the SportyBet line: no move */
     inputs.tg.line = main + 3; const e = run([L(main, 1.9, 1.9), L(main + 1, 2.2, 1.66)]); out.e = e.after.line;
+    /* Hard mode with an H2H that refuses the pick: the buffered row AND the ledger's main-line row are NO PLAY */
+    inputs.tg.line = main; window.__bbSportyRaw = { eventId: ev, sbAll: [L(main, 1.9, 1.9), L(main + 1, 2.3, 1.58)] };
+    const meet = { m: { sets: [[6, 4], [4, 6], [7, 6]] }, home: true, won: 2, lost: 1, own: 17, oppG: 16, total: 33, mtb: false };
+    const keepH = AppState.h2h, keepMode = localStorage.getItem("TN_PRED_MODE_V1"); AppState.h2h = [meet, meet]; localStorage.setItem("TN_PRED_MODE_V1", "hard");
+    try { const rows = tnV2Evaluate(M, inputs, conf), rowsMain = rows.slice(); tnV2BufferRows(rows, M, inputs, conf);
+      const shown = rows.find((r) => r.marketKey === "tg"), mainRow = rowsMain.find((r) => r.marketKey === "tg"), moved = shown !== mainRow;
+      if (typeof tnV2ApplyRules === "function") tnV2ApplyRules(rows, rowsMain, { name: "Test League" }); else { tnApplyPredMode(rows); tnLeaguePauseRows(rows, { name: "Test League" }); }
+      out.f = { moved, shown: shown.pick, ledger: mainRow.pick };
+    } finally { AppState.h2h = keepH; if (keepMode === null) localStorage.removeItem("TN_PRED_MODE_V1"); else localStorage.setItem("TN_PRED_MODE_V1", keepMode); }
     return out;
   });
   ok("main pick is an Under play", /^UNDER /.test(R.a.before.pick), JSON.stringify(R.a.before));
@@ -49,6 +58,7 @@ const ok = (name, c, extra) => { if (c) pass++; else { fail++; console.log("  FA
   ok("single line: no move", R.c === R.main);
   ok("lost edge on the alt line: main stays", R.d.line === R.main, JSON.stringify(R.d));
   ok("typed line: no move", R.e === R.main + 3);
+  ok("Hard mode H2H veto reaches the ledger's main-line row too", R.f && R.f.moved && R.f.shown === "NO PLAY" && R.f.ledger === "NO PLAY", JSON.stringify(R.f));
   ok("no page errors", errors.length === 0, errors.join(" | "));
   await browser.close();
   console.log((fail ? "FAIL" : "PASS") + " tn buffer-line: " + pass + " passed, " + fail + " failed");
