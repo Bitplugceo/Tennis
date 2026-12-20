@@ -34,7 +34,7 @@ import { srMatch, srRowOf, srLiveEvent } from "./sr.js";
 import { getJson, putJson, update, list, hasStore, remove, PREFIX } from "./store.js";
 import { readRange, writeRows, migrateLegacy, pruneShards, purgeRows } from "./shards.js";
 import { serveStats } from "./serve.js";
-import { compactEvent, isTerminal, isEnded, isDoubles, isSimulated, finalOf, historyRow, settleFromRow, ledgerResultOf, actualOf, gradeOf, catStats, fitRatings, normName, nameKey, shardOf, genderOf, REMOVED_MARKETS } from "./results.js";
+import { compactEvent, isTerminal, isEnded, isRetiredStatus, isDoubles, isSimulated, finalOf, historyRow, settleFromRow, mtbPossibleOf, ledgerResultOf, actualOf, gradeOf, catStats, fitRatings, normName, nameKey, shardOf, genderOf, REMOVED_MARKETS } from "./results.js";
 
 const GISMO = "https://stats.fn.sportradar.com/sportradar/en/Etc:UTC/gismo/";
 const DAY = 864e5;
@@ -282,17 +282,21 @@ async function loadDays(env, days, memo) {
 }
 const daysAround = (t) => [utcDay(t - DAY), utcDay(t), utcDay(t + DAY)];
 
-const SR_PER_PASS = 15;
+const SR_PER_PASS = 15, SETTLE_LOOKBACK_DAYS = 14;
 export async function settleStored(env) {
   const memo = new Map(); const now = Date.now(); const settled = new Map(), resultIds = new Set(); /* the last outcome per row (a retried update() runs the callbacks again); PUSH-V1: settled holds what this pass settled */
-  const pending = (await readRange(env, PK.kind, now - 7 * DAY, now, PK.key, PK.at)).filter((x) => x.status === "pending" && keptPick(x) && Number(x.p && x.p.eventDate) < now - 30 * 60e3 && Number(x.p.eventDate) > now - 7 * DAY);
+  /* audit 3, Issue 8: results that come in late (SportyBet's list can lag; a retirement waits on the page's rule) are
+     still looked for up to SETTLE_LOOKBACK_DAYS after the start, not 7. After that a pick stays pending for a manual check. */
+  const pending = (await readRange(env, PK.kind, now - (SETTLE_LOOKBACK_DAYS + 1) * DAY, now, PK.key, PK.at)).filter((x) => x.status === "pending" && keptPick(x) && Number(x.p && x.p.eventDate) < now - 30 * 60e3 && Number(x.p.eventDate) > now - SETTLE_LOOKBACK_DAYS * DAY);
   const verdicts = new Map();
   /* a stored SportyBet final first; otherwise Sportradar match_info (final within ~1 min of the last point),
      at most SR_PER_PASS lookups per pass, each id cached 10 min at the edge */
   let srLeft = SR_PER_PASS, srUsed = 0; const srRows = new Map();
   const srRow = async (id) => { if (srRows.has(id)) return srRows.get(id); if (srLeft <= 0) return null; srLeft--; srUsed++; const r = srRowOf(await srMatch(id, 600), id); srRows.set(id, r); return r; };
-  for (const x of pending) { const rows = await loadDays(env, daysAround(Number(x.p.eventDate)), memo); const row = rows.get(x.p.eventId) || (Number(x.p.eventDate) < now - 45 * 60e3 ? await srRow(x.p.eventId) : null); const s = settleFromRow(x.p, row); if (s) verdicts.set(x.sig, s); }
+  let opt = null; const optOf = async () => opt || (opt = { mtbPossible: mtbPossibleOf(((await getJson(env, "derived.json", null)).value || {}).cats) });
+  for (const x of pending) { const rows = await loadDays(env, daysAround(Number(x.p.eventDate)), memo); const row = rows.get(x.p.eventId) || (Number(x.p.eventDate) < now - 45 * 60e3 ? await srRow(x.p.eventId) : null); const s = settleFromRow(x.p, row, row && isRetiredStatus(row.st) ? await optOf() : null); if (s) verdicts.set(x.sig, s); }
   if (verdicts.size) await writeRows(env, PK.kind, pending.filter((x) => verdicts.has(x.sig)), PK.key, PK.time, (r, x) => { const s = verdicts.get(x.sig); if (!r || !s || r.status !== "pending") { settled.delete(x.sig); return undefined; } r.status = s.status; r.actual = s.actual; r.settled = Date.now(); r.note = s.note; r.by = "worker"; settled.set(x.sig, pushItemOf(r.p, s.status, s.actual)); return r; });
+  /* the ledger (one row per predicted match, a few KB each) stays on 7 days: reading 15 days of it every pass would cost far more CPU than the tracked picks */
   const open = (await readRange(env, LG.kind, now - 7 * DAY, now, LG.key, LG.at)).filter((x) => !x.result && Number(x.start) < now - 45 * 60e3 && Number(x.start) > now - 7 * DAY);
   const results = new Map();
   for (const x of open) { const rows = await loadDays(env, daysAround(Number(x.start)), memo); const r = ledgerResultOf(rows.get(x.eventId) || await srRow(x.eventId)); if (r) results.set(x.eventId, r); }
@@ -424,10 +428,12 @@ async function srDayCompact(env, date) {
   return got && Array.isArray(got.games) ? got.games : [];
 }
 /* the served copy: SportyBet snapshot alone while it is fresh, plus the Cloudbet supplement while it is old */
-async function cbFallbackStep(env, meta, snap, cb, now) {
+export async function cbFallbackStep(env, meta, snap, cb, now) {
   const age = snapshotAgeMs(snap, now), stale = age > FALLBACK_AGE_MS;
   const out = { snapshotAgeMin: Number.isFinite(age) ? Math.round(age / 60e3) : null, stale, keyed: !!(cb && cb.keyed) };
-  if (!stale || !cb || !cb.keyed) {
+  /* audit 3, Issue 5: a pass without Cloudbet access (the manual /tn/cron route) leaves the served copy as the cron built it */
+  if (stale && !cb) return Object.assign(out, { served: meta.served ? "unchanged (no Cloudbet access in this pass)" : "snapshot" });
+  if (!stale || !cb.keyed) {
     if (meta.served) { try { await env.BRAIN_BUCKET.delete(PREFIX + SERVED_KEY); } catch (_d) {} meta.served = null; await edgePutText("snapshot", "", 1).catch(() => null); }
     return Object.assign(out, { served: "snapshot" });
   }

@@ -31,6 +31,7 @@ const utcDate = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 /* Cloudbet fetch with an edge-cache copy: fresh copies are served for `freshMs`; if Cloudbet fails, a copy
    up to 30 minutes old is served and marked stale (never silently). */
+async function staleOf(hit) { if (!hit) return null; const at = Number(hit.headers.get("X-At")) || 0; if (Date.now() - at >= 30 * 60e3) return null; try { return { body: await hit.json(), cached: true, stale: true, ageMs: Date.now() - at }; } catch (_e) { return null; } }
 async function cbGet(env, path, freshMs) {
   const key = String(env && env.CLOUDBET_API_KEY || "").trim();
   if (!key) return { error: "missing_cloudbet_key" };
@@ -43,11 +44,11 @@ async function cbGet(env, path, freshMs) {
     res = await fetch(CB_BASE + path, { headers: { "X-API-Key": key, accept: "application/json" }, signal: ctl.signal });
     text = await res.text(); clearTimeout(t);
   } catch (e) {
-    if (hit) { const at = Number(hit.headers.get("X-At")) || 0; if (Date.now() - at < 30 * 60e3) return { body: await hit.json(), cached: true, stale: true, ageMs: Date.now() - at }; }
-    return { error: "cloudbet_fetch_failed", detail: String(e && e.message || e) };
+    return (await staleOf(hit)) || { error: "cloudbet_fetch_failed", detail: String(e && e.message || e) };
   }
-  if (!res.ok) return { error: "cloudbet_http_" + res.status, detail: String(text || "").slice(0, 200) };
-  let body; try { body = JSON.parse(text); } catch (_e) { return { error: "cloudbet_not_json" }; }
+  /* audit 3, Issue 6: an HTTP error or a reply that is not JSON also falls back to the copy of the last 30 minutes */
+  if (!res.ok) return (await staleOf(hit)) || { error: "cloudbet_http_" + res.status, detail: String(text || "").slice(0, 200) };
+  let body; try { body = JSON.parse(text); } catch (_e) { return (await staleOf(hit)) || { error: "cloudbet_not_json" }; }
   await cache.put(ck, new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", "X-At": String(Date.now()), "Cache-Control": "max-age=1800" } }));
   return { body, cached: false, ageMs: 0 };
 }

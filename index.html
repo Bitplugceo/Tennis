@@ -6730,6 +6730,30 @@ function tnV2ApplyCalib(r, cb) {
   }
   return r;
 }
+/* audit 3, Issue 9 (owner order: "Matches without sportybet price should work ... matches without SportyBet lines should be
+   No play"). A line with no usable two-sided price (none listed, one side only, or suspended) is still predicted: the
+   model's no-push probability is judged against an even 50% (the bookmaker sets its lines to split the action), with the
+   same minimum edge, confidence and mapping checks and the same grade bands as a priced line. No price means no odds,
+   no EV and no units: such a pick books on SportyBet at the price shown there and is left out of profit and ROI. */
+const TN_MIN_PRICE = 1.55;
+function tnV2NoPriceRow(row, r, m, inp, conf, M, suspended) {
+  const mp = r.modelNoPush; if (!mp) { row.reason = "The line can only push: nothing to predict."; return row; }
+  const sideIdx = mp.s1 >= mp.s2 ? 0 : 1, side = m.s[sideIdx], pm = sideIdx === 0 ? mp.s1 : mp.s2, diff = pm - 0.5;
+  Object.assign(row, { side, pSide: pm, pFair: 0.5, diff, ev: null, odds: null, push: r.model.push, pRaw: pm, priced: false, noPrice: true, noVig: null, mEdge: null });
+  row.edge = TN_V2_AB.has(m.k) ? (sideIdx === 0 ? 1 : -1) * ((m.k === "sh" ? TNEngine.meanOf(M.SM) : m.k === "fh" ? TNEngine.meanOf(M.FM) : TNEngine.meanOf(M.M)) + inp.line) : r.projection - inp.line;
+  const verdict = [];
+  if (diff < TN_V2.minEdge) verdict.push(`edge ${(diff * 100).toFixed(1)} pts is below ${(TN_V2.minEdge * 100).toFixed(0)} pts`);
+  if (conf.level === "Very low" || conf.level === "Low") verdict.push(`${conf.level.toLowerCase()} confidence`);
+  if (inp.meta && inp.meta.verified === false) verdict.push((inp.meta.source || "bookmaker") + " market mapping not yet verified");
+  const sideText = side === "A" ? (AppState.nameA || "Player A") : side === "B" ? (AppState.nameB || "Player B") : side;
+  const lineText = " " + (TN_V2_AB.has(m.k) ? (side === "B" ? (inp.line > 0 ? "-" : "+") + Math.abs(inp.line) : (inp.line > 0 ? "+" : "") + inp.line) : inp.line);
+  const desc = `${sideText}${lineText}: model ${(pm * 100).toFixed(1)}% vs 50% (${suspended ? "line suspended" : "no SportyBet price"})`;
+  if (verdict.length) { row.reason = desc + ". No pick: " + verdict.join("; ") + "."; return row; }
+  row.pick = (TN_V2_AB.has(m.k) ? sideText : side) + lineText;
+  row.grade = diff >= 0.08 ? "A" : diff >= 0.05 ? "B" : "C";
+  row.reason = desc + ".";
+  return row;
+}
 function tnV2Evaluate(M, inputs, conf, calib) {
   return TN_V2_MARKETS.map((m) => {
     const inp = inputs[m.k];
@@ -6741,13 +6765,15 @@ function tnV2Evaluate(M, inputs, conf, calib) {
     if (badLine) { row.reason = "The line is not a whole or half number (quarter lines are not supported)."; return row; }
     if (badOdds) { row.reason = "An odds value is not a valid decimal price (> 1.00)."; return row; }
     if (m.line && inp.line === null) { row.reason = "No bookmaker line: projection only."; return row; }
-    if (!r.edge) { row.reason = r.notes.join(" ") || "No prices: no edge calculated."; return row; }
+    const suspended = !!(inp.meta && inp.meta.suspended);
+    if (!r.edge || suspended) return tnV2NoPriceRow(row, r, m, inp, conf, M, suspended);
     const best = r.edge.best, sideIdx = best === r.edge.s1 ? 0 : 1, side = m.s[sideIdx];
     Object.assign(row, { side, pSide: best.pModel, pFair: best.pFair, diff: best.diff, ev: best.ev, odds: best.odds, push: r.model.push, pRaw: best.pModel, priced: true, noVig: best.pFair, mEdge: best.diff });
     row.edge = TN_V2_AB.has(m.k) ? (sideIdx === 0 ? 1 : -1) * ((m.k === "sh" ? TNEngine.meanOf(M.SM) : m.k === "fh" ? TNEngine.meanOf(M.FM) : TNEngine.meanOf(M.M)) + inp.line) : r.projection - inp.line;
-    if (inp.meta && inp.meta.suspended) { row.reason = (inp.meta.source || "The bookmaker") + " lists this line as suspended: no live price."; return row; }
     const verdict = [];
     if (best.diff < TN_V2.minEdge) verdict.push(`edge ${(best.diff * 100).toFixed(1)} pts is below ${(TN_V2.minEdge * 100).toFixed(0)} pts`);
+    /* audit 3 (owner: lowest price 1.55): the price floor holds for the main line too, not only for a buffer line */
+    if (Number(best.odds) > 1 && Number(best.odds) < TN_MIN_PRICE) verdict.push(`price ${Number(best.odds).toFixed(2)} is below the ${TN_MIN_PRICE.toFixed(2)} floor`);
     /* NO-EV-V1 19 Dec 2026 (owner: "We're not using the EV stuff. You can delete it permanently from all the engine"): no EV gate */
     if (conf.level === "Very low" || conf.level === "Low") verdict.push(`${conf.level.toLowerCase()} confidence`);
     if (inp.meta && inp.meta.verified === false) verdict.push((inp.meta.source || "bookmaker") + " market mapping not yet verified");

@@ -84,11 +84,64 @@ export function gradeOf(p, actual) {
   const x = a + line; if (Math.abs(x) < 1e-9) return "push"; return (x > 0) === (p.side === "A") ? "win" : "loss";
 }
 
+/* Retirement (audit 3, Issue 7): the page's settleRetired rule, ported line for line so a retired match settles with the
+   app closed and the push goes out. Bets stand only if already decided: an OVER whose line was passed wins, an UNDER whose
+   line was passed loses; fh stands once the first set is complete, sh once every final the match could still reach gives
+   the same grade; gh is voided; everything else is VOID. Games are counted like the page's tnLivePart: a deciding set that
+   may be a match tiebreak (its category has match tiebreaks, or an ITF qualifying draw) is left out, because the feed
+   sends tiebreak POINTS there. opt.mtbPossible(p) answers that question from the worker's category stats. */
+const AB = new Set(["gh", "sh", "fh"]);
+export function settleRetiredRow(p, row, opt) {
+  if (!p || !row || REMOVED_MARKETS.has(p.marketKey)) return null;
+  const S = (row.g || []).map((s) => [Number(s[0]), Number(s[1])]).filter((s) => s.length === 2 && s.every((x) => Number.isInteger(x) && x >= 0));
+  const score = S.map((s) => s.join("-")).join(" ") || "no games";
+  const voidIt = (why) => ({ status: "void", actual: null, note: "retired (" + score + "): " + why });
+  if (AB.has(p.marketKey)) {
+    if (p.side !== "A" && p.side !== "B") return null;
+    const bo = Number(p.bo || p.bestOf);
+    const done = (x) => !!x && ((Math.max(x[0], x[1]) === 6 && Math.min(x[0], x[1]) <= 4) || (Math.max(x[0], x[1]) === 7 && Math.min(x[0], x[1]) >= 5));
+    let lo = NaN, hi = NaN, now = NaN;
+    if (p.marketKey === "fh" && S[0] && (S.length >= 2 || done(S[0]))) { lo = hi = now = S[0][0] - S[0][1]; }
+    if (p.marketKey === "sh" && (bo === 3 || bo === 5)) {
+      const need = (bo + 1) / 2, full = S.filter((x, i) => i < S.length - 1 || done(x));
+      const wa = full.filter((x) => x[0] > x[1]).length, wb = full.filter((x) => x[1] > x[0]).length;
+      lo = wa - need; hi = need - wb; now = wa - wb;
+    }
+    const g = Number.isFinite(lo) ? gradeOf(p, lo) : null;
+    if (g && g === gradeOf(p, hi)) return { status: g, actual: now, note: "retired (" + score + "): handicap already decided" };
+    return voidIt("handicap not decided");
+  }
+  if (p.side !== "OVER" && p.side !== "UNDER") return null;
+  const line = Number(p.line); if (!Number.isFinite(line)) return null;
+  let a, decided;
+  if (p.marketKey === "ft") {
+    const s = S[0] || null, w = s ? Math.max(s[0], s[1]) : 0, l = s ? Math.min(s[0], s[1]) : 0;
+    const done = !!s && (S.length >= 2 || (w === 6 && l <= 4) || (w === 7 && (l === 5 || l === 6)));
+    a = s ? s[0] + s[1] : NaN; decided = Number.isFinite(a) && (done || a > line);
+  } else if (p.marketKey === "tg" || p.marketKey === "pa" || p.marketKey === "pb") {
+    const dec = Number(p.bo) || 3, mtbPossible = !!(opt && typeof opt.mtbPossible === "function" && opt.mtbPossible(p));
+    const g = S.filter((x, i) => !(mtbPossible && i + 1 === dec));
+    const gA = g.reduce((t, x) => t + x[0], 0), gB = g.reduce((t, x) => t + x[1], 0);
+    a = p.marketKey === "tg" ? gA + gB : p.marketKey === "pa" ? gA : gB; decided = a > line;
+  } else return null;
+  if (!decided) return voidIt("line not passed");
+  const status = gradeOf(p, a); if (!status) return null;
+  return { status, actual: a, note: "retired (" + score + "): line already passed" };
+}
+/* The page's mtbRateOf: ITF qualifying draws (M15/W15/M25/W35) play a match tiebreak instead of a third set. */
+/* Categories whose built-in stats (the page's TN_DATA.cats) show match tiebreaks; the worker's own derived.json stats override them, as on the page. */
+export const STATIC_MTB_CATS = { "ITF": 0.2158, "Davis Cup": 0.0345, "ITF Men": 0.2941 };
+export function mtbPossibleOf(derivedCats) {
+  return (p) => { if (!p) return false; if (mtbLeague(p.league)) return true; const d = derivedCats && derivedCats[p.cat]; const m = d ? Number(d.mtb) : Number(STATIC_MTB_CATS[p.cat]); return m > 0; };
+}
+export const mtbLeague = (name) => /qualif/i.test(String(name || "")) && /\bITF (?:M15|W15|M25|W35)(?:\+H)?\b/i.test(String(name || ""));
+
 /* Settle one stored pick from a stored final row. Returns the new worker row fields, or null to leave it pending.
-   Retirements are left to the page (its settleRetired rules decide which bets stand). */
-export function settleFromRow(p, row) {
+   A retirement goes through settleRetiredRow (the page's settleRetired rule). */
+export function settleFromRow(p, row, opt) {
   if (!row) return null;
   if (isVoidStatus(row.st)) return { status: "void", actual: null, note: row.st };
+  if (isRetiredStatus(row.st)) return settleRetiredRow(p, row, opt);
   const f = finalOf(row); if (!f) return null;
   const bo = Number(p.bo || p.bestOf); if ((bo === 3 || bo === 5) && bo !== f.bestOf) return null; /* the same best-of guard as settlePick */
   const actual = actualOf(p.marketKey, f); if (actual === null) return { status: "void", actual: null, note: "market not defined for this score" };

@@ -36,7 +36,16 @@ ok("B side of A line -1.5 wins with +1 margin", R.gradeOf({ marketKey: "sh", sid
 ok("handicap push", R.gradeOf({ marketKey: "gh", side: "A", line: -2 }, 2) === "push");
 ok("settle refuses best-of mismatch", R.settleFromRow({ marketKey: "tg", side: "OVER", line: 22.5, bo: 5 }, row([[6, 2], [6, 4]], "2:0")) === null);
 ok("settle voids cancelled", R.settleFromRow({ marketKey: "tg", side: "OVER", line: 22.5 }, row([], "", "Cancelled")).status === "void");
-ok("settle leaves retirement to the page", R.settleFromRow({ marketKey: "tg", side: "OVER", line: 22.5 }, row([[6, 2], [2, 1]], "1:0", "Retired")) === null);
+/* audit 3, Issue 7: the worker settles a retirement with the page's settleRetired rule */
+ok("retired: OVER not passed is void", R.settleFromRow({ marketKey: "tg", side: "OVER", line: 22.5 }, row([[6, 2], [2, 1]], "1:0", "Retired")).status === "void");
+ok("retired: OVER passed wins", (() => { const s = R.settleFromRow({ marketKey: "tg", side: "OVER", line: 18.5 }, row([[7, 6], [5, 4]], "1:0", "Retired")); return s.status === "win" && s.actual === 22; })());
+ok("retired: UNDER passed loses", R.settleFromRow({ marketKey: "tg", side: "UNDER", line: 18.5 }, row([[7, 6], [5, 4]], "1:0", "Retired")).status === "loss");
+ok("retired: first set complete settles ft", (() => { const s = R.settleFromRow({ marketKey: "ft", side: "UNDER", line: 9.5 }, row([[6, 2], [1, 0]], "1:0", "Retired")); return s.status === "win" && s.actual === 8; })());
+ok("retired: gh voided", R.settleFromRow({ marketKey: "gh", side: "A", line: -2.5 }, row([[6, 0], [5, 0]], "1:0", "Retired")).status === "void");
+ok("retired: sh decided stands (A +1.5 after A won set 1)", (() => { const s = R.settleFromRow({ marketKey: "sh", side: "A", line: 1.5, bo: 3 }, row([[6, 2], [3, 1]], "1:0", "Retired")); return s.status === "win" && s.actual === 1; })());
+ok("retired: sh still open is void", R.settleFromRow({ marketKey: "sh", side: "A", line: -1.5, bo: 3 }, row([[6, 2], [3, 1]], "1:0", "Retired")).status === "void");
+ok("retired: mtb-possible deciding set not counted", R.settleFromRow({ marketKey: "tg", side: "OVER", line: 24.5, bo: 3, cat: "Davis Cup" }, row([[6, 4], [4, 6], [8, 5]], "1:1", "Retired"), { mtbPossible: R.mtbPossibleOf({}) }).status === "void");
+ok("retired: deciding set counted when no mtb", R.settleFromRow({ marketKey: "tg", side: "OVER", line: 24.5, bo: 3, cat: "ATP" }, row([[6, 4], [4, 6], [3, 2]], "1:1", "Retired"), { mtbPossible: R.mtbPossibleOf({ ATP: { mtb: 0 } }) }).status === "win");
 ok("ledger result format", JSON.stringify(R.ledgerResultOf(row([[6, 2], [6, 4]], "2:0"))) === JSON.stringify({ sets: [[6, 2], [6, 4]], mtb: false, sa: 2, sb: 0, by: "worker" }));
 
 /* ---- category stats ---- */

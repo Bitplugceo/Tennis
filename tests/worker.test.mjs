@@ -97,6 +97,14 @@ r = await call("/tn-cb/match?home=a&away=b", {}); ok("missing key -> 503 missing
 r = await call("/tn-cb/event?id=9001&home=Zverev&away=Medvedev"); ok("event route refuses mismatched names", r.status === 409);
 r = await call("/tn-cb/keys?date=2026-12-18"); ok("keys diagnostic lists classified and unclassified keys", r.body.ok && r.body.keys["tennis.game_handicap"] && r.body.keys["tennis.exact_score"]);
 r = await call("/nope"); ok("unknown route 404", r.status === 404);
+/* audit 3, Issue 6: an HTTP error from Cloudbet serves the copy of the last 30 minutes, as a network failure does */
+const age = async (ms) => { for (const [k, res] of [...store.entries()]) { const body = await res.clone().text(); store.set(k, new Response(body, { headers: { "Content-Type": "application/json", "X-At": String(Date.now() - ms) } })); } };
+const realFetch = globalThis.fetch; globalThis.fetch = async () => new Response("busy", { status: 503 });
+await age(10 * 60e3); r = await call("/tn-cb/match?home=Alcaraz&away=Sinner&start=" + start);
+ok("HTTP 503: the 10-minute-old copy is served", r.status === 200 && r.body.found === true, JSON.stringify(r.body).slice(0, 160));
+await age(40 * 60e3); r = await call("/tn-cb/match?home=Alcaraz&away=Sinner&start=" + start);
+ok("HTTP 503: a 40-minute-old copy is not served", !(r.body && r.body.found === true), JSON.stringify(r.body).slice(0, 160));
+globalThis.fetch = realFetch;
 
 console.log(`worker tests: ${pass} passed, ${fail} failed`);
 if (fail) { failures.forEach((f) => console.log("  FAIL " + f)); process.exitCode = 1; }
