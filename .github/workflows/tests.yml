@@ -36,4 +36,5 @@ jobs:
           node tests/page.test.js
           node tests/page-audit.test.js
           node tests/buffer-line.test.js
+          node tests/results-view.test.mjs
           node tests/audit3.test.js
