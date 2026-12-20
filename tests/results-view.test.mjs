@@ -22,7 +22,8 @@ await page.evaluate(() => {
     P({ signature: "s1", eventId: "e1", leagueKey: "atp-x", league: "ATP Doha", homeTeam: "Sinner", awayTeam: "Rublev", eventDate: t, marketKey: "pb", market: "Player B Games", pick: "Rublev Over 8.5", line: 8.5, resultStatus: "win", actual: 9, actualScore: "6-4, 6-5", grade: "A", edge: 3 }),
     P({ signature: "s2", eventId: "e1", leagueKey: "atp-x", league: "ATP Doha", homeTeam: "Sinner", awayTeam: "Rublev", eventDate: t, marketKey: "tg", market: "Total Games", pick: "Over 20.5", line: 20.5, resultStatus: "win", actual: 21, actualScore: "6-4, 6-5" }),
     P({ signature: "s3", eventId: "e1", leagueKey: "atp-x", league: "ATP Doha", homeTeam: "Sinner", awayTeam: "Rublev", eventDate: t, marketKey: "gh", market: "Game Handicap", pick: "Rublev +4.5", line: 4.5, resultStatus: "win", actual: 2, actualScore: "6-4, 6-5" }),
-    P({ signature: "s4", eventId: "e2", leagueKey: "wta-y", league: "WTA Brisbane", homeTeam: "Swiatek", awayTeam: "Gauff", eventDate: y, marketKey: "tg", market: "Total Games", pick: "Under 21.5", line: 21.5, resultStatus: "loss", actual: 24, actualScore: "6-4, 7-6" }),
+    P({ signature: "s4", eventId: "e2", leagueKey: "wta-y", league: "WTA Brisbane", homeTeam: "Swiatek", awayTeam: "Gauff", eventDate: t, marketKey: "tg", market: "Total Games", pick: "Under 21.5", line: 21.5, resultStatus: "loss", actual: 24, actualScore: "6-4, 7-6" }),
+    P({ signature: "s9", eventId: "e9", leagueKey: "wta-y", league: "WTA Brisbane", homeTeam: "Oldgame", awayTeam: "Gauff", eventDate: y, marketKey: "tg", market: "Total Games", pick: "Under 21.5", line: 21.5, resultStatus: "loss", actual: 24, actualScore: "6-4, 7-6" }),
     P({ signature: "s5", eventId: "e3", leagueKey: "wta-y", league: "WTA Brisbane", homeTeam: "Sabalenka", awayTeam: "Keys", eventDate: t, marketKey: "tg", market: "Total Games", pick: "Over 21.5", line: 21.5 }),
     P({ signature: "s6", eventId: "e4", leagueKey: "wta-y", league: "WTA Brisbane", homeTeam: "X", awayTeam: "Y", eventDate: t, marketKey: "tg", market: "Total Games", pick: "Over 20.5", lean: true }),
     P({ signature: "s7", eventId: "e5", leagueKey: "wta-y", league: "WTA Brisbane", homeTeam: "Z", awayTeam: "W", eventDate: t, marketKey: "tg", market: "Total Games", pick: "Over 20.5", resultStatus: "superseded" })
@@ -30,16 +31,22 @@ await page.evaluate(() => {
 });
 await page.evaluate(() => document.getElementById("trackerResultsBtn").click());
 const v = await page.evaluate(() => {
-  const ov = document.getElementById("rvOverlay"); const rows = Array.from(ov.querySelectorAll("tbody tr:not(.rv-day)")).map((tr) => Array.from(tr.cells).map((c) => c.textContent.trim()));
+  const ov = document.getElementById("rvOverlay"); const rows = Array.from(ov.querySelectorAll("tbody tr")).map((tr) => Array.from(tr.cells).map((c) => c.textContent.trim()));
   return { shown: getComputedStyle(ov).display !== "none", cards: Array.from(ov.querySelectorAll(".rv-card b")).map((b) => b.textContent), rows };
 });
 ok("tapping the icon opens the table", v.shown);
 ok("Won / Lost / Pending count one main pick per game (lean and retracted picks left out)", JSON.stringify(v.cards) === '["1","1","1"]', JSON.stringify(v.cards));
 const main = v.rows.find((r) => /Sinner vs Rublev/.test(r[0])) || [];
 ok("main pick: Rublev over 8.5, actual Rublev 9 games, WON", /Rublev Over 8\.5/.test(main[1]) && /Rublev 9 games/.test(main[2]) && main[3] === "WON", JSON.stringify(main));
-const bks = v.rows.filter((r) => r[0] === "Backup");
+ok("main picks only by default (no backups); yesterday's game left out", !v.rows.some((r) => r[0] === "Backup") && !v.rows.some((r) => /Oldgame/.test(r[0])) && v.rows.length === 3, JSON.stringify(v.rows.map((r) => r[0])));
+await page.evaluate(() => document.querySelector('#rvOverlay [data-rv="mode"][data-m="all"]').click());
+const va = await page.evaluate(() => { const ov = document.getElementById("rvOverlay"); return { cards: Array.from(ov.querySelectorAll(".rv-card b")).map((b) => b.textContent), rows: Array.from(ov.querySelectorAll("tbody tr")).map((tr) => Array.from(tr.cells).map((c) => c.textContent.trim())) }; });
+ok("All picks: backups listed and every pick counted (3 won, 1 lost, 1 pending)", JSON.stringify(va.cards) === '["3","1","1"]', JSON.stringify(va.cards));
+const bks = va.rows.filter((r) => r[0] === "Backup");
 ok("two backups under it: Over 20.5 = 21 games, Rublev +4.5 = Sinner won by 2 games", bks.length === 2 && bks.some((r) => /20\.5/.test(r[1]) && /21 games/.test(r[2])) && bks.some((r) => /Rublev \+4\.5/.test(r[1]) && /Sinner won by 2 games/.test(r[2])), JSON.stringify(bks));
 ok("lost and pending games show LOST / PENDING", v.rows.some((r) => /Swiatek/.test(r[0]) && r[3] === "LOST") && v.rows.some((r) => /Sabalenka/.test(r[0]) && r[3] === "PENDING"));
+await page.evaluate(() => document.querySelector('#rvOverlay [data-rv="mode"][data-m="main"]').click());
+ok("the 🏷️ sits alone in the middle of the Results header", await page.evaluate(() => { const h = document.querySelector("#rvOverlay .rv-head"), t = h.querySelector('[data-rv="ftoggle"]'); const hr = h.getBoundingClientRect(), tr = t.getBoundingClientRect(); return t.textContent.trim() === "🏷️" && Math.abs((tr.left + tr.right) / 2 - (hr.left + hr.right) / 2) < 30; }));
 /* league filter */
 await page.evaluate(() => document.querySelector('#rvOverlay [data-rv="ftoggle"]').click());
 const chips = await page.evaluate(() => Array.from(document.querySelectorAll("#rvOverlay .rv-chip")).map((c) => c.textContent));
@@ -50,6 +57,11 @@ ok("choosing one league shows only its games and counts", JSON.stringify(f.cards
 await page.evaluate(() => document.querySelector('#rvOverlay [data-rv="lg"][data-lg="wta-y"]').click());
 const f2 = await page.evaluate(() => ({ cards: Array.from(document.querySelectorAll("#rvOverlay .rv-card b")).map((b) => b.textContent), games: document.querySelectorAll("#rvOverlay tr.rv-main").length }));
 ok("adding a second league shows both", JSON.stringify(f2.cards) === '["1","1","1"]' && f2.games === 3, JSON.stringify(f2));
+const grid = await page.evaluate(() => { const c = Array.from(document.querySelectorAll("#rvOverlay .rv-grid .rv-chip")).map((b) => Math.round(b.getBoundingClientRect().top)); return { n: c.length, firstRow: c.filter((y) => y === c[0]).length }; });
+ok("league chips sit 3 to a row", grid.n === 3 && grid.firstRow === 3, JSON.stringify(grid));
+await page.evaluate(() => document.querySelector('#rvOverlay [data-rv="fclose"]').click());
+ok("✕ on the league list hides all the leagues", await page.evaluate(() => !document.querySelector("#rvLgPanel").classList.contains("open") && document.querySelectorAll("#rvOverlay .rv-chip").length === 0));
+await page.evaluate(() => document.querySelector('#rvOverlay [data-rv="ftoggle"]').click());
 await page.evaluate(() => document.querySelector('#rvOverlay [data-rv="all"]').click());
 await page.evaluate(() => document.querySelector('#rvOverlay [data-rv="close"]').click());
 ok("✕ closes it", await page.evaluate(() => getComputedStyle(document.getElementById("rvOverlay")).display === "none"));
