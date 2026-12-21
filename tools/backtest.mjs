@@ -1,38 +1,19 @@
-/* Chronological backtest of the strength constants (audit issue 5, 17 Dec 2026).
-
-   Replays the ratings / category pool (tools/pool-fit.mjs; GET /tn/pool) in date order. For every match, each player's
-   last 10 matches BEFORE it (nothing after it is ever used) give the game share, H2H comes from earlier meetings, the
-   gap is converted exactly (TNEngine.gapForShareLogit) and the one scoreline distribution is scored on what happened:
-   log-likelihood of the actual total games, game margin, first-set score and winner (lower "loss" is better).
-   Held-out matches use the rating gap instead, with ratings fitted on the training days only, once both players have
-   5 rated matches (the page's ratingMinN, engine/tn-app-v2.js); the grid fit on the training days keeps the game share.
-
-   Grid: tau (match-day variation), n0 (game-share prior), h2hK (H2H shrinkage). The grid is fitted on every match
-   except the last 30 days, then the best setting and the current constants are both scored on those held-out 30 days.
-   A constant changes only when the held-out score improves by more than twice the standard error of the paired
-   per-match difference (and with 100+ held-out matches); with BACKTEST_APPLY=1 such a setting is sent to the worker
-   (POST /tn/pool?part=params) and the page reads it with the ratings. Otherwise this tool only reports.
-
-     node tools/backtest.mjs                    reads the pool from the tennis worker
-     node tools/backtest.mjs pool.json          reads a saved pool ({ rows: [...] })
-     BACKTEST_OUT=docs/BACKTEST.md node tools/backtest.mjs   also writes the report */
 import fs from "fs";
 import TNEngine from "../engine/tn-engine.js";
 import { finalOf, catStats, nameKey, fitRatings } from "../worker/results.js";
 
-export const DEFAULTS = { tau: 0.35, n0: 4, h2hK: 8 }, CURRENT = DEFAULTS; /* the engine's starting values (TN_V2) */
+export const DEFAULTS = { tau: 0.35, n0: 4, h2hK: 8 }, CURRENT = DEFAULTS;
 export const GRID = { tau: [0.2, 0.35, 0.5, 0.65], n0: [2, 4, 8], h2hK: [4, 8, 16] };
 const DAY = 864e5, HOLDOUT_DAYS = 30, MIN_PRIOR = 5, WIN = 10;
 const logit = (p) => Math.log(p / (1 - p));
 
-/* per match: what the model needs from the past (computed once, used by every grid point) */
 export function prepare(rows, cut) {
   const done = rows.map((r) => ({ r, f: finalOf(r) })).filter((x) => x.f && !x.f.mtb).sort((a, b) => a.r.t - b.r.t);
   const past = new Map(), cases = [];
-  const cats = catStats(done.filter((x) => !(x.r.t >= cut)).map((x) => x.r)); /* category centres from matches before the held-out window only */
+  const cats = catStats(done.filter((x) => !(x.r.t >= cut)).map((x) => x.r));
   for (const { r, f } of done) {
     const ka = nameKey(r.h), kb = nameKey(r.a), pa = past.get(ka) || [], pb = past.get(kb) || [];
-    const C = cats[r.cat] && cats[r.cat].n >= 30 ? cats[r.cat] : null; /* a thin category has no reliable centre */
+    const C = cats[r.cat] && cats[r.cat].n >= 30 ? cats[r.cat] : null;
     if (pa.length >= MIN_PRIOR && pb.length >= MIN_PRIOR && C) {
       const last = (list) => list.slice(-WIN);
       const sum = (list) => list.reduce((s, m) => [s[0] + m.w, s[1] + m.l], [0, 0]);
@@ -48,22 +29,21 @@ export function prepare(rows, cut) {
 const calCache = new Map(), distCache = new Map();
 const cal = (C) => { const k = C.avgTotal + "|" + C.p3; if (!calCache.has(k)) calCache.set(k, TNEngine.calibrateCategory(C.avgTotal, C.p3, "bo3-tb7")); return calCache.get(k); };
 function dist(c, d, s, bo) {
-  const q = (x) => Math.round(x * 50) / 50, k = [q(c), q(d), q(s), bo].join("|"); /* 0.02 grid: far below the model's own uncertainty */
+  const q = (x) => Math.round(x * 50) / 50, k = [q(c), q(d), q(s), bo].join("|");
   if (!distCache.has(k)) {
     if (distCache.size > 20000) distCache.clear();
     const D = TNEngine.gapDistribution(q(c), q(d), q(s), bo === 5 ? "bo5-tb7" : "bo3-tb7", null), first = new Map();
-    D.first.forEach((p, key) => { const [a, b] = key.split(","); first.set(a + "," + b, (first.get(a + "," + b) || 0) + p); }); /* exact joint first-set score */
+    D.first.forEach((p, key) => { const [a, b] = key.split(","); first.set(a + "," + b, (first.get(a + "," + b) || 0) + p); });
     distCache.set(k, { M: TNEngine.marginals(D), first });
   }
   return distCache.get(k);
 }
-/* mean negative log-likelihood of the four outcomes, per match */
 export function score(cases, P) { const L = losses(cases, P); return L.length ? L.reduce((s, x) => s + x, 0) / L.length : null; }
 export function losses(cases, P) {
   const out = [];
   for (const x of cases) {
     const share = (g) => (g[0] + P.n0 * 6) / (g[0] + g[1] + P.n0 * 12), sA = share(x.A), sB = share(x.B);
-    let xg = x.rg !== undefined ? x.rg : logit(sA) - logit(sB); /* the page's input: the rating gap once both players are rated (engine/tn-app-v2.js lines 113-115) */
+    let xg = x.rg !== undefined ? x.rg : logit(sA) - logit(sB);
     if (x.h2h.length) xg += x.h2h.reduce((s, y) => s + (y - xg), 0) / (x.h2h.length + P.h2hK);
     const v = (g, s) => 1 / ((g[0] + g[1] + P.n0 * 12) * s * (1 - s)), seX = Math.sqrt(v(x.A, sA) + v(x.B, sB));
     const c = cal(x.C).c, d = TNEngine.gapForShareLogit(c, xg), seD = seX / Math.max(0.2, TNEngine.shareSlope(c, d));
@@ -73,7 +53,6 @@ export function losses(cases, P) {
   }
   return out;
 }
-/* paired held-out gain (current minus best, per match) with its standard error: a change needs gain > 2 SE */
 export function paired(cases, A, B) {
   const a = losses(cases, A), b = losses(cases, B), d = a.map((x, i) => x - b[i]), n = d.length; if (n < 2) return { n, gain: null, se: null };
   const m = d.reduce((s, x) => s + x, 0) / n, se = Math.sqrt(d.reduce((s, x) => s + (x - m) * (x - m), 0) / (n - 1) / n);
@@ -83,8 +62,8 @@ export function run(rows, now, currentIn) {
   const CURRENT = currentIn || DEFAULTS;
   const cut = (now || Date.now()) - HOLDOUT_DAYS * DAY, cases = prepare(rows, cut);
   const train = cases.filter((x) => x.t < cut), hold = cases.filter((x) => x.t >= cut);
-  const RT = {}; Object.entries(fitRatings(rows.filter((r) => r.t < cut))).forEach(([nm, v]) => { RT[nameKey(nm)] = v; }); /* ratings from the training days only, keyed as tools/pool-fit.mjs keys them */
-  hold.forEach((x) => { const a = RT[x.ka], b = RT[x.kb]; if (a && b && a[1] >= 5 && b[1] >= 5) x.rg = a[0] - b[0]; }); /* ratingMinN 5, as the page */
+  const RT = {}; Object.entries(fitRatings(rows.filter((r) => r.t < cut))).forEach(([nm, v]) => { RT[nameKey(nm)] = v; });
+  hold.forEach((x) => { const a = RT[x.ka], b = RT[x.kb]; if (a && b && a[1] >= 5 && b[1] >= 5) x.rg = a[0] - b[0]; });
   const grid = []; GRID.tau.forEach((tau) => GRID.n0.forEach((n0) => GRID.h2hK.forEach((h2hK) => grid.push({ tau, n0, h2hK }))));
   const fitted = grid.map((P) => ({ P, train: score(train, P) })).filter((x) => x.train !== null).sort((a, b) => a.train - b.train);
   const best = fitted[0] ? fitted[0].P : null;
@@ -113,20 +92,16 @@ export function report(res) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   (async () => {
     let rows, live = null; const W = process.env.TN_WORKER_URL || "https://thebetceo-tennis.dianatiaseca6.workers.dev";
-    /* ENGINE-LOCK-V3: the workflow's unlock token (masked) rides on every worker request */
     const LOCK = String(process.env.ENGINE_LOCK_TOKEN || "").trim(), nf = globalThis.fetch;
     const fetch = (u, o) => nf(LOCK && u.indexOf("/lock/v1/") < 0 ? u + (u.indexOf("?") >= 0 ? "&" : "?") + "lk=" + encodeURIComponent(LOCK) : u, o);
     if (process.argv[2]) rows = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).rows;
     else {
       const r = await fetch(W + "/tn/pool"), j = await r.json().catch(() => null);
-      if (!r.ok || !j || !Array.isArray(j.rows)) throw new Error("pool read failed: HTTP " + r.status + (j && j.error ? " " + j.error : "")); /* exit 1: no report is written or committed */
+      if (!r.ok || !j || !Array.isArray(j.rows)) throw new Error("pool read failed: HTTP " + r.status + (j && j.error ? " " + j.error : ""));
       rows = j.rows;
-      /* the constants the page uses now (a setting applied by an earlier run, else the engine's starting values) */
       try { const j = await (await fetch(W + "/tn/ratings?names=")).json(); if (j && j.params) live = { tau: j.params.tau, n0: j.params.n0, h2hK: j.params.h2hK }; } catch (_e) { live = null; }
     }
     const t = Date.now(), res = run(rows, Date.now(), live); res.seconds = Math.round((Date.now() - t) / 1000);
-    /* upgrade 5 (18 Dec 2026): a setting that passed (100+ held-out matches, paired gain > 2 SE) is sent to the worker
-       and the page uses it from its next ratings read. Nothing is sent otherwise. */
     if (res.change && process.env.BACKTEST_APPLY === "1" && !process.argv[2]) {
       const r = await fetch(W + "/tn/pool?part=params", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({}, res.best, { gain: res.gain, se: res.se, n: res.holdout })) });
       res.applied = await r.json().catch(() => ({ ok: false, error: "HTTP " + r.status }));

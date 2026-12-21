@@ -1,13 +1,6 @@
-/* Serve / return statistics per finished match, from Sportradar match_detailsextended (checked on a real reply,
-   17 Dec 2026: Aces, 1st Serve Successful "in/out/total", 1st and 2nd Serve Pts. Won "won/lost/total",
-   Service Points Won, Receiver Points Won, Service Games Won "won/lost/total", Break Points Won "won/total").
-   A finished match never changes, so each one is fetched once and kept in day files (serve/YYYY-MM-DD.json),
-   deleted with the finished-match files after FINALS_KEEP_DAYS.
-
-   Compact form per side: [svW, svP, rtW, rtP, fsIn, fsTot, fsW, fsP, ssW, ssP, sgW, sgP]
-     sv = service points, rt = return (receiver) points, fsIn/fsTot = first serves in / serve points,
-     fs = points won on 1st serve, ss = points won on 2nd serve, sg = service games held / played.
-   A missing figure is null, never 0. A match Sportradar has no statistics for is stored as { none: 1 }. */
+/* LOCKED INPUT FILE. Owner order (21 Dec 2026): this code fetches or reads stats, fixtures or market lines. No AI model or developer may
+   change, rename, refactor or "fix" it unless the owner asks for that change in their own words.
+   tests/locked-inputs.test.mjs fails, and the worker is not deployed, when it is changed. */
 import { getJson, update } from "./store.js";
 
 const GISMO = "https://stats.fn.sportradar.com/sportradar/en/Etc:UTC/gismo/";
@@ -15,7 +8,6 @@ export const SERVE_FIELDS = ["svW", "svP", "rtW", "rtP", "fsIn", "fsTot", "fsW",
 const DAY = 864e5;
 const dayOf = (t) => new Date(t).toISOString().slice(0, 10);
 
-/* "49/29/78" -> [49, 78] (won, total); "6/14" -> [6, 14]; anything else -> [null, null] */
 export function wonOf(v) {
   if (typeof v !== "string") return [null, null];
   const n = v.split("/").map((x) => Number(x));
@@ -23,7 +15,6 @@ export function wonOf(v) {
   if (n.length === 2 && n.every(Number.isFinite) && n[0] <= n[1]) return [n[0], n[1]];
   return [null, null];
 }
-/* match_detailsextended doc data -> { h: [...], a: [...] } or null when the reply has no serve figures */
 export function parseDetails(data) {
   const v = data && data.values; if (!v || typeof v !== "object") return null;
   const side = (s) => {
@@ -33,7 +24,6 @@ export function parseDetails(data) {
   };
   const h = side("home"), a = side("away");
   if (h[1] === null && a[1] === null) return null;
-  /* the two sides must agree: A's service points are B's return points */
   if (h[1] !== null && a[3] !== null && h[1] !== a[3]) return null;
   if (a[1] !== null && h[3] !== null && a[1] !== h[3]) return null;
   return { h, a };
@@ -50,9 +40,6 @@ async function fetchDetails(id) {
   } catch (e) { return { error: String(e && e.message || e) }; }
 }
 
-/* The court of an upcoming match: Sportradar match_info data.tournament.ground (checked 17 Dec 2026 on match_info/77653320:
-   { name: "Hardcourt outdoor", main: "Hardcourt" }). Kept with the serve rows of the match day under "g:<id>",
-   so each match is asked once. null when Sportradar does not say. */
 export function groundOfInfo(data) {
   const g = data && data.tournament && data.tournament.ground;
   return g && typeof g.name === "string" && g.name ? { g: g.name, main: String(g.main || "") } : null;
@@ -67,8 +54,6 @@ async function fetchGround(id) {
   } catch (_e) { return null; }
 }
 
-/* ids: [{ id: "77653320", t: ms }]. Reads the stored days, fetches at most maxFetch missing matches from Sportradar
-   (the free plan allows 50 outgoing requests per request), stores what it fetched. */
 export async function serveStats(env, ids, opt) {
   const o = Object.assign({ maxFetch: 30, now: Date.now(), fixture: null }, opt || {}), out = {}, byDay = new Map();
   const keyOf = (t) => "serve/" + dayOf(t) + ".json";
@@ -84,10 +69,9 @@ export async function serveStats(env, ids, opt) {
   if (fx && !groundKnown) { fetched++; ground = await fetchGround(fx.id); if (ground) { save.set(fk, {}); save.get(fk)["g:" + fx.id] = ground; } }
   for (const x of missing) {
     if (fetched >= o.maxFetch) { out[x.id] = { later: 1 }; continue; }
-    if (!(x.t < o.now - 3 * 3600e3)) { out[x.id] = { later: 1 }; continue; } /* not finished long enough ago */
+    if (!(x.t < o.now - 3 * 3600e3)) { out[x.id] = { later: 1 }; continue; }
     fetched++; const r = await fetchDetails(x.id);
     if (r.error) { out[x.id] = { later: 1 }; continue; }
-    /* "no statistics" is only final a day after the match (Sportradar can add them late) */
     if (r.none && x.t > o.now - DAY) { out[x.id] = r; continue; }
     out[x.id] = r; if (!save.has(x.k)) save.set(x.k, {}); save.get(x.k)[x.id] = r;
   }

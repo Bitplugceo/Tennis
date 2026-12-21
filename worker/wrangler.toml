@@ -1,19 +1,12 @@
-# Cloudbet line feed for the tennis engine. Deployed by .github/workflows/deploy-tennis-worker.yml.
-# A new name on purpose: it never overwrites another worker. It now also serves the routes of the old tennis-engine worker (gone).
 name = "thebetceo-tennis"
 main = "tennis-worker.js"
 compatibility_date = "2026-12-05"
 workers_dev = true
 
-# Stored finals, player history, ratings, picks, the prediction ledger and the SportyBet line snapshot.
-# The tennis engine has its own Cloudflare account and its own bucket (the deploy workflow creates it if missing);
-# every key lives under tennis/v2/.
 [[r2_buckets]]
 binding = "BRAIN_BUCKET"
 bucket_name = "thebetceo-tennis"
 
-# The SportyBet gate: one Durable Object that every SportyBet request goes through (reads at least 10 min apart, bookings 10 s apart;
-# each lane pauses on its own rate-limit answer; daily ceiling). SQLite-backed, so it is available on the free plan.
 [[durable_objects.bindings]]
 name = "SB_GATE"
 class_name = "SbGate"
@@ -22,7 +15,5 @@ class_name = "SbGate"
 tag = "v1"
 new_sqlite_classes = ["SbGate"]
 
-# Every 5 min: one SportyBet line page when due, then Sportradar finals for watched matches (15 a run). Every 10 min: settle picks + ledger.
-# Every 2 h: rebuild category stats, ratings and Elo.
 [triggers]
 crons = ["*/5 * * * *"]

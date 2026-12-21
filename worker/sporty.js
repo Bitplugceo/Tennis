@@ -1,22 +1,17 @@
-/* SportyBet factsCenter for the tennis engine. Every request goes through the gate (gate.js); nothing a user
-   does in the app reaches SportyBet directly. Real replies checked on 17 Dec 2026:
-     pcUpcomingEvents?sportId=sr:sport:5&marketId=186,187,...&pageSize=100&pageNum=N
-        -> data.tournaments[].events[] with markets[] for every requested market id (one request, many matches)
-     eventResultList?sportId=sr:sport:5&startTime=&endTime=&pageNum=&pageSize=100
-        -> finals AND in-play rows (in-play: status 3, matchStatus "set N"); pcLiveEvents is 404 */
+/* LOCKED INPUT: every part of this file between a LOCKED INPUT note and its END note is locked.
+   Owner order (21 Dec 2026): this code fetches or reads stats, fixtures or market lines. No AI model or developer may
+   change, rename, refactor or "fix" it unless the owner asks for that change in their own words.
+   tests/locked-inputs.test.mjs fails, and the worker is not deployed, when it is changed. */
 import { sbJson, sbGate } from "./gate.js";
 import { SB_MARKET_IDS, mergeSnapshotPage, rawEventCount } from "./sb-lines.js";
 import { putJson, getJson, hasStore, PREFIX } from "./store.js";
 
 export const SPORT = "sr:sport:5";
 
-/* ---------- the line snapshot: the whole tennis slate with all 7 markets, built by the cron only ---------- */
 export const SNAPSHOT_KEY = "sb/snapshot.json";
-export const SNAP_PAGE = 100; /* SportyBet's largest page: 250 was answered with bizCode 19000 "Invalid" (17 Dec 2026, 16:45 UTC) */
+export const SNAP_PAGE = 100;
+/* LOCKED INPUT refreshSnapshot: owner order, do not change. */
 export async function refreshSnapshot(env, meta, stored) {
-  /* ONE list request per call: SportyBet refused (bizCode 19411) a second request sent 10 s or 30 s after the
-     first. The cron calls this at most once per run; pages are read in turn across runs and merged by
-     mergeSnapshotPage. meta.snapSize can force a smaller page if SportyBet ever refuses this size. */
   const m = meta || {};
   const prev = stored !== undefined ? stored : hasStore(env) ? (await getJson(env, SNAPSHOT_KEY, null)).value : null;
   const size = m.snapSize || (prev && prev.pageSize) || SNAP_PAGE;
@@ -24,7 +19,7 @@ export async function refreshSnapshot(env, meta, stored) {
   const page = same && prev.next >= 1 && prev.next <= nPrev ? prev.next : 1;
   const r = await sbJson(env, "factsCenter/pcUpcomingEvents?sportId=" + encodeURIComponent(SPORT) + "&marketId=" + SB_MARKET_IDS.join(",") + "&pageSize=" + size + "&pageNum=" + page, { kind: "snapshot", reuseMs: 0, maxWaitMs: 120e3 });
   if (!r.body) {
-    if (size > 50 && /^sportybet_bizcode_19000/.test(String(r.error || ""))) m.snapSize = 50; /* page size refused as "Invalid" (not a rate limit): smaller pages */
+    if (size > 50 && /^sportybet_bizcode_19000/.test(String(r.error || ""))) m.snapSize = 50;
     return { ok: false, page, pageSize: size, error: r.error, reason: r.reason, retryAt: r.retryAt };
   }
   const snap = mergeSnapshotPage(prev, r.body, page, r.at || Date.now(), size);
@@ -32,20 +27,21 @@ export async function refreshSnapshot(env, meta, stored) {
   await edgePutText("snapshot", JSON.stringify(snap), 300);
   return { ok: true, page, pageSize: snap.pageSize, rows: rawEventCount(r.body), n: snap.n, pages: snap.pages, nPages: snap.nPages, totalNum: snap.totalNum, next: snap.next, skipped: snap.skipped, issues: snap.issues.length, partial: snap.partial };
 }
+/* END LOCKED INPUT */
 
-/* Read the snapshot: edge copy (60 s) -> R2. Never calls SportyBet. loadSnapshotText skips JSON parsing
-   (the page downloads the snapshot as it is stored), loadSnapshot parses it for the worker's own routes. */
+/* LOCKED INPUT loadSnapshotText: owner order, do not change. */
 export async function loadSnapshotText(env) {
   const e = await edgeGetText("snapshot", 60e3); if (e) return e;
   if (!hasStore(env)) return null;
-  /* TN-CB-FALLBACK-V1: while the SportyBet snapshot is old the cron stores a served copy with Cloudbet's extra matches */
   const obj = (await env.BRAIN_BUCKET.get(PREFIX + "sb/served.json")) || (await env.BRAIN_BUCKET.get(PREFIX + SNAPSHOT_KEY)); if (!obj) return null;
   const text = await obj.text(); await edgePutText("snapshot", text, 300);
   return text;
 }
+/* END LOCKED INPUT */
+/* LOCKED INPUT loadSnapshot: owner order, do not change. */
 export async function loadSnapshot(env) { const t = await loadSnapshotText(env); if (!t) return null; try { return JSON.parse(t); } catch (_e) { return null; } }
+/* END LOCKED INPUT */
 
-/* ---------- booking: one POST to orders/share through the gate ---------- */
 export const MAX_BOOK_SELECTIONS = 50;
 export function cleanSelections(sels) {
   if (!Array.isArray(sels) || sels.length < 1 || sels.length > MAX_BOOK_SELECTIONS) return { error: "selections_must_be_1_to_" + MAX_BOOK_SELECTIONS };
@@ -82,13 +78,20 @@ export async function bookSelections(env, selections) {
 }
 
 
-/* ---------- edge cache helpers (per Cloudflare location; R2 is the shared copy) ---------- */
+/* LOCKED INPUT edgeGetText: owner order, do not change. */
 async function edgeGetText(name, maxAgeMs) {
   try { const hit = await caches.default.match(new Request("https://tn-cache.local/" + name)); if (!hit) return null; const at = Number(hit.headers.get("X-At")) || 0; if (Date.now() - at > maxAgeMs) return null; return await hit.text(); } catch (_e) { return null; }
 }
+/* END LOCKED INPUT */
+/* LOCKED INPUT edgePutText: owner order, do not change. */
 async function edgePutText(name, text, ttlSec) {
   try { await caches.default.put(new Request("https://tn-cache.local/" + name), new Response(text, { headers: { "Content-Type": "application/json", "X-At": String(Date.now()), "Cache-Control": "max-age=" + ttlSec } })); } catch (_e) {}
 }
+/* END LOCKED INPUT */
+/* LOCKED INPUT edgeGet: owner order, do not change. */
 async function edgeGet(name, maxAgeMs) { const t = await edgeGetText(name, maxAgeMs); if (!t) return null; try { return JSON.parse(t); } catch (_e) { return null; } }
+/* END LOCKED INPUT */
+/* LOCKED INPUT edgePut: owner order, do not change. */
 async function edgePut(name, body, ttlSec) { return edgePutText(name, JSON.stringify(body), ttlSec); }
+/* END LOCKED INPUT */
 export { edgeGet, edgePut, edgeGetText, edgePutText };

@@ -1,8 +1,4 @@
 name: Tennis strength backtest
-# Weekly chronological backtest of the strength constants on the Sportradar pool (tools/backtest.mjs).
-# docs/BACKTEST.md is updated with the verdict. A setting that beats the one in use on the held-out 30 days by more than
-# twice the standard error (100+ matches) is sent to the worker and the page uses it (upgrade 5, 18 Dec 2026).
-# Two or three worker requests (GET /tn/pool, GET /tn/ratings, and POST /tn/pool?part=params only when it passed).
 on:
   schedule:
     - cron: "41 3 * * 1"
@@ -18,8 +14,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      # ENGINE-LOCK-V3: the worker refuses every request without the PIN token once a PIN is set; unlock once for this
-      # run (the PIN never leaves the secrets, the token is masked in the log)
       - name: Unlock the worker for this run
         env:
           PIN: ${{ secrets.TN_ENGINE_PIN || secrets.ENGINE_PIN || secrets.BB_ENGINE_PIN || secrets.PIN || secrets.ENGINE_LOCK_PIN || secrets.LOCK_PIN || secrets.APP_PIN }}

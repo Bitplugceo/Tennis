@@ -1,12 +1,5 @@
 name: Tennis whole-slate run
 
-# Opens the page headless every hour, runs every fixture of today and tomorrow the way a user would,
-# syncs the prediction ledger + AUTO picks to the worker (which settles them 24/7), and saves each match's
-# stats for fast predict (/tn/fast). Matches with a fresh prediction are skipped, so the Worker budget stays small.
-# GitHub never started the hourly schedule on its own (17 Dec 2026: one manual run, no scheduled run in 4 hours),
-# so, like the basketball jobs, each run starts the next one itself: it waits until about an hour after it began,
-# then dispatches this workflow again. The schedule stays as a backup that restarts the chain if it ever breaks;
-# a run is only dispatched when no other run of this workflow is queued or running, so there is never more than one chain.
 on:
   schedule:
     - cron: "17 * * * *"
@@ -41,9 +34,6 @@ jobs:
           npm init -y >/dev/null
           npm i --no-save playwright@1
           npx playwright install --with-deps chromium
-      # Cloudflare's free plan allows 100,000 worker requests a day for the whole tennis account. Before each run the job
-      # reads today's real count from Cloudflare's analytics (read-only, the deploy token) and skips the run at 90,000 (owner order 18 Dec 2026: 90k for background work, 10k kept for using the app),
-      # so at least 10,000 (10 %) stay for the page and the worker's own 5-minute job. A run costs at most ~175 requests.
       - name: Check today's Cloudflare usage
         id: cf
         env:
@@ -55,8 +45,6 @@ jobs:
           if [ -z "$A" ]; then A="$(curl -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/accounts?per_page=50" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"][0]["id"])' 2>/dev/null || true)"; fi
           [ -n "$A" ] && echo "::add-mask::$A"
           CF_TOKEN="$T" CF_ACC="$A" python3 tools/cf-usage.py --guard 90000 || echo "usage check failed: run allowed"
-      # ENGINE-LOCK-V3: the worker refuses every request without the PIN token once a PIN is set; unlock once for this
-      # run (the PIN never leaves the secrets, the token is masked in the log)
       - name: Unlock the worker for this run
         env:
           PIN: ${{ secrets.TN_ENGINE_PIN || secrets.ENGINE_PIN || secrets.BB_ENGINE_PIN || secrets.PIN || secrets.ENGINE_LOCK_PIN || secrets.LOCK_PIN || secrets.APP_PIN }}

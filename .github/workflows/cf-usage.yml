@@ -1,8 +1,5 @@
 name: Cloudflare usage (tennis account)
 
-# Read-only: prints the tennis account's real Workers, Durable Object and R2 usage per day from Cloudflare's
-# analytics, against the free-plan limits. Uses the same CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID secrets as the
-# deploy; prints counts only.
 on:
   workflow_dispatch:
 

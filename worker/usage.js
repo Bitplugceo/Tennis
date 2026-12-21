@@ -1,7 +1,4 @@
-/* Today's Cloudflare usage for the whole account (owner order 18 Dec 2026: "a tiny N/100k at the top right of the
-   debug page"). Read from Cloudflare's GraphQL analytics with a read-only analytics token, or the deploy token until one is saved (secret CF_USAGE_TOKEN, account in
-   CF_USAGE_ACCOUNT, both set by the deploy workflow). The answer is kept 5 minutes in the edge cache, so the page
-   asking often costs Cloudflare's analytics nothing extra. Counts only; the token never leaves the worker. */
+/* Design: The usage count is read with a read-only analytics key. */
 export const USAGE_CACHE_S = 300;
 export const FREE_DAILY = 100000;
 export async function readUsage(env, fetchImpl) {
@@ -26,9 +23,7 @@ export async function usageRoute(env, json, fetchImpl) {
   return json(out, out.ok ? 200 : 503);
 }
 
-/* Background stop, same as the table tennis worker (owner order 18 Dec 2026: "90k background and 10k for me", for every
-   engine): the cron's own work pauses for the rest of the UTC day once the whole account has used BACKGROUND_CAP
-   requests, so the app always keeps 10,000. Read at most every 5 minutes (edge cache). Unreadable usage never stops it. */
+/* Design: Background work stops at its share of the day's requests, so the app always keeps the rest. */
 export const BACKGROUND_CAP = 90000;
 export async function backgroundAllowed(env, fetchImpl) {
   const cache = typeof caches !== "undefined" && caches.default ? caches.default : null, key = new Request("https://usage.cache/v1");

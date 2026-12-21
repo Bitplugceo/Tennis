@@ -1,18 +1,10 @@
-/* Whole-slate shadow run: opens the real page headless, loads today's upcoming fixtures from the worker,
-   and for each one does exactly what a user does (select fixture -> Sportradar stats + lines -> Run).
-   Each match's fetched stats are saved to the worker (/tn/fast) so the page can predict it instantly later
-   (fast predict, like basketball).
-   Design: a match is run again only when its saved prediction is missing, over 4 h old or made from a line that has
-   moved since; a match without enough history is tried again every 2 h.
-   Every prediction lands in the prediction ledger; any pick the page would make is tracked as AUTO
-   (its own signature prefix, so it never overwrites a pick you made yourself). Both are synced to the worker,
-   which settles them 24/7. Nothing is invented: a fixture with no history or no lines is simply skipped
-   by the page's own rules.
-
-     node tools/shadow-run.js                 run against the live worker
-     SHADOW_MAX=10 node tools/shadow-run.js   limit the number of fixtures
-     SHADOW_DRY=1 node tools/shadow-run.js    run, but do not sync anything to the worker
-   Used by .github/workflows/shadow-run.yml (scheduled). */
+/* Design: a match is run again only when its saved prediction is missing, over 4 h old or made from a line that has
+   moved since; a match without enough history is tried again every 2 h. Every prediction lands in the prediction ledger;
+   any pick the page would make is tracked as AUTO (its own signature prefix, so it never overwrites a pick you made
+   yourself). Both are synced to the worker, which settles them 24/7. Nothing is invented: a fixture with no history or
+   no lines is simply skipped by the page's own rules. node tools/shadow-run.js run against the live worker SHADOW_MAX=10
+   node tools/shadow-run.js limit the number of fixtures SHADOW_DRY=1 node tools/shadow-run.js run, but do not sync
+   anything to the worker Used by .github/workflows/shadow-run.yml (scheduled). */
 "use strict";
 const http = require("http"), fs = require("fs"), path = require("path");
 const { chromium } = require("playwright");
@@ -34,22 +26,16 @@ function serve() {
   const srv = await serve(); const port = srv.address().port;
   const browser = await chromium.launch(); const page = await browser.newPage();
   const errors = []; page.on("pageerror", (e) => errors.push(String(e && e.message || e)));
-  /* every request this run makes to the tennis worker, by route: the run's own cost against Cloudflare's 100k/day */
   const wk = { n: 0, by: {} }; page.on("request", (q) => { const u = q.url(); if (!/workers\.dev/.test(u)) return; wk.n++; const k = new URL(u).pathname.replace(/\/sr:match:\d+/g, "/:id"); wk.by[k] = (wk.by[k] || 0) + 1; });
-  await page.addInitScript(() => { window.TN_SHADOW = true; /* picks made here are AUTO picks with "auto|" signatures */ });
-  /* ENGINE-LOCK-V3: with a PIN on the worker, the workflow unlocks it first (ENGINE_LOCK_TOKEN, masked) and the run
-     uses that token like the page does: in the page's storage, and as lk= on this script's own worker requests */
+  await page.addInitScript(() => { window.TN_SHADOW = true; });
   const LOCK = String(process.env.ENGINE_LOCK_TOKEN || "").trim();
   if (LOCK) {
-    await page.addInitScript((t) => { try { localStorage.setItem("TN_LOCK_TOKEN_V3", JSON.stringify({ token: t, exp: Date.now() + 11 * 3600e3 })); } catch (_e) { /* storage off */ } }, LOCK);
+    await page.addInitScript((t) => { try { localStorage.setItem("TN_LOCK_TOKEN_V3", JSON.stringify({ token: t, exp: Date.now() + 11 * 3600e3 })); } catch (_e) { } }, LOCK);
     const nf = global.fetch; global.fetch = (u, o) => { if (typeof u === "string" && /\.workers\.dev\//.test(u) && u.indexOf("/lock/v1/") < 0) u += (u.indexOf("?") >= 0 ? "&" : "?") + "lk=" + encodeURIComponent(LOCK); return nf(u, o); };
   }
   await page.goto(`http://127.0.0.1:${port}/index.html`); await page.waitForTimeout(4000);
-  /* APP-SETTINGS-V1: predict in the mode the app saved on the worker (normal / hard / strong; Hard when none is saved) */
   { const ms = await page.evaluate(() => (window.appSettings ? window.appSettings.loadForShadow() : { ok: false, mode: "hard", error: "no appSettings" })).catch((e) => ({ ok: false, mode: "hard", error: String(e && e.message || e) }));
     console.log("Prediction mode saved by the app: " + ms.mode + (ms.ok ? "" : " (default; " + ms.error + ")")); }
-  /* today AND tomorrow: late in the evening the next 6 hours are mostly tomorrow's matches (17 Dec 2026: at 21:30 UTC
-     "today" listed 1 match and the run predicted nothing) */
   const out = [], slates = []; let left = MAX;
   for (const day of [0, 1]) {
     if (left <= 0) break;
@@ -89,9 +75,6 @@ function serve() {
     for (let i = 0; i < snaps.length; i += 50) { try { const r = await fetch(TN_WORKER_URL + "/tn/fast", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ snaps: snaps.slice(i, i + 50) }) }); const j = await r.json(); fast.saved += j.saved || 0; fast.refused += j.refused || 0; if (!j.ok) fast.error = j.error || ("HTTP " + r.status); } catch (e) { fast.error = String(e && e.message || e); } }
     return { fast, picksUnsynced: g_tracker.picks.filter((p) => !p.synced).length, picks: g_tracker.picks.length, ledger: led, ledgerRows: tnV2LedgerLoad().length };
   });
-  /* [TN-POOL] ratings / category pool (audit issues 2 + 3): every finished match the page read this run, merged into the
-     worker's pool (365 days), then ratings, Elo and category stats fitted here in Node and stored by the worker.
-     3 worker requests a run (read the pool, store it, store the fit); a dry run fits and reports but stores nothing. */
   let pool = { skipped: true };
   try {
     const got = await page.evaluate(() => ({ url: TN_WORKER_URL, rows: [...(window.__tnPoolRows || new Map()).values()] }));

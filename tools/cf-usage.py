@@ -24,7 +24,6 @@ def show(title, r, rows_of):
     return rows
 
 if len(sys.argv) > 2 and sys.argv[1] == "--guard":
-    # used before every whole-slate run: today's worker requests for the whole tennis account (UTC day, as Cloudflare counts)
     cap = int(sys.argv[2]); d0 = now.strftime("%Y-%m-%dT00:00:00Z")
     r = gql("""query($a:String!,$s:Time!,$u:Time!){viewer{accounts(filter:{accountTag:$a}){
       workersInvocationsAdaptive(limit:1000,filter:{datetime_geq:$s,datetime_leq:$u}){sum{requests}}}}}""", {"a": A, "s": d0, "u": until})
@@ -67,7 +66,6 @@ for d in sorted(per):
     if d >= month0[:10]: ma += p["A"]; mb += p["B"]
 print(f"this month so far: Class A {ma} / 1,000,000, Class B {mb} / 10,000,000")
 
-# hour by hour for the last 24 h: the steady rate, without guessing
 s24 = (now - dt.timedelta(hours=24)).strftime("%Y-%m-%dT%H:00:00Z")
 V24 = {"a": A, "s": s24, "u": until}
 w = gql("""query($a:String!,$s:Time!,$u:Time!){viewer{accounts(filter:{accountTag:$a}){

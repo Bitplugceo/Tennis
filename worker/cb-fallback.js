@@ -1,3 +1,6 @@
+/* LOCKED INPUT FILE. Owner order (21 Dec 2026): this code fetches or reads stats, fixtures or market lines. No AI model or developer may
+   change, rename, refactor or "fix" it unless the owner asks for that change in their own words.
+   tests/locked-inputs.test.mjs fails, and the worker is not deployed, when it is changed. */
 /* Design: Cloudbet is the first source of fixtures and lines. The cron keeps a copy of Cloudbet's tennis lines at all
    times, written under SportyBet's ids, and never waits for SportyBet. The SportyBet snapshot is a passive extra: its
    line for a match is used only while it is fresh (SB_FRESH_MS); otherwise Cloudbet's line is used at once.
@@ -36,7 +39,6 @@ export function snapshotAgeMs(snap, now) {
   return Math.max(0, now - oldest);
 }
 
-/* Sportradar's tennis fixture list -> compact matches with SportyBet-shaped identity */
 export function srCompactDay(js) {
   const out = [];
   try {
@@ -50,7 +52,6 @@ export function srCompactDay(js) {
   return out;
 }
 
-/* one clear Sportradar match for a Cloudbet match, or null */
 export function srPair(srGames, home, away, startMs) {
   const c = [];
   (srGames || []).forEach((g) => {
@@ -65,7 +66,6 @@ export function srPair(srGames, home, away, startMs) {
   return c[0];
 }
 
-/* Cloudbet lines (home = Cloudbet home) -> SportyBet-format lines from the Sportradar home player's side */
 export function sbLinesFromCloudbet(ev, swapped) {
   const mapped = mapEvent(ev), lines = orient(mapped.lines.filter((l) => l.verified), swapped), out = [];
   lines.forEach((l) => {
@@ -78,7 +78,6 @@ export function sbLinesFromCloudbet(ev, swapped) {
   return out;
 }
 
-/* deps: { cbFixtures(dates) -> {events, errors}, srDay(date) -> compact matches } */
 export async function buildSupplement(deps, now) {
   now = now || Date.now();
   const day = (t) => new Date(t).toISOString().slice(0, 10);
@@ -106,14 +105,11 @@ export async function buildSupplement(deps, now) {
   return { ok: true, v: 1, at: now, n: events.length, events, skipped, errors: (fx.errors || []).slice(0, 5) };
 }
 
-/* matches of the last copy that a failed Cloudbet day left out: kept until they start or are KEEP_MS old */
 export const KEEP_MS = 3 * 3600e3;
 export function keepMissing(sup, prev, now) {
   const have = new Set(sup.events.map((e) => e.id)), kept = (prev.events || []).filter((e) => !have.has(e.id) && e.t > now && now - Number(e.la || prev.at || 0) < KEEP_MS).map((e) => Object.assign({}, e, { la: e.la || prev.at }));
   const events = sup.events.concat(kept).sort((x, y) => x.t - y.t); return Object.assign({}, sup, { events, n: events.length, kept: kept.length });
 }
-/* the list the page reads: Cloudbet's matches and the SportyBet snapshot's. A match both list uses SportyBet's lines while
-   that copy is fresh, otherwise Cloudbet's. la = when the match's lines were read */
 export function servedSnapshot(snap, sup, now) {
   if (!snap && !sup) return null;
   const cb = new Map((sup && sup.events || []).filter((e) => e.t > now).map((e) => [e.id, e])), tnByTid = {}, events = [];

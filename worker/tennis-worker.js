@@ -1,20 +1,16 @@
-/* thebetceo-tennis — the tennis engine's backend.
-   Design: lines only, no prices. The matches and their lines come from Cloudbet and are served whatever state SportyBet is
-   in (cb-fallback.js); a match's SportyBet copy is used while it is fresh, and gives the ids bookings need. Every SportyBet
-   request goes through one gate (gate.js, Durable Object SbGate) and nothing waits for it.
-   Fixtures, live scores, results, stored finals, player history, ratings, picks, booking and the prediction ledger:
-   backend.js (replaces the old tennis-engine worker, which no longer exists). A cron settles picks 24/7.
-
-   Routes (GET, JSON, CORS *):
-     /health                                   build, whether the Cloudbet key is configured
-     /tn-cb/match?home=&away=&start=<ms>       find the Cloudbet event for a fixture + its market lines,
-                                               oriented to Player A = `home`, Player B = `away`
-     /tn-cb/event?id=<cloudbet id>&home=&away= lines for a known Cloudbet event
-     /tn-cb/fixtures?date=YYYY-MM-DD           Cloudbet tennis fixtures for one UTC day
-     /tn-cb/keys?date=YYYY-MM-DD&limit=12      diagnostic: every tennis market key seen and how it was classified
-   + every route listed in backend.js (/sporty/*, /sr/gismo/*, /tn/*) and /lock/v1/check, /lock/v1/unlock (worker/engine-lock.js)
-   Secrets: CLOUDBET_API_KEY (same secret the basketball worker uses); optional TN_ENGINE_PIN.
-   Bindings: BRAIN_BUCKET (R2 bucket thebetceo-tennis on the tennis-only Cloudflare account, keys under tennis/v2/), SB_GATE (Durable Object SbGate). */
+/* Design: lines only, no prices. The matches and their lines come from Cloudbet and are served whatever state SportyBet
+   is in (cb-fallback.js); a match's SportyBet copy is used while it is fresh, and gives the ids bookings need. Every
+   SportyBet request goes through one gate (gate.js, Durable Object SbGate) and nothing waits for it. Fixtures, live
+   scores, results, stored finals, player history, ratings, picks, booking and the prediction ledger: backend.js
+   (replaces the old tennis-engine worker, which no longer exists). A cron settles picks 24/7. Routes (GET, JSON, CORS
+   *): /health build, whether the Cloudbet key is configured /tn-cb/match?home=&away=&start=<ms> find the Cloudbet event
+   for a fixture + its market lines, oriented to Player A = `home`, Player B = `away` /tn-cb/event?id=<cloudbet
+   id>&home=&away= lines for a known Cloudbet event /tn-cb/fixtures?date=YYYY-MM-DD Cloudbet tennis fixtures for one UTC
+   day /tn-cb/keys?date=YYYY-MM-DD&limit=12 diagnostic: every tennis market key seen and how it was classified + every
+   route listed in backend.js (/sporty/*, /sr/gismo/*, /tn/*) and /lock/v1/check, /lock/v1/unlock (worker/engine-lock.js)
+   Secrets: CLOUDBET_API_KEY (same secret the basketball worker uses); optional TN_ENGINE_PIN. Bindings: BRAIN_BUCKET (R2
+   bucket thebetceo-tennis on the tennis-only Cloudflare account, keys under tennis/v2/), SB_GATE (Durable Object
+   SbGate). */
 import { mapEvent, orient, pickMain, matchFixture, withoutPrices } from "./cloudbet-map.js";
 import { backendRoute, cronPass, TN_PUSH_CFG } from "./backend.js";
 import { pushRoute } from "./push.js";
@@ -30,8 +26,6 @@ const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods
 function json(body, status, extra) { return new Response(JSON.stringify(body), { status: status || 200, headers: Object.assign({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, CORS, extra || {}) }); }
 const utcDate = (ms) => new Date(ms).toISOString().slice(0, 10);
 
-/* Cloudbet fetch with an edge-cache copy: fresh copies are served for `freshMs`; if Cloudbet fails, a copy
-   up to 30 minutes old is served and marked stale (never silently). */
 async function staleOf(hit) { if (!hit) return null; const at = Number(hit.headers.get("X-At")) || 0; if (Date.now() - at >= 30 * 60e3) return null; try { return { body: await hit.json(), cached: true, stale: true, ageMs: Date.now() - at }; } catch (_e) { return null; } }
 async function cbGet(env, path, freshMs) {
   const key = String(env && env.CLOUDBET_API_KEY || "").trim();
@@ -47,7 +41,6 @@ async function cbGet(env, path, freshMs) {
   } catch (e) {
     return (await staleOf(hit)) || { error: "cloudbet_fetch_failed", detail: String(e && e.message || e) };
   }
-  /* audit 3, Issue 6: an HTTP error or a reply that is not JSON also falls back to the copy of the last 30 minutes */
   if (!res.ok) return (await staleOf(hit)) || { error: "cloudbet_http_" + res.status, detail: String(text || "").slice(0, 200) };
   let body; try { body = JSON.parse(text); } catch (_e) { return (await staleOf(hit)) || { error: "cloudbet_not_json" }; }
   await cache.put(ck, new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", "X-At": String(Date.now()), "Cache-Control": "max-age=1800" } }));
@@ -125,15 +118,14 @@ async function keysRoute(url, env) {
 
 export default {
   async fetch(request, env, ctx) {
-    { const _mu = new URL(request.url); if (_mu.pathname.startsWith("/app-mirror/")) return await appMirrorRoute(request, _mu, "/Tennis/"); } /* APP-MIRROR-V1 */
+    { const _mu = new URL(request.url); if (_mu.pathname.startsWith("/app-mirror/")) return await appMirrorRoute(request, _mu, "/Tennis/"); }
     let url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     if (request.method !== "GET" && request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
     try {
-      /* ENGINE-LOCK-V3: /lock/v1/*, then every other route needs the PIN token when TN_ENGINE_PIN is set */
       const lr = await TN_LOCK.route(request, env, url); if (lr) return lr;
       const g = await TN_LOCK.gate(request, env, url); if (g.response) return g.response; request = g.request; url = g.url;
-      { const pr = await pushRoute(request, url, env, TN_PUSH_CFG); if (pr) return pr; } /* PUSH-V1: phone notifications with the app closed */
+      { const pr = await pushRoute(request, url, env, TN_PUSH_CFG); if (pr) return pr; }
       const b = await backendRoute(request, url, env, ctx, json); if (b) return b;
       if (request.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
       if (url.pathname === "/usage/v1") return await usageRoute(env, json);
@@ -147,20 +139,13 @@ export default {
       return json({ ok: false, error: "worker_exception", detail: String(e && e.message || e) }, 500);
     }
   },
-  /* every 5 minutes (wrangler.toml [triggers]); each run sends at most one SportyBet request */
   async scheduled(event, env, ctx) {
-    /* 90k background / 10k app (all engines): past 90,000 requests today the cron rests until 00:00 UTC */
     const bg = await backgroundAllowed(env).catch(() => ({ ok: true }));
     if (!bg.ok) { console.log("background paused: account used " + bg.used + " of the " + bg.cap + " background share today"); return; }
     ctx.waitUntil(cronPass(env, ctx, { keyed: !!String(env && env.CLOUDBET_API_KEY || "").trim(), fixtures: (dates) => fixturesFor(env, dates) }).catch((e) => console.log("tennis cron failed", String(e && e.message || e)))); },
 };
 
-/* APP-MIRROR-V1 19 Dec 2026 (owner: "if I just deployed a new page too it won't update the old one until I turn on vpn").
-   The phone's mobile network cannot reach bitplugceo.github.io from the Home Screen app (Safari gets through via iCloud
-   Private Relay, Home Screen apps do not), but it reaches this worker. GET /app-mirror/<file> returns that file of this
-   engine's own GitHub Pages site, fetched by Cloudflare, so the app's service worker can still load new versions.
-   Public on purpose: it only serves the engine's own public page files (same content GitHub Pages serves to anyone);
-   only plain file paths under the engine's folder are accepted, and it never forwards anything else. */
+/* Design: The page is also served by this worker, so the Home Screen app updates without a VPN. */
 const APP_MIRROR_ORIGIN = "https://bitplugceo.github.io";
 const APP_MIRROR_TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", json: "application/json", webmanifest: "application/manifest+json", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", svg: "image/svg+xml", css: "text/css; charset=utf-8" };
 async function appMirrorRoute(request, url, repoPath) {
@@ -168,7 +153,7 @@ async function appMirrorRoute(request, url, repoPath) {
   const H = { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", "X-App-Mirror": "1" };
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: Object.assign({ "Access-Control-Allow-Methods": "GET", "Access-Control-Allow-Headers": "*" }, H) });
   if (request.method !== "GET") return new Response("method not allowed", { status: 405, headers: H });
-  let rel = ""; try { rel = decodeURIComponent(url.pathname.slice("/app-mirror/".length)); } catch (_d) { return new Response("bad path", { status: 400, headers: H }); } /* a malformed %-escape */
+  let rel = ""; try { rel = decodeURIComponent(url.pathname.slice("/app-mirror/".length)); } catch (_d) { return new Response("bad path", { status: 400, headers: H }); }
   if (!/^[A-Za-z0-9._\/-]{0,200}$/.test(rel) || rel.indexOf("..") >= 0 || rel.indexOf("//") >= 0) return new Response("bad path", { status: 400, headers: H });
   const file = rel === "" || rel.endsWith("/") ? rel + "index.html" : rel;
   const ext = (/\.([a-z0-9]+)$/i.exec(file) || [])[1] || "";
