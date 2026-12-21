@@ -141,4 +141,6 @@ jobs:
           sleep 10
           curl -fsS --retry 3 --retry-delay 5 "$URL/health" | tee /tmp/health.json; echo
           grep -q '"ok":true' /tmp/health.json || { echo "::error::the deployed worker's /health did not answer ok"; exit 1; }
+          # the Cloudbet backup only works once the CLOUDBET_API_KEY repo secret reached the worker
+          if curl -s "$URL/health" | grep -q '"cloudbetKey":true'; then echo "Cloudbet key: loaded"; else echo "::warning::Cloudbet key not loaded in the worker: the Cloudbet backup is off (add the CLOUDBET_API_KEY repo secret and deploy again)"; fi
           curl -s "$URL/tn/health" | head -c 800; echo
