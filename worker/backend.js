@@ -52,6 +52,7 @@ const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
 import { TN_LOCK } from "./lock-instance.js";
 import { pushSettled, pushItemOf } from "./push.js";
 import { evaluateLeagues, LEAGUE_TRUST_RULES } from "./league-trust.js"; /* LEAGUE-TRUST-V1 */
+import { edgeRowsOfRecord, tuneAll, edgePublic, EDGE_RULES } from "./edge-learn.js"; /* TN-EDGE-LM-V1 */
 export const TN_PUSH_CFG = { engine: "tn", name: "Tennis", subject: "https://bitplugceo.github.io/Tennis/", watch: false }; /* PUSH-V1 */
 export async function writeAllowed(request, env) { return TN_LOCK.allowed(request, env); }
 
@@ -341,6 +342,30 @@ export async function leagueTrustPass(env, now) {
   await putJson(env, TRUST_KEY, next);
   return { rows: rows.length, counts: next.counts };
 }
+/* TN-EDGE-LM-V1: the minimum edge per league + market (worker/edge-learn.js), from the last 120 days of the settled ledger,
+   twice a day (120 ledger day files a pass) */
+export const EDGE_KEY = "edge-learn.json", EDGE_EVERY = 12 * 3600e3;
+export function edgeRowsOfLedger(recs) {
+  const out = [];
+  (recs || []).forEach((r) => {
+    const f = r && r.league && finalFromResult(r.result); if (!f) return;
+    out.push(...edgeRowsOfRecord(r, (q) => REMOVED_MARKETS.has(String(q.k)) ? null : gradeOf({ marketKey: q.k, side: q.side, line: q.line }, actualOf(q.k, f))));
+  });
+  return out;
+}
+export async function edgeLearnPass(env, now) {
+  now = now || Date.now();
+  const recs = await readRange(env, LG.kind, now - EDGE_RULES.windowDays * DAY, now, LG.key, LG.at);
+  const rows = edgeRowsOfLedger(recs), prev = (await getJson(env, EDGE_KEY, null)).value;
+  const next = tuneAll(rows, prev, now);
+  await putJson(env, EDGE_KEY, next);
+  return { rows: rows.length, changes: next.changelog.length - ((prev && prev.changelog) || []).length };
+}
+export async function edgeLearnGet(env) {
+  const d = (await getJson(env, EDGE_KEY, null)).value;
+  if (!d) return { ok: true, at: 0, minEdge: {}, counts: {}, changelog: [], rules: EDGE_RULES, note: "first check runs within 12 hours" };
+  return { ok: true, at: d.at, minEdge: edgePublic(d), counts: d.counts || {}, changelog: d.changelog || [], rules: EDGE_RULES };
+}
 export async function leagueTrustGet(env) {
   const d = (await getJson(env, TRUST_KEY, null)).value;
   return d ? Object.assign({ ok: true }, d) : { ok: true, at: 0, leagues: {}, log: [], counts: {}, rules: LEAGUE_TRUST_RULES, note: "first check runs within the hour" };
@@ -483,6 +508,8 @@ export async function cronPass(env, ctx, cb) {
   if (!meta.derivedAt || now - meta.derivedAt > DERIVED_EVERY || (fresh && !(meta.derivedN > 0))) { try { log.derived = await rebuildDerived(env); meta.derivedAt = now; meta.derivedN = log.derived.matches || 0; } catch (e) { log.derived = { error: String(e && e.message || e) }; } }
   /* LEAGUE-TRUST-V1: hourly league grades from the settled ledger */
   if (!meta.trustAt || now - meta.trustAt >= TRUST_EVERY) { try { log.trust = await leagueTrustPass(env, now); meta.trustAt = now; } catch (e) { log.trust = { error: String(e && e.message || e) }; } }
+  /* TN-EDGE-LM-V1: minimum edge per league + market, twice a day */
+  if (!meta.edgeAt || now - meta.edgeAt >= EDGE_EVERY) { try { log.edge = await edgeLearnPass(env, now); meta.edgeAt = now; } catch (e) { log.edge = { error: String(e && e.message || e) }; } }
   meta.lastPass = now; meta.lastLog = log; await putJson(env, "meta.json", meta);
   return { ok: true, log };
 }
@@ -556,6 +583,7 @@ export async function backendRoute(request, url, env, ctx, json) {
   if (p === "/tn/picks") return picksRoute(request, url, env, json);
   if (p === "/tn/ledger") return ledgerRoute(request, url, env, json);
   if (p === "/tn/league-trust") return hasStore(env) ? json(await leagueTrustGet(env)) : json({ ok: false, error: "no_store" }, 503); /* LEAGUE-TRUST-V1 */
+  if (p === "/tn/min-edge") return hasStore(env) ? json(await edgeLearnGet(env)) : json({ ok: false, error: "no_store" }, 503); /* TN-EDGE-LM-V1 */
   if (p === "/tn/fast") return fastRoute(request, url, env, json);
   if (p === "/tn/pool") return poolRoute(request, url, env, json);
   if (p === "/tn/serve") {
