@@ -1,7 +1,9 @@
 /* Whole-slate shadow run: opens the real page headless, loads today's upcoming fixtures from the worker,
-   and for each one does exactly what a user does (select fixture -> Sportradar stats + SportyBet snapshot lines -> Run).
+   and for each one does exactly what a user does (select fixture -> Sportradar stats + lines -> Run).
    Each match's fetched stats are saved to the worker (/tn/fast) so the page can predict it instantly later
-   (fast predict, like basketball). Matches whose stats were saved less than 2 h ago are skipped.
+   (fast predict, like basketball).
+   Design: a match is run again only when its saved prediction is missing, over 4 h old or made from a line that has
+   moved since; a match without enough history is tried again every 2 h.
    Every prediction lands in the prediction ledger; any pick the page would make is tracked as AUTO
    (its own signature prefix, so it never overwrites a pick you made yourself). Both are synced to the worker,
    which settles them 24/7. Nothing is invented: a fixture with no history or no lines is simply skipped
@@ -14,8 +16,8 @@
 "use strict";
 const http = require("http"), fs = require("fs"), path = require("path");
 const { chromium } = require("playwright");
-const ROOT = path.join(__dirname, ".."), MAX = Number(process.env.SHADOW_MAX) || 40, DRY = !!process.env.SHADOW_DRY;
-const HORIZON_H = Number(process.env.SHADOW_HORIZON_H) || 12, RESAVE_MS = (Number(process.env.SHADOW_RESAVE_MIN) || 120) * 60e3;
+const ROOT = path.join(__dirname, ".."), MAX = Number(process.env.SHADOW_MAX) || 120, DRY = !!process.env.SHADOW_DRY;
+const HORIZON_H = Number(process.env.SHADOW_HORIZON_H) || 48, RESAVE_MS = (Number(process.env.SHADOW_RESAVE_MIN) || 120) * 60e3;
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png" };
 
 function serve() {
@@ -57,12 +59,14 @@ function serve() {
       const r = await loadFixtures(day);
       let saved = {}; try { saved = (await (await fetch(TN_WORKER_URL + "/tn/fast")).json()).rows || {}; } catch (_e) {}
       const now = Date.now(), all = (AppState.fixtures || []).filter((f) => Number(f.start) > now + 30 * 60e3 && Number(f.start) < now + horizonH * 3600e3);
-      const fresh = all.filter((f) => !(saved[f.eventId] && now - Number(saved[f.eventId].at) < resaveMs));
+      await tnPullSaved(true);
+      const good = (f) => { const lg = TN_LEAGUES[f.lkey], x = tnSavedMap()[f.eventId]; if (x && lg) return !!tnSavedRows(f.ev, lg) && now - Number(x.at) < 4 * 3600e3; return !!(saved[f.eventId] && now - Number(saved[f.eventId].at) < resaveMs); };
+      const fresh = all.filter((f) => !good(f));
       const list = fresh.sort((a, b) => a.start - b.start).slice(0, max);
       return { day, status: r || "", n: (AppState.fixtures || []).length, due: all.length, alreadySaved: all.length - fresh.length, list: list.map((f) => ({ eventId: f.eventId, home: f.home, away: f.away, start: f.start })) };
     }, { day, max: left, horizonH: HORIZON_H, resaveMs: RESAVE_MS });
     slates.push(slate); left -= slate.list.length;
-    console.log(`${day ? "tomorrow" : "today"}: fixtures listed: ${slate.n}; starting within ${HORIZON_H} h: ${slate.due}; stats saved < 2 h ago: ${slate.alreadySaved}; running ${slate.list.length}`);
+    console.log(`${day ? "tomorrow" : "today"}: fixtures listed: ${slate.n}; starting within ${HORIZON_H} h: ${slate.due}; already predicted: ${slate.alreadySaved}; running ${slate.list.length}`);
     for (const f of slate.list) {
       const r = await page.evaluate(async (id) => {
         const sel = document.getElementById("fixtureSelect"); sel.value = id; await onFixtureSelect();
@@ -111,7 +115,7 @@ function serve() {
   sync.pool = pool;
   const summary = { workerRequests: wk.n, workerByRoute: wk.by, at: new Date().toISOString(), fixtures: slate.n, ran: out.length, due: slate.due, alreadySaved: slate.alreadySaved, withLines: out.filter((x) => x.lines).length, picks: out.reduce((s, x) => s + (x.picks ? x.picks.length : 0), 0), errors: out.filter((x) => x.error).length, pageErrors: errors.slice(0, 10), sync };
   console.log("SUMMARY " + JSON.stringify(summary));
-  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "## Tennis whole-slate run\n\n```json\n" + JSON.stringify(summary, null, 1) + "\n```\n\n" + out.map((x) => `- ${x.match}: ${x.error ? "error " + x.error : x.skipped ? "skipped (" + x.skipped + ")" : (x.lines ? "SportyBet markets: " + x.lines : "no lines") + "; stats " + (x.statsA ?? "?") + "/" + (x.statsB ?? "?") + (x.picks && x.picks.length ? "; AUTO picks: " + x.picks.join(", ") : "; no pick")}`).join("\n") + "\n");
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "## Tennis whole-slate run\n\n```json\n" + JSON.stringify(summary, null, 1) + "\n```\n\n" + out.map((x) => `- ${x.match}: ${x.error ? "error " + x.error : x.skipped ? "skipped (" + x.skipped + ")" : (x.lines ? "markets: " + x.lines : "no lines") + "; stats " + (x.statsA ?? "?") + "/" + (x.statsB ?? "?") + (x.picks && x.picks.length ? "; AUTO picks: " + x.picks.join(", ") : "; no pick")}`).join("\n") + "\n");
   await browser.close(); srv.close();
   if (!slate.list.length && /error|fail/i.test(String(slate.status))) process.exitCode = 1;
 })().catch((e) => { console.error(e); process.exit(1); });

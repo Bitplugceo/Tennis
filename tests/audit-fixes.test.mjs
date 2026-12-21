@@ -138,9 +138,9 @@ const fakeEnv = () => { let seq = 0; const store = new Map(); return { store, BR
   const r = await TW.fetch(new Request("https://worker.invalid/app-mirror/%E0%A4%A.html"), {}, { waitUntil() {} }).catch((e) => ({ status: "threw " + e.message }));
   ok("/app-mirror/ answers 400 to a malformed escape (got " + r.status + ")", r.status === 400);
   const LT = await import("../worker/league-trust.js"), t0 = Date.UTC(2026, 11, 10);
-  const plays = Array.from({ length: 25 }, (_x, i) => ({ lg: "L", t: t0 + i * 6 * 3600e3, win: i % 3 === 0, odds: 1.85, play: true }));
+  const plays = Array.from({ length: 25 }, (_x, i) => ({ lg: "L", t: t0 + i * 6 * 3600e3, win: i % 3 === 0, play: true }));
   const st = LT.evaluateLeagues(plays, null, t0 + 8 * 864e5).leagues.L;
-  ok("a league paused on this pass has 0 plays since the pause: " + JSON.stringify([st.state, st.sincePlays, st.sinceUnits]), st.state === "paused" && st.sincePlays === 0 && st.sinceUnits === 0);
+  ok("a league paused on this pass has 0 plays since the pause: " + JSON.stringify([st.state, st.sincePlays, st.sinceScore]), st.state === "paused" && st.sincePlays === 0 && st.sinceScore === 0);
 }
 
 /* texts, docs and workflows */

@@ -71,26 +71,22 @@ function mcMarg(pA, pB, f, N, seed) { const r = E.rng32(seed); const fm = E.getF
 
 /* ---- markets ---- */
 { const M = E.marginals(E.matchDistribution(0.65, 0.6, "bo3-tb7", null));
-  E.MARKETS.forEach((mk) => { const line = { tg: 22.5, gh: -2.5, pa: 12.5, pb: 10.5, sh: -1.5, ft: 9.5, fh: -1.5 }[mk.key]; const r = E.evaluateMarket(mk.key, M, line, null); ok("market produced: " + mk.key, r && r.model && near(r.model.s1 + r.model.s2 + r.model.push, 1, 1e-9)); ok("no prices -> no edge: " + mk.key, r.edge === null); });
+  E.MARKETS.forEach((mk) => { const line = { tg: 22.5, gh: -2.5, pa: 12.5, pb: 10.5, sh: -1.5, ft: 9.5, fh: -1.5 }[mk.key]; const r = E.evaluateMarket(mk.key, M, line); ok("market produced: " + mk.key, r && r.model && near(r.model.s1 + r.model.s2 + r.model.push, 1, 1e-9)); ok("edge = win chance over 50%, best side first: " + mk.key, r.edge && near(r.edge[r.edge.best.side === r.sides[0] ? "s1" : "s2"].diff, Math.max(r.modelNoPush.s1, r.modelNoPush.s2) - 0.5, 1e-9), JSON.stringify(r.edge)); });
   /* integer line push */
-  const r = E.evaluateMarket("tg", M, 22, { s1: 1.9, s2: 1.9 }); ok("integer line has push mass", r.model.push > 0.02, String(r.model.push)); ok("push excluded from over and under", near(r.model.s1 + r.model.s2, 1 - r.model.push, 1e-12));
-  /* one price missing */
-  ok("one price -> no edge", E.evaluateMarket("tg", M, 22.5, { s1: 1.9, s2: null }).edge === null);
-  ok("missing line on a total -> no probability", E.evaluateMarket("tg", M, null, { s1: 1.9, s2: 1.9 }).model === null);
+  const r = E.evaluateMarket("tg", M, 22); ok("integer line has push mass", r.model.push > 0.02, String(r.model.push)); ok("push excluded from over and under", near(r.model.s1 + r.model.s2, 1 - r.model.push, 1e-12));
+  ok("missing line on a total -> no probability", E.evaluateMarket("tg", M).model === null);
   /* handicap direction: A -2.5 covers iff A wins by 3+ games */
-  let cover = 0; M.M.forEach((p, v) => { if (v >= 3) cover += p; }); ok("A -2.5 game handicap = P(A margin ≥ 3)", near(E.evaluateMarket("gh", M, -2.5, null).model.s1, cover, 1e-12));
-  let coverB = 0; M.M.forEach((p, v) => { if (v <= 2) coverB += p; }); ok("B +2.5 = P(A margin ≤ 2)", near(E.evaluateMarket("gh", M, -2.5, null).model.s2, coverB, 1e-12));
-  let sh = 0; M.SM.forEach((p, v) => { if (v === 2) sh += p; }); ok("A -1.5 sets (bo3) = P(A wins 2-0)", near(E.evaluateMarket("sh", M, -1.5, null).model.s1, sh, 1e-12));
-  ok("set handicap ≠ game handicap", !near(E.evaluateMarket("sh", M, -1.5, null).model.s1, E.evaluateMarket("gh", M, -1.5, null).model.s1, 1e-6));
+  let cover = 0; M.M.forEach((p, v) => { if (v >= 3) cover += p; }); ok("A -2.5 game handicap = P(A margin ≥ 3)", near(E.evaluateMarket("gh", M, -2.5).model.s1, cover, 1e-12));
+  let coverB = 0; M.M.forEach((p, v) => { if (v <= 2) coverB += p; }); ok("B +2.5 = P(A margin ≤ 2)", near(E.evaluateMarket("gh", M, -2.5).model.s2, coverB, 1e-12));
+  let sh = 0; M.SM.forEach((p, v) => { if (v === 2) sh += p; }); ok("A -1.5 sets (bo3) = P(A wins 2-0)", near(E.evaluateMarket("sh", M, -1.5).model.s1, sh, 1e-12));
+  ok("set handicap ≠ game handicap", !near(E.evaluateMarket("sh", M, -1.5).model.s1, E.evaluateMarket("gh", M, -1.5).model.s1, 1e-6));
   ok("first-set winner differs from match winner", !near(M.win, M.win1, 1e-6));
   /* consistency: A games + B games = total games; P(2 sets) = P(2-0) + P(0-2) */
   ok("E[A]+E[B] = E[total]", near(E.meanOf(M.A) + E.meanOf(M.B), E.meanOf(M.T), 1e-9));
   ok("E[A]-E[B] = E[margin]", near(E.meanOf(M.A) - E.meanOf(M.B), E.meanOf(M.M), 1e-9));
   ok("P(2 sets) = P(2-0) + P(0-2)", near(M.S.get(2), (M.SM.get(2) || 0) + (M.SM.get(-2) || 0), 1e-12));
   ok("P(A wins) = P(set margin > 0)", near(M.win, (M.SM.get(2) || 0) + (M.SM.get(1) || 0), 1e-12));
-  /* fair price */
-  const nv = E.noVig(1.8, 2.1); ok("no-vig sums to 1", near(nv.p1 + nv.p2, 1, 1e-12)); ok("no-vig value", near(nv.p1, (1 / 1.8) / (1 / 1.8 + 1 / 2.1), 1e-12));
-  ok("invalid odds rejected", E.noVig(1.0, 2) === null && E.noVig(NaN, 2) === null);
+  ok("no price helper is left in the engine", !("noVig" in E) && !("validOdds" in E));
 }
 
 /* ---- the example scoreline from the spec: 7-5, 6-4 ---- */

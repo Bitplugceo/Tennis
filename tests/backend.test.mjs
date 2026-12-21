@@ -405,5 +405,39 @@ r = await call("/tn/picks", { method: "GET" }, { CLOUDBET_API_KEY: "TESTKEY" });
 { const B2 = await import("../worker/backend.js"); const mk = (sig, auto, side, line, at) => ({ sig, p: { signature: sig, eventId: "sr:match:9", marketKey: "tg", side, line, auto, createdAt: at } });
   const out = B2.dedupeSameBet([mk("auto|sr:match:9|tg", true, "OVER", 21.5, 100), mk("sr:match:9|tg", false, "OVER", 21.5, 200), mk("x2", false, "OVER", 22.5, 300), mk("x3", false, "UNDER", 21.5, 400)]).map((x) => x.sig);
   ok("picks: your same prediction as the AUTO pick is served once (the AUTO one); a new line or side stays", JSON.stringify(out) === JSON.stringify(["auto|sr:match:9|tg", "x2", "x3"]), JSON.stringify(out)); }
+/* ---- the page's small downloads, saved predictions and the settle rotation ---- */
+{ const B3 = await import("../worker/backend.js"), DAY = 864e5, H = 3600e3, now = Date.now();
+  const store = new Map(); const env = { BRAIN_BUCKET: { get: async (k) => store.has(k) ? { text: async () => store.get(k), json: async () => JSON.parse(store.get(k)), etag: "e", httpEtag: "e" } : null, put: async (k, v) => { store.set(k, String(v)); return { etag: "e" }; }, delete: async (k) => { store.delete(k); }, list: async ({ prefix }) => ({ objects: [...store.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }) } };
+  const json = (b, status) => new Response(JSON.stringify(b), { status: status || 200 });
+  const get = async (p, init) => { const u = new URL("https://w.test" + p); const r = await B3.backendRoute(new Request(u, init), u, env, { waitUntil() {} }, json); return r.json(); };
+  const day = (t) => new Date(t).toISOString().slice(0, 10), put = (kind, t, key, v) => { const k = "tennis/v2/" + kind + "/" + day(t) + ".json", c = JSON.parse(store.get(k) || '{"rows":{}}'); c.rows[key] = v; store.set(k, JSON.stringify(c)); };
+  const led = (id, start, o) => put("ledger", start, id, Object.assign({ eventId: id, start, at: now - 5 * DAY, league: "L", markets: [] }, o));
+  const fin = { b: "x", lg: "l", m: "hard", p: 0, r: [{ k: "tg", ln: 20.5 }] };
+  led("sr:match:1", now + 5 * H, { rx: now - H, fin }); led("sr:match:2", now - 2 * DAY, { rx: now - 2 * DAY, resAt: now - H, result: { sets: [[6, 1], [6, 1]] }, fin }); led("sr:match:3", now - 2 * DAY, { rx: now - 2 * DAY });
+  const ids = (j) => j.rows.map((x) => x.eventId || x.id || x.sig).sort().join();
+  const all = await get("/tn/ledger?since=" + (now - 45 * DAY)), newer = await get("/tn/ledger?since=" + (now - 45 * DAY) + "&after=" + (now - 3 * H));
+  ok("ledger: the whole range on request", ids(all) === "sr:match:1,sr:match:2,sr:match:3", ids(all));
+  ok("ledger ?after: only rows stored or settled since", ids(newer) === "sr:match:1,sr:match:2", ids(newer));
+  ok("ledger rows travel without the saved-prediction copy", all.rows.every((x) => !("fin" in x) && !("rx" in x)));
+  const pr = await get("/tn/predictions");
+  ok("saved predictions: only matches that have not started", pr.ok && ids(pr) === "sr:match:1" && pr.rows[0].t === now + 5 * H && pr.rows[0].r.length === 1, JSON.stringify(pr));
+  const pk = (sig, t, o) => put("picks", t, sig, Object.assign({ sig, status: "pending", at: now - 5 * DAY, p: { signature: sig, eventId: "sr:match:" + sig, eventDate: t, marketKey: "tg", side: "OVER", line: 20.5, odds: 1.9, marketPrice: 1.9 } }, o));
+  pk("91", now - 8 * DAY); pk("92", now - 2 * DAY, { status: "win", settled: now - H }); pk("93", now + H, { at: now - 5 * DAY });
+  const P = await get("/tn/picks?since=" + (now - 100 * DAY)), P2 = await get("/tn/picks?since=" + (now - 100 * DAY) + "&after=" + (now - 3 * H));
+  ok("picks: a pick with no result a week after its match is not served", ids(P) === "92,93", ids(P));
+  ok("picks ?after: only what was stored or settled since", ids(P2) === "92", ids(P2));
+  ok("picks are served without prices", P.rows.every((x) => !Object.keys(x.p).some((k) => /odds|price/i.test(k))), JSON.stringify(P.rows[0]));
+  store.set("tennis/v2/sb/snapshot.json", JSON.stringify({ ok: true, v: 2, at: now - H, n: 0, events: [] }));
+  const s1 = await get("/sporty/snapshot"), s2 = await get("/sporty/snapshot?have=" + s1.at), s3 = await get("/sporty/snapshot?have=" + (s1.at - 1));
+  ok("line list ?have: a few bytes when nothing is newer, the list otherwise", Array.isArray(s1.events) && s2.same === true && !s2.events && Array.isArray(s3.events), JSON.stringify([s1.at, s2, s3.at]));
+  /* 30 matches that never get a final must not use up the look-ups of the newer ones */
+  const due = new Map(); for (let i = 0; i < 30; i++) due.set("dead" + i, now - 3 * DAY + i); for (let i = 0; i < 5; i++) due.set("new" + i, now - H);
+  let checks = {}; const t1 = B3.settleTurn(due, checks, now, 15); t1.forEach((id) => { checks[id] = now; });
+  const t2 = B3.settleTurn(due, checks, now + 10 * 60e3, 15); t2.forEach((id) => { checks[id] = now + 10 * 60e3; });
+  const t3 = B3.settleTurn(due, checks, now + 20 * 60e3, 15);
+  ok("settle: at most 15 look-ups a pass, never the same ones twice in a row", t1.size === 15 && t2.size === 15 && ![...t2].some((x) => t1.has(x)));
+  ok("settle: every match has had its turn after 3 passes", [...due.keys()].every((x) => t1.has(x) || t2.has(x) || t3.has(x)), String(t3.size));
+  checks = {}; due.forEach((_t, id) => { checks[id] = now; }); const t4 = B3.settleTurn(due, checks, now + 10 * 60e3, 15);
+  ok("settle: a match over a day old is asked again every 6 hours, a new one every pass", t4.size === 5 && [...t4].every((x) => x.startsWith("new")), [...t4].join()); }
 console.log(`backend tests: ${pass} passed, ${fail} failed`);
 if (fail) { failures.forEach((x) => console.log("  FAIL " + x)); process.exitCode = 1; }

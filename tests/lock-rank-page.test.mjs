@@ -11,10 +11,10 @@ await page.goto("file://" + path.join(__dirname, "..", "index.html"));
 await page.waitForTimeout(2500);
 const R = await page.evaluate(() => {
   const now = Date.now(), day = 86400e3, lg = { key: "atp", name: "ATP", cat: "atp" };
-  const row = (k, pS, ev) => ({ marketKey: k, name: k, line: 21.5, pick: "OVER 21.5", side: "OVER", grade: "C", edge: 0.6, pSide: pS, push: 0, ev: ev, odds: 1.9, reason: "r", eval: { projection: 22.1 }, meta: {} });
+  const row = (k, pS) => ({ marketKey: k, name: k, line: 21.5, pick: "OVER 21.5", side: "OVER", grade: "C", edge: 0.6, pSide: pS, push: 0, reason: "r", eval: { projection: 22.1 }, meta: {} });
   const run = (hist) => {
     g_tracker.picks = hist; window.LockRankV1.resetCache();
-    const rows = [row("tg", 0.6, 0.14), row("ft", 0.56, 0.06)];
+    const rows = [row("tg", 0.6), row("ft", 0.56)];
     const table = document.createElement("table"); document.body.appendChild(table);
     try { tnV2RenderRows(table, rows, lg, "A", "B", {}); } catch (e) { return { err: String(e && e.stack || e) }; }
     const out = { locks: rows.map((p) => [p.marketKey, !!p.isLock, !!p.lockOld, !!p.lockNew, p.lockRule]), text: table.textContent };
@@ -24,8 +24,8 @@ const R = await page.evaluate(() => {
   const hist = [];
   for (let g = 0; g < 400; g++) {
     const t = now - (500 - g) * day;
-    hist.push({ signature: "e" + g + "|tg", eventId: "e" + g, leagueKey: "atp", marketKey: "tg", prob: 0.6, odds: 1.9, ev: 0.14, grade: "C", isLock: true, eventDate: t, resultStatus: g % 10 < 4 ? "win" : "loss" });
-    hist.push({ signature: "e" + g + "|ft", eventId: "e" + g, leagueKey: "atp", marketKey: "ft", prob: 0.56, odds: 1.9, ev: 0.06, grade: "C", isLock: false, eventDate: t, resultStatus: g % 10 < 7 ? "win" : "loss" });
+    hist.push({ signature: "e" + g + "|tg", eventId: "e" + g, leagueKey: "atp", marketKey: "tg", prob: 0.6, grade: "C", isLock: true, eventDate: t, resultStatus: g % 10 < 4 ? "win" : "loss" });
+    hist.push({ signature: "e" + g + "|ft", eventId: "e" + g, leagueKey: "atp", marketKey: "ft", prob: 0.56, grade: "C", isLock: false, eventDate: t, resultStatus: g % 10 < 7 ? "win" : "loss" });
   }
   const b = run(hist);
   g_tracker.picks = [];
@@ -33,7 +33,7 @@ const R = await page.evaluate(() => {
 });
 await browser.close();
 if (R.a.err || R.b.err) { console.log("  FAIL " + (R.a.err || R.b.err)); process.exit(1); }
-ok("no history: the current rule's lock (highest expected value)", JSON.stringify(R.a.locks[0]) === JSON.stringify(["tg", true, true, true, "current"]), JSON.stringify(R.a.locks));
+ok("no history: the current rule's lock (highest win chance)", JSON.stringify(R.a.locks[0]) === JSON.stringify(["tg", true, true, true, "current"]), JSON.stringify(R.a.locks));
 ok("no history: one lock", R.a.locks.filter((x) => x[1]).length === 1);
 ok("no history: the why list names the current rule", /Chosen by the current rule/.test(R.a.text));
 ok("losing market history: the evidence rule takes the lock", R.b.locks[1][1] === true && R.b.locks[1][4] === "evidence", JSON.stringify(R.b.locks));

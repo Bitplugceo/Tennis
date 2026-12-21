@@ -5,7 +5,7 @@ import { evaluateLeagues, leagueStats, wilson, leaguePaused, LEAGUE_TRUST_RULES 
 import { leagueTrustPass, leagueTrustGet, trustRowsOfLedger } from "../worker/backend.js";
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL:", m); } };
 const DAY = 864e5, now = Date.parse("2026-12-19T12:00:00Z");
-const mk = (lg, pattern, t0, step) => pattern.split("").map((c, i) => ({ lg, t: t0 + i * (step || 3600e3), win: c === "W", odds: 1.85, play: true }));
+const mk = (lg, pattern, t0, step) => pattern.split("").map((c, i) => ({ lg, t: t0 + i * (step || 3600e3), win: c === "W", play: true }));
 const [lo, hi] = wilson(8, 25); ok(hi < 0.54 && lo > 0.15, "Wilson 80% range of 8/25: " + lo.toFixed(3) + "-" + hi.toFixed(3));
 /* a league losing beyond bad luck: 8 of 25 at 1.85 */
 const bad = mk("Bad League", "WLLLWLLLLWLLWLLLLWLLWLLWW".replace(/./g, (c, i) => (i % 3 === 0 ? "W" : "L")).slice(0, 25), now - 20 * DAY, 12 * 3600e3);
@@ -29,7 +29,7 @@ st = evaluateLeagues(mk("Small", "LLLLLLLLLLLLLLL", now - 5 * DAY), null, now);
 ok(st.leagues["Small"].state === "new", "15 straight losses but under 20 plays: not judged yet");
 /* inconsistent: alternating hot and cold blocks */
 const swing = mk("Swing", "WWWWWWWWWL" + "LLLLLLLLWL" + "WWWWWWWWWL" + "LLLLLLLLLW", now - 30 * DAY, 12 * 3600e3);
-const ss = leagueStats(swing.map((x) => ({ t: x.t, win: x.win, odds: 1.85 })));
+const ss = leagueStats(swing.map((x) => ({ t: x.t, win: x.win })));
 ok(ss.consistency === "inconsistent", "hot and cold blocks: inconsistent (" + ss.consistency + ", swing " + ss.swing + ")");
 /* a collapse after a decent start */
 const col = mk("Collapse", "WWLWWLWWLW" + "WLWWLWWLWL" + "LLLLWLLLLL" + "LLLLWLLLLL", now - 20 * DAY, 8 * 3600e3);
@@ -38,11 +38,11 @@ ok(st.leagues["Collapse"].state === "paused" && /collapse|bad luck/.test(st.log[
 /* NO PLAY rows and old rows are not scored */
 st = evaluateLeagues(mk("Old", "L".repeat(30), now - 100 * DAY).concat(mk("NoPlay", "L".repeat(30), now - 5 * DAY).map((x) => Object.assign(x, { play: false }))), null, now);
 ok(!st.leagues["Old"] && !st.leagues["NoPlay"], "rows older than " + R.WINDOW_DAYS + " days and NO PLAY rows are not scored");
-/* tennis: the settled prediction ledger (one row per match, its markets with the engine's pick and prices) */
+/* tennis: the settled prediction ledger (one row per match, its markets with the engine's pick) */
 const recOf = (i, won) => ({ eventId: "sr:match:" + i, start: now - DAY + i * 60e3, at: now - DAY, league: "ATP Challenger Lima", result: { sets: [[6, 4], [6, 3]], mtb: false, sa: 2, sb: 0 },
-  markets: [{ k: "tg", line: won ? 20.5 : 18.5, side: "UNDER", pick: "Under", o1: 1.8, o2: 1.9 }, { k: "gh", line: -3.5, side: "A", pick: "NO PLAY", o1: 1.8, o2: 1.9 }, { k: "ft", line: 9.5, side: "OVER", heldPick: "Over 9.5", pick: "NO PLAY", o1: 1.85, o2: 1.85 }] });
+  markets: [{ k: "tg", line: won ? 20.5 : 18.5, side: "UNDER", pick: "Under" }, { k: "gh", line: -3.5, side: "A", pick: "NO PLAY" }, { k: "ft", line: 9.5, side: "OVER", heldPick: "Over 9.5", pick: "NO PLAY" }] });
 const tr = trustRowsOfLedger([recOf(0, true), recOf(1, false), { eventId: "x", start: now, league: "L", result: { void: "cancelled" }, markets: [] }]);
-ok(tr.length === 4 && tr[0].win === true && tr[0].odds === 1.9 && tr[2].win === false && tr[1].win === true, "ledger -> graded plays: NO PLAY skipped, a held (paused) pick still graded, price of the picked side (" + JSON.stringify(tr) + ")");
+ok(tr.length === 4 && tr[0].win === true && !("odds" in tr[0]) && tr[2].win === false && tr[1].win === true, "ledger -> graded plays: NO PLAY skipped, a held (paused) pick still graded, no price read (" + JSON.stringify(tr) + ")");
 const store = new Map(); const env = { BRAIN_BUCKET: { get: async (k) => store.has(k) ? { text: async () => store.get(k), json: async () => JSON.parse(store.get(k)), etag: "e", httpEtag: "e" } : null, put: async (k, v) => { store.set(k, String(v)); return {}; }, list: async ({ prefix }) => ({ objects: [...store.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }) } };
 const rows = {}; for (let i = 0; i < 24; i++) { const r = recOf(i, i % 4 === 0); r.markets = [r.markets[0]]; rows[r.eventId] = r; }
 store.set("tennis/v2/ledger/" + new Date(now - DAY).toISOString().slice(0, 10) + ".json", JSON.stringify({ rows }));

@@ -16,7 +16,7 @@
    Match Winner (186) and 1st Set Winner (202) were removed from the engine for good the same day: no line, no
    prediction, no pick. 186 and 202 stay in the request's marketId list only so the request keeps the exact shape
    that was checked against SportyBet (changing it changes which events a page holds); their markets are dropped
-   here, so a match with only winner prices carries no line and is never shown.
+   here, so a match with only winner markets carries no line and is never shown.
    Handicap outcomes are 1714 Home / 1715 Away. A line is usable only when the market status is 0 and the
    outcome isActive is 1 and the price is above 1. */
 
@@ -82,7 +82,7 @@ export function pickMain(lines) {
   Object.entries(by).forEach(([k, arr]) => {
     const open = arr.filter((l) => !l.suspended);
     let m = open.find((l) => l.favourite) || (arr.length === 1 ? open[0] : null), how = "SportyBet main line"; /* a one-line market is its own main line */
-    if (!m && open.length) { m = open.slice().sort((x, y) => Math.abs(x.s1.odds - x.s2.odds) - Math.abs(y.s1.odds - y.s2.odds))[0]; how = "closest prices (no open main line)"; }
+    if (!m && open.length) { m = open.slice().sort((x, y) => Math.abs(x.s1.odds - x.s2.odds) - Math.abs(y.s1.odds - y.s2.odds))[0]; how = "most balanced open line"; }
     if (!m) { m = arr.find((l) => l.favourite) || arr[0]; how = "suspended"; }
     main[k] = Object.assign({}, m, { mainBy: how });
   });
@@ -108,15 +108,18 @@ export function compactSbEvent(e, t) {
 
 /* ---------- packed form: what the snapshot stores and the page downloads (about 1.7 KB per match) ----------
    event: { id, t, cat, catId, tid, tn, h, a, hid, aid, src, nm, L: [line...], M: { tnKey: [index into L, mainBy] } }
-   line:  [tnKey, line|null, marketId, specifier, outcomeId1, price1|null, outcomeId2, price2|null, favourite 0/1, changedAt]
-   A price is null when that outcome cannot be bet (market not open, outcome inactive, or price <= 1). */
-const MAIN_BY = { "SportyBet main line": "main", "closest prices (no open main line)": "closest", suspended: "suspended" };
-const MAIN_BY_TEXT = { main: "SportyBet main line", closest: "closest prices (no open main line)", suspended: "suspended" };
-export function packLine(l) { return [l.tnKey, l.line, l.marketId, l.specifier, l.s1.outcomeId, l.s1.odds, l.s2.outcomeId, l.s2.odds, l.favourite ? 1 : 0, l.changedAt || null]; }
+   line:  [tnKey, line|null, marketId, specifier, outcomeId1, open1 0/1, outcomeId2, open2 0/1, favourite 0/1, changedAt]
+   Design: lines only. Side prices are read while a list page is mapped, to tell whether a side is open and which line is
+   the most balanced, and are dropped here: nothing stored or sent holds a price. */
+const MAIN_BY = { "SportyBet main line": "main", "most balanced open line": "closest", suspended: "suspended" };
+const MAIN_BY_TEXT = { main: "SportyBet main line", closest: "most balanced open line", suspended: "suspended" };
+export function packLine(l) { return [l.tnKey, l.line, l.marketId, l.specifier, l.s1.outcomeId, l.s1.odds || l.s1.open ? 1 : 0, l.s2.outcomeId, l.s2.odds || l.s2.open ? 1 : 0, l.favourite ? 1 : 0, l.changedAt || null]; }
 export function unpackLine(x) {
-  const s1 = { odds: x[5], outcomeId: x[4], active: x[5] != null }, s2 = { odds: x[7], outcomeId: x[6], active: x[7] != null };
+  const s1 = { outcomeId: x[4], open: !!x[5] }, s2 = { outcomeId: x[6], open: !!x[7] };
   return { tnKey: x[0], line: x[1], marketId: x[2], specifier: x[3], s1, s2, suspended: !(x[5] && x[7]), favourite: x[8] === 1, changedAt: x[9] || null, verified: true, source: "SportyBet" };
 }
+/* an event stored by an older version may still hold prices in its lines: open / not open is all that is kept */
+export function lineOnlyEvent(c) { return (c.L || []).some((x) => (x[5] && x[5] !== 1) || (x[7] && x[7] !== 1) || x[5] === null || x[7] === null) ? Object.assign({}, c, { L: c.L.map((x) => { const y = x.slice(); y[5] = x[5] ? 1 : 0; y[7] = x[7] ? 1 : 0; return y; }) }) : c; }
 const lineKey = (l) => l.marketId + "|" + l.specifier;
 export function packEvent(ev) {
   const L = ev.all.map(packLine), idx = new Map(ev.all.map((l, i) => [lineKey(l), i])), M = {};

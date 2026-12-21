@@ -74,7 +74,7 @@ export function sideOf(tnKey, outcome) {
 /* Convert one Cloudbet event into tennis lines from the HOME player's point of view.
    Each line: { tnKey, cbKey, sub, line, s1, s2, main, suspended, verified }.
    Handicap lines are the home player's handicap (Cloudbet quotes one value per handicap submarket;
-   home -2.5 pairs with away +2.5). Suspended selections keep their line but never a price. */
+   home -2.5 pairs with away +2.5). Prices stay inside the worker: they only find the main line. */
 export function mapEvent(ev) {
   const out = [], unclassified = {};
   const markets = ev && ev.markets && typeof ev.markets === "object" ? ev.markets : {};
@@ -100,7 +100,10 @@ export function mapEvent(ev) {
         const g = groups.get(gk);
         g[side] = { odds: enabled && price > 1 && price < 1000 ? price : null, outcome: s.outcome };
       });
-      groups.forEach((g, gk) => { if (!g.s1 || !g.s2) return; g.main = gk === firstKey; g.verified = VERIFIED_KEYS.has(g.cbKey + "|" + g.tnKey); out.push(g); });
+      /* the main line of a submarket: the most balanced pair when Cloudbet shows prices, otherwise the line it lists first */
+      let mainKey = firstKey, gap = Infinity;
+      groups.forEach((g, gk) => { if (!g.s1 || !g.s2 || !(g.s1.odds > 1 && g.s2.odds > 1)) return; const d = Math.abs(1 / g.s1.odds - 1 / g.s2.odds); if (d < gap - 1e-9) { gap = d; mainKey = gk; } });
+      groups.forEach((g, gk) => { if (!g.s1 || !g.s2) return; g.main = gk === mainKey; g.verified = VERIFIED_KEYS.has(g.cbKey + "|" + g.tnKey); out.push(g); });
     });
   });
   const unc = {}; Object.keys(unclassified).forEach((k) => (unc[k] = { subs: [...unclassified[k].subs].slice(0, 6), sample: unclassified[k].sample }));
@@ -118,19 +121,17 @@ export function orient(lines, swapped) {
   });
 }
 
-/* Pick one line per market: Cloudbet's own main (first listed) line, else the most balanced priced line. */
+/* one line per market: the main one, else the first listed */
 export function pickMain(lines) {
-  const by = {};
+  const by = {}, out = {};
   lines.forEach((l) => { (by[l.tnKey] = by[l.tnKey] || []).push(l); });
-  const out = {};
-  Object.keys(by).forEach((k) => {
-    const arr = by[k];
-    const main = arr.find((l) => l.main);
-    if (main) { out[k] = main; return; }
-    const priced = arr.filter((l) => l.s1.odds && l.s2.odds).sort((a, b) => Math.abs(a.s1.odds - a.s2.odds) - Math.abs(b.s1.odds - b.s2.odds));
-    out[k] = priced[0] || arr[0];
-  });
+  Object.keys(by).forEach((k) => { out[k] = by[k].find((l) => l.main) || by[k][0]; });
   return out;
+}
+/* the same lines without their prices (what a route may send): open / not open per side */
+export function withoutPrices(lines) {
+  const side = (x) => (x ? { outcome: x.outcome, open: x.odds > 1 } : null);
+  return lines.map((l) => Object.assign({}, l, { s1: side(l.s1), s2: side(l.s2) }));
 }
 
 /* Player-name matching across providers ("Sinner, Jannik" vs "Jannik Sinner", accents, hyphens). */

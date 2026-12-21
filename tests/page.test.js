@@ -54,7 +54,7 @@ const CB = {
   await page.waitForTimeout(2500);
   ok(errors.length === 0, "page errors on load: " + errors.join(" | "));
   ok(await page.evaluate(() => typeof TNEngine === "object" && typeof tnV2RunEngine === "function" && runEngine.toString().includes("tnV2RunEngine")), "engine v2 wired");
-  ok(await page.evaluate(() => document.querySelectorAll("#marketCoreGrid input").length === 21 && !document.getElementById("tsMarket") && !document.getElementById("tsO1") && !document.getElementById("mwO1") && !document.getElementById("fwO1")), "21 market inputs (7 lines + 14 prices); Total Sets, Match Winner and 1st Set Winner inputs removed");
+  ok(await page.evaluate(() => document.querySelectorAll("#marketCoreGrid input").length === 7 && !document.getElementById("tsMarket") && !document.getElementById("tsO1") && !document.getElementById("mwO1") && !document.getElementById("fwO1")), "7 market inputs, lines only; Total Sets, Match Winner and 1st Set Winner inputs removed");
   ok(await page.evaluate(() => { const g = document.getElementById("marketCoreGrid"); const shown = (el) => { for (let n = el; n && n !== g; n = n.parentElement) if (getComputedStyle(n).display === "none") return false; return true; }; const vis = Array.from(g.querySelectorAll("input")).filter(shown); return vis.map((i) => i.id).join() === "tgMarket,paMarket,pbMarket,ftMarket" && getComputedStyle(g).gridTemplateAreas.replace(/\s+/g, " ") === '"tg ft" "pa pb"' && !document.getElementById("tnFetchNotes"); }), "market lines: four line boxes (Game Handicap hidden), no prices, basketball order; no fetch notes box");
 
   /* league dropdown: only leagues with matches on the chosen day; ITF never */
@@ -90,15 +90,15 @@ const CB = {
     AppState.lastFetch = { league: lg.key, A: f.home, B: f.away }; AppState.h2h = []; AppState.ratings = null;
     await tnV2FetchLines();
     const v = (id) => { const el = document.getElementById(id); return el ? el.value : null; };
-    const filled = { tg: v("tgMarket"), gh: v("ghMarket"), sh: v("shMarket"), pa: v("paMarket"), pb: v("pbMarket"), ft: v("ftMarket"), fh: v("fhMarket"), tgO1: v("tgO1"), ghO2: v("ghO2"), tsO2: v("tsO2"), ts: v("tsMarket"), src: document.getElementById("tgSrc").textContent };
+    const filled = { tg: v("tgMarket"), gh: v("ghMarket"), sh: v("shMarket"), pa: v("paMarket"), pb: v("pbMarket"), ft: v("ftMarket"), fh: v("fhMarket"), ts: v("tsMarket"), src: document.getElementById("tgSrc").textContent };
     const t0 = performance.now(); runEngine(); const ms = performance.now() - t0;
     const rows = Array.from(document.querySelectorAll("#results tr")).map((tr) => Array.from(tr.cells).map((c) => c.textContent));
     return { filled, ms, rows, picks: window.__lastRunFinalPicks, status: document.getElementById("marketAutoStatus").textContent, meta: AppState.lineMeta };
   });
   ok(errors.length === 0, "page errors during run: " + errors.join(" | "));
-  ok(JSON.stringify(res.filled).includes('"tg":"22.5","gh":"3.5","sh":"1.5","pa":"9.5","pb":"12.5","ft":"9.5","fh":"1.5","tgO1":"2","ghO2":"1.65","tsO2":null,"ts":null'), "all 7 SportyBet markets filled from the snapshot (no Total Sets box): " + JSON.stringify(res.filled));
+  ok(JSON.stringify(res.filled).includes('"tg":"22.5","gh":"3.5","sh":"1.5","pa":"9.5","pb":"12.5","ft":"9.5","fh":"1.5","ts":null'), "all 7 SportyBet markets filled from the snapshot (no Total Sets box): " + JSON.stringify(res.filled));
   ok(/^SportyBet/.test(res.filled.src), "source label shows SportyBet: " + res.filled.src);
-  ok(/snapshot 2 min old/.test(res.status) && /Total Games 22.5/.test(res.status) && !/Game Handicap|Total Sets|Match winner|odds|price/i.test(res.status), "status shows snapshot age and only the four visible lines: " + res.status);
+  ok(/read 2 min ago/.test(res.status) && /Total Games 22.5/.test(res.status) && !/Game Handicap|Total Sets|Match winner|odds|price/i.test(res.status), "status shows snapshot age and only the four visible lines: " + res.status);
   ok(res.meta.gh.sb.marketId === "187" && res.meta.gh.sb.specifier === "hcp=3.5" && res.meta.gh.sb.o1 === "1714" && res.meta.gh.sb.o2 === "1715", "selection ids kept for booking");
   ok(res.rows.length === 8 && res.rows[0].join("|") === "Pick|Projection|Edge|Model Grade|Prediction" && !res.rows.some((r) => /^(Match Winner|1st Set Winner|Winner & Total|Total Sets)$/.test(r[0])) && res.rows.some((r) => r[0] === "Game Handicap"), "basketball table: 5 columns, 7 markets (no winner, Winner & Total or Total Sets rows; Game Handicap still predicted), no notes row, got " + res.rows.length + " " + res.rows[0].join("|"));
   const by = Object.fromEntries(res.rows.slice(1, 11).map((r) => [r[0], r]));
@@ -106,15 +106,15 @@ const CB = {
   ok(!res.picks.some((p) => p.marketKey === "ts"), "no Total Sets pick");
   ok(res.rows[1][0] === "Total Games", "first row is Total Games: " + res.rows[1].join(" | "));
   ok(!res.picks.some((p) => p.marketKey === "mw" || p.marketKey === "fw"), "no plain winner pick is published or tracked");
-  ok(res.picks.every((p) => p.pick === "NO PLAY" || p.marketPrice > 1), "every pick carries a real price");
+  ok(res.picks.every((p) => !Object.keys(p).some((k) => /odds|price|^ev$|vig/i.test(k))), "no pick carries a price");
   const played = res.picks.filter((p) => p.pick !== "NO PLAY");
   ok(played.every((p) => p.sportyBook && p.sportyBook.eventId === "sr:match:77651972" && p.sportyBook.marketId === res.meta[p.marketKey].sb.marketId && p.sportyBook.outcomeId === ((p.side === "OVER" || p.side === "A") ? res.meta[p.marketKey].sb.o1 : res.meta[p.marketKey].sb.o2)), "every pick carries its exact SportyBet selection: " + JSON.stringify(played.map((p) => [p.marketKey, p.side, p.sportyBook])));
   ok(res.ms < 2000, "run time " + res.ms.toFixed(0) + " ms");
 
-  /* a typed line + prices is a "Manual" source: a pick can be made, tracked and then settled from a validated final */
+  /* a typed line is a "Manual" source: a pick can be made, tracked and then settled from a validated final */
   const r2 = await page.evaluate(() => {
     const put = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); };
-    put("ghMarket", "-1.5"); put("ghO1", "2.10"); put("ghO2", "1.75");
+    put("ghMarket", "-1.5");
     const ghBook = () => (window.__lastRunFinalPicks || []).find((p) => p.marketKey === "gh");
     const src = document.getElementById("ghSrc").textContent;
     runEngine();
@@ -124,27 +124,24 @@ const CB = {
     const out = tracked.map((p) => { const q = Object.assign({}, p, { resultStatus: "pending" }); settlePick(q, r); return [q.marketKey, q.side, q.line, q.actual, q.resultStatus]; });
     const r3 = finishMatch({ sets: [[3, 6], [6, 3], [10, 8]] }); /* match tiebreak decider: 10-8 counts as one game */
     const g = [tnV2Grade({ marketKey: "gh", side: "A", line: -1.5 }, tnV2Actual("gh", r3)), tnV2Actual("tg", r3), tnV2Actual("ft", r3), tnV2Grade({ marketKey: "sh", side: "B", line: -1.5 }, tnV2Actual("sh", r3)), tnV2Grade({ marketKey: "ts", side: "OVER", line: 2.5 }, 3), tnV2Grade({ marketKey: "mw", side: "A", line: null }, 1)];
-    return { src, picks: picks.map((p) => [p.marketKey, p.pick, p.marketPrice, p.winProbability, p.pushProbability]), out, g, ghBook: ghBook() && ghBook().sportyBook || null };
+    return { src, picks: picks.map((p) => [p.marketKey, p.pick, p.line, p.winProbability, p.pushProbability]), out, g, ghBook: ghBook() && ghBook().sportyBook || null };
   });
   console.log("manual picks", JSON.stringify(r2.picks), "settled", JSON.stringify(r2.out));
   ok(/^Manual/.test(r2.src), "typed line becomes source Manual: " + r2.src);
   ok(!r2.ghBook, "a typed line is never booked as the SportyBet selection: " + JSON.stringify(r2.ghBook));
-  ok(r2.picks.length >= 1 && r2.picks.every((p) => p[2] > 1), "manual priced line can produce a pick: " + JSON.stringify(r2.picks));
+  ok(r2.picks.length >= 1 && r2.picks.every((p) => p[2] === -1.5), "a typed line can produce a pick: " + JSON.stringify(r2.picks));
   ok(r2.picks.every((p) => p[3] > 0 && p[3] < 1), "published win probability is unconditional");
   ok(r2.out.length === r2.picks.length && r2.out.every((x) => ["win", "loss", "push"].includes(x[4])), "tracked A/B picks settle from the final: " + JSON.stringify(r2.out));
   const ghRow = r2.out.find((x) => x[0] === "gh"); if (ghRow) ok(ghRow[3] === 3 && ghRow[4] === (ghRow[1] === "A" ? "win" : "loss"), "game handicap A -1.5 with margin +3 graded correctly: " + JSON.stringify(ghRow));
   ok(JSON.stringify(r2.g) === JSON.stringify(["loss", 19, 9, "win", null, null]), "MTB decider grading (gh A-1.5 loses at a +1 margin, total 19, first set 9, sets B +1.5 (A line -1.5) wins; removed markets Total Sets and Match Winner are never graded): " + JSON.stringify(r2.g));
   ok(errors.length === 0, "page errors after manual run: " + errors.join(" | "));
 
-  /* basketball-parity pages: real-price money report, closing price capture, v2 learning page, health, error page, Auto Parlay grade C, 429 cool-down */
+  /* basketball-parity pages: win-rate report, v2 learning page, health, error page, Auto Parlay grade C, 429 cool-down */
   const r5 = await page.evaluate(async () => {
     const gh = g_tracker.picks.find((p) => p.marketKey === "gh" && p.eventId === "sr:match:77651972" && p.lineSrc === "Manual");
-    const fields = gh ? [gh.odds, gh.ev > 0, gh.pFair > 0, gh.cbId, gh.lineSrc, gh.build === TN_BUILD] : null;
-    if (gh) { gh.eventDate = Date.now() + 10 * 60000; gh.line = 3.5; } /* the closing price is read for the SportyBet line of the pick */
-    await tnV2ClosingSweep();
-    const close = gh ? [gh.closeOdds, gh.closeFair, gh.side] : null;
-    gh.resultStatus = "win";
-    const units = tnV2Units(gh), money = tnV2Money([gh, Object.assign({}, gh, { resultStatus: "loss" }), Object.assign({}, gh, { resultStatus: "push" })]);
+    const fields = gh ? [gh.lineSrc, gh.build === TN_BUILD, Object.keys(gh).some((k) => /odds|price|^ev$|pFair|cbId/i.test(k))] : null;
+    if (gh) gh.resultStatus = "win";
+    const row = tnV2WinRow([gh, Object.assign({}, gh, { resultStatus: "win" }), Object.assign({}, gh, { resultStatus: "loss" }), Object.assign({}, gh, { resultStatus: "push" })]);
     document.getElementById("trackerToggleBtn").click();
     setTrackerModalView("report"); const rep = document.getElementById("trackerModal").innerText;
     setTrackerModalView("config"); const learn = document.getElementById("trackerModal").innerText;
@@ -152,13 +149,11 @@ const CB = {
     document.getElementById("trackerCloseBtn").click();
     let e429 = ""; try { await fetchJson("https://x.workers.dev/rate-limited", "t", 1, 5000); } catch (e) { } try { await fetchJson("https://x.workers.dev/other", "t", 1, 5000); } catch (e) { e429 = e.message; }
     window.__tnRate429Until = 0;
-    return { fields, close, units, money, rep, learn, health, gradeC: !!document.querySelector('#apGradeSeg button[data-g="C"]'), copyBtn: /COPY ALL ERRORS/.test(document.getElementById("engineErrorOverlay").innerText), god: typeof window.TennisGOD, e429 };
+    return { fields, row, rep, learn, health, gradeC: !!document.querySelector('#apGradeSeg button[data-g="C"]'), copyBtn: /COPY ALL ERRORS/.test(document.getElementById("engineErrorOverlay").innerText), god: typeof window.TennisGOD, e429 };
   });
-  ok(r5.fields && (r5.fields[0] === 2.1 || r5.fields[0] === 1.75) && r5.fields[1] && r5.fields[2] && r5.fields[3] === null && r5.fields[4] === "Manual" && r5.fields[5], "tracked pick keeps price, EV, fair %, source, build: " + JSON.stringify(r5.fields));
-  { const p1 = (1 / 2.1) / (1 / 2.1 + 1 / 1.65); const A = r5.close && r5.close[2] === "A";
-    ok(r5.close && r5.close[0] === (A ? 2.1 : 1.65) && Math.abs(r5.close[1] - (A ? p1 : 1 - p1)) < 1e-9, "closing price from the snapshot for the same line: " + JSON.stringify(r5.close)); }
-  ok(Math.abs(r5.units - 1.1) < 1e-9 && Math.abs(r5.money.units - 0.1) < 1e-9 && Math.abs(r5.money.roi - 0.05) < 1e-9, "profit at the real price (win +1.10, loss -1, push 0; ROI over staked): " + JSON.stringify(r5.money));
-  ok(/PROFIT AT REAL PRICES/i.test(r5.rep) && /CLOSING-LINE VALUE/i.test(r5.rep) && !/GOD signal needs|1\.85 = 54\.05/.test(r5.rep), "report shows money/CLV and no retired text");
+  ok(r5.fields && r5.fields[0] === "Manual" && r5.fields[1] && r5.fields[2] === false, "tracked pick keeps its source and build, and no price: " + JSON.stringify(r5.fields));
+  ok(r5.row.n === 4 && r5.row.w === 2 && r5.row.l === 1 && Math.abs(r5.row.winRate - 2 / 3) < 1e-9, "win rate leaves pushes out: " + JSON.stringify(r5.row));
+  ok(/WIN RATE/i.test(r5.rep) && !/PROFIT|CLOSING|\bROI\b|\bodds\b|price/i.test(r5.rep), "report shows win rates and nothing about prices: " + (r5.rep.match(/PROFIT|CLOSING|\bROI\b|\bodds\b|price/i) || [""])[0]);
   ok(/Forward test of engine tn-engine-v2/.test(r5.learn) && /At a glance/i.test(r5.learn) && !/7\/10\/H2H/.test(r5.learn), "learning page is the v2 forward test");
   ok(/PREDICTION LEDGER/i.test(r5.health) && !/TENNIS GOD LEARNING/i.test(r5.health), "health shows the ledger, not the retired learner");
   ok(r5.god === "undefined", "Tennis GOD learner no longer installed");
@@ -214,11 +209,11 @@ const CB = {
     const lo = T.leagueOptions().map((x) => [x.t, x.n]);
     const dk = T.dayKeyOf(S.cfg.day); await T.probeAvailableLeagues(dk, { showProgress: false }); const avail = Object.assign({}, T.availableMap(dk));
     const g = (o) => Object.assign({ home: "Fernandez, Bruno", away: "Ambrogi, Luciano Emanuel", eventDate: new Date(Date.now() + 3 * 3600e3).toISOString(), key: "k" + Math.random() }, o);
-    const legOk = g({ best: { marketKey: "tg", side: "OVER", pick: "OVER 22.5", odds: 2.0, line: 22.5, book: { eventId: "sr:match:77651972", marketId: "189", specifier: "total=22.5", outcomeId: "12" } } });
-    const legMoved = g({ best: { marketKey: "gh", side: "B", pick: "Ambrogi -3.5", odds: 1.70, line: 3.5, book: { eventId: "sr:match:77651972", marketId: "187", specifier: "hcp=3.5", outcomeId: "1715" } } });
-    const legGone = g({ best: { marketKey: "tg", side: "OVER", pick: "OVER 30.5", odds: 2.0, line: 30.5, book: { eventId: "sr:match:77651972", marketId: "189", specifier: "total=30.5", outcomeId: "12" } } });
-    const legNeg = g({ best: { marketKey: "sh", side: "A", pick: "Fernandez -1.5", odds: 5.9, line: -1.5, book: { eventId: "sr:match:77651972", marketId: "188", specifier: "hcp=-1.5", outcomeId: "1714" } } });
-    const legStarted = g({ best: { marketKey: "tg", side: "OVER", pick: "X", odds: 2, line: 20.5, book: { eventId: "sr:match:404", marketId: "189", specifier: "total=20.5", outcomeId: "12" } } });
+    const legOk = g({ best: { marketKey: "tg", side: "OVER", pick: "OVER 22.5", line: 22.5, book: { eventId: "sr:match:77651972", marketId: "189", specifier: "total=22.5", outcomeId: "12" } } });
+    const legMoved = g({ best: { marketKey: "gh", side: "B", pick: "Ambrogi -3.5", line: 3.5, book: { eventId: "sr:match:77651972", marketId: "187", specifier: "hcp=3.5", outcomeId: "1715" } } });
+    const legGone = g({ best: { marketKey: "tg", side: "OVER", pick: "OVER 30.5", line: 30.5, book: { eventId: "sr:match:77651972", marketId: "189", specifier: "total=30.5", outcomeId: "12" } } });
+    const legNeg = g({ best: { marketKey: "sh", side: "A", pick: "Fernandez -1.5", line: -1.5, book: { eventId: "sr:match:77651972", marketId: "188", specifier: "hcp=-1.5", outcomeId: "1714" } } });
+    const legStarted = g({ best: { marketKey: "tg", side: "OVER", pick: "X", line: 20.5, book: { eventId: "sr:match:404", marketId: "189", specifier: "total=20.5", outcomeId: "12" } } });
     const before = window.__snapCallsSeen || 0;
     const pf = T.preflightLegs([legOk, legMoved, legGone, legNeg, legStarted]); const skipped = pf.skipped.slice();
     const acc = await T.validateLegs(pf.candidates, skipped);
@@ -230,8 +225,8 @@ const CB = {
   ok(JSON.stringify(r7.lo) === JSON.stringify([["Challenger - ATP Challenger La Paz 2, Bolivia Men Singles", 1]]), "Auto Parlay league list = today's leagues with counts: " + JSON.stringify(r7.lo));
   ok(Object.keys(r7.avail).length === 1, "available-league scan comes from the snapshot: " + JSON.stringify(r7.avail));
   ok(r7.acc.length === 3 && r7.acc.some((b) => b.specifier === "hcp=-1.5"), "valid legs kept (negative set handicap included): " + JSON.stringify(r7.acc));
-  ok(r7.skipped.length === 2 && r7.skipped.some((x) => /no longer offered \(main line is now 22\.5/.test(x)) && r7.skipped.some((x) => /not in the SportyBet line snapshot/.test(x)), "gone line and unknown match skipped with the reason: " + JSON.stringify(r7.skipped));
-  ok(r7.warn.length === 1 && /price 1\.7 → 1\.65/.test(r7.warn[0]), "a moved price is booked and reported: " + JSON.stringify(r7.warn));
+  ok(r7.skipped.length === 2 && r7.skipped.some((x) => /no longer offered \(main line is now 22\.5/.test(x)) && r7.skipped.some((x) => /not in the line list/.test(x)), "gone line and unknown match skipped with the reason: " + JSON.stringify(r7.skipped));
+  ok(r7.warn.length === 0, "no price is compared or reported when booking: " + JSON.stringify(r7.warn));
   const bk = globalThis.__books;
   ok(r7.code === "TN7Q2X" && bk.length === 1 && bk[0].body.selections.length === 3 && /^v3\./.test(String(r7.tokNow)) && bk[0].lock === r7.tokNow, "one booking POST to the tennis worker with the PIN token: " + JSON.stringify(bk));
   ok(!globalThis.__direct, "the page never called SportyBet or another worker directly");
@@ -239,7 +234,7 @@ const CB = {
   const r9 = await page.evaluate(() => { const T = window.BBAutoParlay._t, S = T.state(), dk = T.dayKeyOf(S.cfg.day), lg = "test-league";
     const keepLg = S.cfg.leagues.slice(); S.cfg.leagues = [lg];
     S.games.tbook = { key: "tbook", league: lg, leagueLabel: lg, home: "Boscardin Dias, Pedro", away: "Schenekenberg, Gabriel", eventDate: new Date(Date.now() + 3 * 3600e3).toISOString(), dayKey: dk, status: "play", at: Date.now(),
-      best: { marketKey: "pb", market: "Player B Games", pick: "OVER 5.5", line: 5.5, grade: "A", win: 0.95, lock: false, odds: 1.8, book: { eventId: "sr:match:1", marketId: "191", specifier: "total=5.5", outcomeId: "12" } } };
+      best: { marketKey: "pb", market: "Player B Games", pick: "OVER 5.5", line: 5.5, grade: "A", win: 0.95, lock: false, book: { eventId: "sr:match:1", marketId: "191", specifier: "total=5.5", outcomeId: "12" } } };
     S.games.tbook.alts = [S.games.tbook.best];
     window.BBAutoParlay.open(); const out = { sel: T.ctx.tableSel.length, btn: !!document.getElementById("apBook"), txt: (document.getElementById("apBookBar") || {}).textContent || "" };
     delete S.games.tbook; S.cfg.leagues = keepLg; document.getElementById("apClose").click(); return out; });
@@ -274,17 +269,17 @@ const CB = {
   /* model learner on a synthetic settled ledger (test data only; the key is cleared afterwards): game share "10" vs serve & return "s10" */
   const r4 = await page.evaluate(() => {
     const mk = (sG, sS, n) => { const L = []; for (let i = 0; i < n; i++) { const aWins = i % 10 < 7;
-      L.push({ eventId: "t" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "gh", line: -0.5, fair1: 0.6 }],
+      L.push({ eventId: "t" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "gh", line: -0.5 }],
         windows: { 10: [{ k: "gh", s1: sG, push: 0 }], s10: [{ k: "gh", s1: sS, push: 0 }] } }); } return L; };
     const run = (L) => { localStorage.setItem("TN_V2_LEDGER", JSON.stringify(L)); const w = tnV2PickWindow(), rep = tnV2LedgerReport(); localStorage.removeItem("TN_V2_LEDGER"); return { w, rep }; };
     return { better: run(mk(0.55, 0.69, 400)), /* 400: clearly above the 2.77 x match-clustered standard error bar */ worse: run(mk(0.69, 0.9, 220)), few: run(mk(0.55, 0.69, 150)) };
   });
   ok(r4.better.w.window === 10 && r4.better.w.use === "s10" && r4.better.w.paired.s10.n === 400 && r4.better.w.paired.s10.passes, "learner switches to serve & return when it is clearly better on the same matches: " + JSON.stringify(r4.better.w.paired.s10));
   ok(r4.worse.w.use === "10" && r4.few.w.use === "10" && /150 of 200/.test(r4.few.w.why), "learner keeps the default when the candidate is worse or has too few: " + r4.worse.w.why + " | " + r4.few.w.why);
-  ok(r4.better.rep.length === 2 && r4.better.rep.some((r) => r.window === "s10" && r.bookN === 0) && r4.better.rep.some((r) => r.window === 10 && r.bookN === 400), "report has a row per model with the bookmaker baseline on the default");
+  ok(r4.better.rep.length === 2 && r4.better.rep.every((r) => r.n === 400 && !("bookN" in r)), "report has a row per model, without a bookmaker baseline");
   /* noise must not switch: the candidate is the default plus +-1.2 pt noise that does not depend on the result */
   const r4n = await page.evaluate(() => { const L = []; for (let i = 0; i < 400; i++) { const aWins = i % 10 < 7; const j = (i * 7919) % 13 / 1000;
-      L.push({ eventId: "n" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "gh", line: -0.5, fair1: 0.6 }], windows: { 10: [{ k: "gh", s1: 0.69, push: 0 }], r10: [{ k: "gh", s1: 0.69 + (((i * 2654435761) >>> 0) % 1000 < 500 ? 1 : -1) * j, push: 0 }] } }); }
+      L.push({ eventId: "n" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "gh", line: -0.5 }], windows: { 10: [{ k: "gh", s1: 0.69, push: 0 }], r10: [{ k: "gh", s1: 0.69 + (((i * 2654435761) >>> 0) % 1000 < 500 ? 1 : -1) * j, push: 0 }] } }); }
     localStorage.setItem("TN_V2_LEDGER", JSON.stringify(L)); const w = tnV2PickWindow(); localStorage.removeItem("TN_V2_LEDGER"); return w; });
   ok(r4n.use === "10" && r4n.paired.r10.n === 400 && !r4n.paired.r10.passes, "a tiny lucky gain within the noise does not switch the model: " + JSON.stringify(r4n.paired.r10));
   /* audit fixes: strength in share units converted exactly; 7 matches is enough; surface and recency candidates */
@@ -334,10 +329,10 @@ const CB = {
     AppState.fatigue = { n: 400, g: { b: -0.2, se: 0.05, use: false }, m: { b: 0.1, se: 0.2, use: false } }; out.kOff = tnV2FatigueModel(cal, 0.45, "bo3-tb7");
     AppState.fatigue = { n: 400, g: { b: -0.2, se: 0.05, use: true }, m: { b: 0.1, se: 0.2, use: false } }; out.k = tnV2FatigueModel(cal, 0.45, "bo3-tb7");
     AppState.params = { tau: 0.5, n0: 99, h2hK: 16 }; out.P = [tnV2P("tau"), tnV2P("n0"), tnV2P("h2hK")]; AppState.params = null; out.P0 = [tnV2P("tau"), tnV2P("n0"), tnV2P("h2hK")];
-    const D = TNEngine.gapDistribution(1.2, 0.2, 0.45, "bo3-tb7", null), M = TNEngine.marginals(D), r0 = TNEngine.evaluateMarket("tg", M, 22.5, { s1: 1.9, s2: 1.9 }), r1 = tnV2ApplyCalib(TNEngine.evaluateMarket("tg", M, 22.5, { s1: 1.9, s2: 1.9 }), { a: 0.3, b: 0.8, n: 250 });
+    const D = TNEngine.gapDistribution(1.2, 0.2, 0.45, "bo3-tb7", null), M = TNEngine.marginals(D), r0 = TNEngine.evaluateMarket("tg", M, 22.5), r1 = tnV2ApplyCalib(TNEngine.evaluateMarket("tg", M, 22.5), { a: 0.3, b: 0.8, n: 250 });
     const q = TNEngine.util.sigm(0.3 + 0.8 * logit(r0.modelNoPush.s1)), nv = 1 - r0.model.push;
-    out.cal = { a: r1.modelNoPush.s1 - q, b: r1.model.s1 + r1.model.s2 + r1.model.push - 1, c: r1.edge.s1.ev - ((q * nv) * 0.9 - (1 - q) * nv), d: r1.calibrated, ok: Math.abs(r1.modelNoPush.s1 - q) < 1e-12 && Math.abs(r1.model.s1 + r1.model.s2 + r1.model.push - 1) < 1e-12 && Math.abs(r1.edge.s1.ev - ((q * nv) * 0.9 - (1 - q) * nv)) < 1e-12 && r1.calibrated.n === 250 };
-    out.ident = (() => { const r2 = tnV2ApplyCalib(TNEngine.evaluateMarket("tg", M, 22.5, { s1: 1.9, s2: 1.9 }), { a: 0, b: 1, n: 1 }); return [r2.edge.best.ev, r0.edge.best.ev, r2.edge.best.side, r0.edge.best.side]; })();
+    out.cal = { a: r1.modelNoPush.s1 - q, b: r1.model.s1 + r1.model.s2 + r1.model.push - 1, c: r1.edge.s1.diff - (q - 0.5), d: r1.calibrated, ok: Math.abs(r1.modelNoPush.s1 - q) < 1e-12 && Math.abs(r1.model.s1 + r1.model.s2 + r1.model.push - 1) < 1e-12 && Math.abs(r1.edge.s1.diff - (q - 0.5)) < 1e-12 && r1.calibrated.n === 250 };
+    out.ident = (() => { const r2 = tnV2ApplyCalib(TNEngine.evaluateMarket("tg", M, 22.5), { a: 0, b: 1, n: 1 }); return [r2.edge.best.diff, r0.edge.best.diff, r2.edge.best.side, r0.edge.best.side]; })();
     out.platt = (() => { const R = []; for (let i = 0; i < 2000; i++) { const x = (i / 2000 - 0.5) * 4; R.push([x, TNEngine.util.sigm(0.5 + 0.5 * x) > ((i * 7919) % 2000) / 2000 ? 1 : 0]); } return tnV2FitPlatt(R); })();
     const bw = tnV2BlendWeights(); out.blend = { n: bw.n, keys: Object.keys(bw.w).length, sum: Object.values(bw.w).reduce((s, x) => s + x, 0) };
     out.cb = tnV2Calibration("10"); out.dog = tnV2UnderdogLean();
@@ -347,7 +342,7 @@ const CB = {
   ok(up.kOff === null, "fatigue (k10): no candidate when the pool fit marked no coefficient usable");
   ok(up.k && up.k.load.A.g7 === 46 && up.k.load.A.m3 === 2 && up.k.load.B.g7 === 0 && up.k.p < up.k.pElo && Math.abs(up.k.p - 1 / (1 + Math.exp(0.92))) < 1e-9, "fatigue (k10): A played 46 games in 7 days, B none, so A's chance drops by the fitted coefficient: " + JSON.stringify(up.k));
   ok(JSON.stringify(up.P) === JSON.stringify([0.5, 4, 16]) && JSON.stringify(up.P0) === JSON.stringify([0.35, 4, 8]), "backtest constants: in-bounds values used, an out-of-bounds one falls back, none = starting values: " + JSON.stringify([up.P, up.P0]));
-  ok(up.cal.ok && Math.abs(up.ident[0] - up.ident[1]) < 1e-5, JSON.stringify([up.cal, up.ident]) + " calibration: side probabilities, push and EV recomputed with evaluateMarket's formula; identity calibration changes nothing (beyond the distribution's truncated mass, about 1e-6)");
+  ok(up.cal.ok && Math.abs(up.ident[0] - up.ident[1]) < 1e-5, JSON.stringify([up.cal, up.ident]) + " calibration: side probabilities, push and edge recomputed with evaluateMarket's formula; identity calibration changes nothing (beyond the distribution's truncated mass, about 1e-6)");
   ok(up.platt && Math.abs(up.platt.a - 0.5) < 0.2 && Math.abs(up.platt.b - 0.5) < 0.2, "calibration fit recovers a known logistic: " + JSON.stringify(up.platt));
   ok(up.blend.keys === 8 && Math.abs(up.blend.sum - 1) < 1e-9, "blend: weights over the default and the 7 other models sum to 1: " + JSON.stringify(up.blend));
   ok(up.cb && up.cb.report && Object.keys(up.cb.use).length === 0, "calibration is not used without 200 settled predictions");

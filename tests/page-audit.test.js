@@ -57,17 +57,17 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
   });
   ok(r3.n220.use === "10" && r3.n220.paired.s10.n === 220 && !r3.n220.paired.s10.passes && r3.n400.use === "s10", "the learner needs the clustered 2.77 SE bar: 220 rows keep the default, 400 switch (Issue 3): " + JSON.stringify([r3.n220.use, r3.n220.paired.s10, r3.n400.use]));
 
-  /* Issue 4: the model is scored against the bookmaker on the same priced rows only */
+  /* Issue 4: no bookmaker price is left in the comparison: the model is scored on every settled line, against a coin flip */
   const r4 = await page.evaluate(() => {
-    const L = []; for (let i = 0; i < 80; i++) { const priced = i < 40, aWins = priced ? i % 10 < 7 : false;
-      L.push({ eventId: "b" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "gh", line: -0.5, fair1: priced ? 0.6 : null }], windows: { 10: [{ k: "gh", s1: 0.62, push: 0 }] } }); }
-    localStorage.setItem(TN_V2_LEDGER_KEY, JSON.stringify(L)); const rep = tnV2LedgerReport().find((x) => x.window === 10 && x.market === "gh");
+    const L = []; for (let i = 0; i < 80; i++) { const aWins = i % 10 < 7;
+      L.push({ eventId: "b" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "gh", line: -0.5 }], windows: { 10: [{ k: "gh", s1: 0.62, push: 0 }] } }); }
+    localStorage.setItem(TN_V2_LEDGER_KEY, JSON.stringify(L)); const rep = tnV2LedgerReport().find((x) => x.window === 10 && x.market === "gh"), html = tnV2LearningHtml();
     localStorage.setItem(TN_V2_LEDGER_KEY, window.__keepLedger || "[]");
-    const ys = L.slice(0, 40).map((x) => (x.result.sets[0][0] > 3 ? 1 : 0)), want = TNEngine.metrics.logLoss(ys.map(() => 0.62), ys);
-    return { rep, want };
+    const ys = L.map((x) => (x.result.sets[0][0] > 3 ? 1 : 0)), want = TNEngine.metrics.logLoss(ys.map(() => 0.62), ys);
+    return { rep, want, text: /bookmaker'?s? fair|both prices|no-vig|closing/i.test(html) };
   });
-  ok(r4.rep && r4.rep.n === 80 && r4.rep.bookN === 40 && typeof r4.rep.modelOnBookLogLoss === "number" && Math.abs(r4.rep.modelOnBookLogLoss - r4.want) < 1e-9 && Math.abs(r4.rep.logLoss - r4.want) > 0.05,
-    "the bookmaker comparison uses the model's log loss on the priced rows only (Issue 4): " + JSON.stringify([r4.rep, r4.want]));
+  ok(r4.rep && r4.rep.n === 80 && Math.abs(r4.rep.logLoss - r4.want) < 1e-9 && !Object.keys(r4.rep).some((k) => /book/i.test(k)) && !r4.text,
+    "the model is scored on every settled line and no bookmaker price is used (Issue 4): " + JSON.stringify([r4.rep, r4.want, r4.text]));
 
   /* Issue 5: over the device cap, only settled AND synced rows are dropped; open or unsynced rows stay */
   const r5 = await page.evaluate(() => {
@@ -107,7 +107,7 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
   W.ledgerDelay = 0;
   ok(JSON.stringify(r69) === JSON.stringify([["sr:match:6901", 2, false], ["sr:match:6902", 1, true]]), "a ledger row changed during its upload is not marked as sent (Issue 69): " + JSON.stringify(r69));
   W.ledger.delete("sr:match:6902");
-  const r45l = await page.evaluate(async () => { window.__tnV2LedgerFull = false; await tnV2LedgerSync(); const L = JSON.parse(localStorage.getItem(TN_V2_LEDGER_KEY));
+  const r45l = await page.evaluate(async () => { const s = tnSyncState("ledger"); tnSyncState("ledger", { full: s.full, day: 0, at: s.at }); /* the daily comparison is due */ await tnV2LedgerSync(); const L = JSON.parse(localStorage.getItem(TN_V2_LEDGER_KEY));
     localStorage.setItem(TN_V2_LEDGER_KEY, window.__keepLedger || "[]"); return L.map((x) => [x.eventId, !!x.synced]); });
   ok(JSON.stringify(r45l.find((x) => x[0] === "sr:match:6902")) === JSON.stringify(["sr:match:6902", false]), "a synced ledger row the worker does not hold is sent again (Issue 45): " + JSON.stringify(r45l));
 
@@ -131,7 +131,7 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
     const now = Date.now(), mk = (sig, id) => ({ signature: sig, eventId: id, marketKey: "tg", side: "OVER", line: 20.5, eventDate: now - 864e5, createdAt: now - 2 * 864e5, resultStatus: "pending", synced: true });
     g_tracker.picks = [mk("sig45a", "sr:match:4501"), mk("sig45b", "sr:match:4502")];
     window.__holdSync = syncPicksToWorker; window.syncPicksToWorker = async () => {}; /* only the pull is under test */
-    g_tnPersist.fullPullAt = 0; await pullWorkerPicks(); const out = g_tracker.picks.map((p) => [p.signature, !!p.synced]);
+    tnSyncState("picks", { full: 0, day: 0, at: 0 }); await pullWorkerPicks(); const out = g_tracker.picks.map((p) => [p.signature, !!p.synced]);
     window.syncPicksToWorker = window.__holdSync; return out;
   }).catch((e) => "error " + e.message);
   W.picksRows = [];
@@ -139,7 +139,7 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
   W.picksRows = [{ sig: "sig45c", p: { signature: "sig45c", eventId: "sr:match:4503", marketKey: "tg", side: "OVER", line: 20.5, eventDate: Date.now() - 864e5, createdAt: Date.now() - 2 * 864e5 }, status: "pending" }];
   const r45c = await page.evaluate(async () => { const now = Date.now();
     g_tracker.picks = [{ signature: "sig45c", eventId: "sr:match:4503", marketKey: "tg", side: "OVER", line: 20.5, eventDate: now - 864e5, createdAt: now - 2 * 864e5, resultStatus: "pending", synced: true }];
-    window.syncPicksToWorker = async () => {}; g_tnPersist.fullPullAt = 0; await pullWorkerPicks(); window.syncPicksToWorker = window.__holdSync; return g_tracker.picks.map((p) => [p.signature, !!p.synced]); });
+    window.syncPicksToWorker = async () => {}; tnSyncState("picks", { full: 0, day: 0, at: 0 }); await pullWorkerPicks(); window.syncPicksToWorker = window.__holdSync; return g_tracker.picks.map((p) => [p.signature, !!p.synced]); });
   W.picksRows = [];
   ok(JSON.stringify(r45c) === JSON.stringify([["sig45c", true]]), "a synced pick the worker holds stays synced (Issue 45): " + JSON.stringify(r45c));
 
@@ -202,15 +202,15 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
   });
   ok(r10.tag === r10.want, "the Policy tag names the model in use, not always the serve model (Issue 10): " + JSON.stringify(r10));
 
-  /* Issue 7: typing a player name after choosing a fixture clears that fixture's lines and hidden prices */
+  /* Issue 7: typing a player name after choosing a fixture clears that fixture's lines */
   const r7 = await page.evaluate(() => {
-    const ids = TN_V2_MARKETS.flatMap((m) => [m.line, m.k + "O1", m.k + "O2"]).filter(Boolean).filter((id) => document.getElementById(id));
-    ids.forEach((id) => setVal(id, "1.5")); AppState.fixture = { eventId: "sr:match:7001", home: "A", away: "B" }; AppState.lineMeta = { gh: { src: "test" } }; AppState.autoOdds = { ghO1: 1.9 };
+    const ids = TN_V2_MARKETS.flatMap((m) => [m.line]).filter(Boolean).filter((id) => document.getElementById(id));
+    ids.forEach((id) => setVal(id, "1.5")); AppState.fixture = { eventId: "sr:match:7001", home: "A", away: "B" }; AppState.lineMeta = { gh: { src: "test" } };
     const el = document.getElementById("teamAName"), keepName = el.value; el.value = "Someone Else"; el.dispatchEvent(new Event("input", { bubbles: true }));
-    const out = { n: ids.length, left: ids.filter((id) => document.getElementById(id).value !== "").length, meta: Object.keys(AppState.lineMeta || {}).length, odds: Object.keys(AppState.autoOdds || {}).length };
+    const out = { n: ids.length, left: ids.filter((id) => document.getElementById(id).value !== "").length, meta: Object.keys(AppState.lineMeta || {}).length };
     el.value = keepName; el.dispatchEvent(new Event("input", { bubbles: true })); return out;
   });
-  ok(r7.n > 10 && r7.left === 0 && r7.meta === 0 && r7.odds === 0, "editing a player name clears the chosen fixture's lines and prices (Issue 7): " + JSON.stringify(r7));
+  ok(r7.n === 7 && r7.left === 0 && r7.meta === 0, "editing a player name clears the chosen fixture's lines (Issue 7): " + JSON.stringify(r7));
 
   /* Issue 43: Auto Parlay drops old per-day scan data on load */
   const r43 = await page.evaluate(() => {

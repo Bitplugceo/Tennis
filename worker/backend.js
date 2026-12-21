@@ -12,7 +12,8 @@
      /tn/health                     store, gate, snapshot and collector status
      /tn/picks       GET ?since     {ok, rows:[{sig, status, actual, settled, p}]}
                      POST {picks}   upsert by signature
-     /tn/ledger      GET ?since     {ok, rows:[ledger records]}   POST {rows} upsert by eventId
+     /tn/ledger      GET ?since&after {ok, rows:[ledger records]}   POST {rows} upsert by eventId
+     /tn/predictions GET            {ok, rows:[saved final decisions of matches not started]}
      /tn/fast        GET            {ok, rows:{eventId: saved inputs}}  POST {snaps} from the whole-slate run (fast predict)
      /tn/cats                       per-category stats from stored finals (only categories with >= 150 matches)
      /tn/ratings?names=A|B&ids=a|b  {rows:{name:[rating, matches]}, elo:{name:[elo, matches]}, eloS:{name:[hard,n,clay,n,grass,n]}, fatigue, params, at}
@@ -26,7 +27,7 @@
    rows from validated finals; every 2 hours rebuild category stats + ratings + Elo.
    ITF, doubles and Simulated Reality are dropped everywhere (sb-lines.js leagueBlockReason). */
 import TNEngine from "../engine/tn-engine.js";
-import { buildSupplement, servedSnapshot, snapshotAgeMs, srCompactDay, FALLBACK_AGE_MS, SUPPLEMENT_KEY, SERVED_KEY, REBUILD_MS } from "./cb-fallback.js";
+import { buildSupplement, keepMissing, servedSnapshot, snapshotAgeMs, srCompactDay, SUPPLEMENT_KEY, SERVED_KEY, REBUILD_MS } from "./cb-fallback.js";
 import { refreshSnapshot, SNAPSHOT_KEY, loadSnapshot, loadSnapshotText, bookSelections, cleanSelections, edgeGet, edgePut, edgePutText, SPORT } from "./sporty.js";
 import { leagueAllowed, sportyShape } from "./sb-lines.js";
 import { gateStatus, gateMode } from "./gate.js";
@@ -75,6 +76,9 @@ async function sportyRoute(sub, request, url, env, ctx, json) {
   const noSnap = () => json({ bizCode: -1, error: "no_snapshot", message: "The line snapshot has not been built yet (the cron builds it page by page, one SportyBet request at least 10 minutes apart)." }, 503);
   if (sub === "snapshot") {
     const text = await loadSnapshotText(env); if (!text) return noSnap();
+    /* the page says which copy it holds: nothing newer = a few bytes instead of the whole slate */
+    const have = Number(url.searchParams.get("have")), at = Number((/^\{[^{\[]*?"at":(\d+)/.exec(text) || [])[1]);
+    if (have > 0 && have === at) return json({ ok: true, same: true, at });
     return new Response(text, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
   }
   if (sub === "tournaments" || sub === "list" || sub === "event") {
@@ -88,7 +92,7 @@ async function sportyRoute(sub, request, url, env, ctx, json) {
       return sb({ tournaments: groupTournaments(ev.filter((c) => want.has(String(c.tid)))), totalNum: ev.length }, meta);
     }
     const id = String(url.searchParams.get("id") || ""); if (!/^sr:match:\d{1,20}$/.test(id)) return json({ bizCode: -1, error: "bad_id" }, 400);
-    const c = ev.find((x) => x.id === id); if (!c) return json({ bizCode: -1, error: "not_in_snapshot", message: "This match is not in the SportyBet line snapshot (started, removed, or not offered).", snapshotAt: snap.at }, 404);
+    const c = ev.find((x) => x.id === id); if (!c) return json({ bizCode: -1, error: "not_in_snapshot", message: "This match is not in the line list (started, removed, or not offered).", snapshotAt: snap.at }, 404);
     return sb(Object.assign(sportyShape(c), { tn: c }), meta);
   }
   if (sub === "results") {
@@ -139,15 +143,21 @@ const sameBet = (a, b) => a && b && a.marketKey === b.marketKey && a.side === b.
 /* picks and the prediction ledger live in day files (worker/shards.js), keyed by the match's start day */
 const PK = { kind: "picks", key: (r) => r.sig, time: (r) => Number(r.p && r.p.eventDate), at: (r) => Number(r.settled) || Number(r.at) || 0 };
 const LG = { kind: "ledger", key: (r) => r.eventId, time: (r) => Number(r.start), at: (r) => Number(r.at) || 0 };
+/* ?after=<ms>: only the rows stored or settled after that moment (a page that already holds the rest) */
+const afterOf = (url) => { const a = Number(url.searchParams.get("after")); return a > 0 ? a : 0; };
+const STALE_PENDING_MS = 7 * DAY; /* Design: a pick with no result 7 days after its match is dropped, never left hanging */
 const sinceOf = (url, keepDays) => { const s = Number(url.searchParams.get("since")); const floor = Date.now() - keepDays * DAY; return Number.isFinite(s) && s > floor ? s : floor; };
 /* Match Winner, 1st Set Winner, Total Sets and Winner & Total Games are gone from the engine (owner orders 17 Dec 2026):
    their picks are never accepted, served or settled, and the stored ones are deleted once (cron, meta.purged). The
-   ledger keeps each match but loses those markets, so the learner never scores them. */
+   ledger keeps each match but loses those markets, so the learner never scores them.
+   Design: lines only. No price is stored: price fields sent by an old copy of the page are dropped here. */
+const PRICE_FIELDS = ["odds", "marketPrice", "ev", "pFair", "noVig", "mEdge", "oddsUsed", "midOdds", "bufferPrice", "priced", "noPrice", "closeOdds", "closeFair", "closeAt", "closeNote", "closeCheckedAt", "o1", "o2", "fair1"];
+const dropPrices = (o) => { if (o && typeof o === "object") PRICE_FIELDS.forEach((k) => { delete o[k]; }); return o; };
 const keptPick = (r) => !!(r && r.p && !REMOVED_MARKETS.has(String(r.p.marketKey)));
 export function stripLedgerRow(r) {
   if (!r || typeof r !== "object") return r;
   const keep = (q) => !(q && REMOVED_MARKETS.has(String(q.k)));
-  if (Array.isArray(r.markets)) r.markets = r.markets.filter(keep);
+  if (Array.isArray(r.markets)) r.markets = r.markets.filter(keep).map(dropPrices);
   if (r.windows && typeof r.windows === "object") Object.keys(r.windows).forEach((w) => { if (Array.isArray(r.windows[w])) r.windows[w] = r.windows[w].filter(keep); });
   return r;
 }
@@ -172,8 +182,9 @@ export function dedupeSameBet(rows) {
 async function picksRoute(request, url, env, json) {
   if (!hasStore(env)) return json({ ok: false, error: "no_store", message: "R2 binding BRAIN_BUCKET is not configured" }, 503);
   if (request.method === "GET") {
-    const since = sinceOf(url, PICKS_KEEP_DAYS);
-    const rows = dedupeSameBet((await readRange(env, PK.kind, since, Date.now() + 7 * DAY, PK.key, PK.at)).filter((x) => Number(x.p && x.p.eventDate) >= since && keptPick(x)));
+    const since = sinceOf(url, PICKS_KEEP_DAYS), after = afterOf(url), dead = Date.now() - STALE_PENDING_MS;
+    const rows = dedupeSameBet((await readRange(env, PK.kind, since, Date.now() + 7 * DAY, PK.key, PK.at)).filter((x) => Number(x.p && x.p.eventDate) >= since && keptPick(x) && !(x.status === "pending" && Number(x.p.eventDate) < dead)))
+      .filter((x) => !after || Math.max(Number(x.settled) || 0, Number(x.at) || 0) > after).map((x) => Object.assign({}, x, { p: dropPrices(x.p) }));
     return json({ ok: true, n: rows.length, rows });
   }
   let body; try { body = await request.json(); } catch (_e) { return json({ ok: false, error: "bad_json" }, 400); }
@@ -183,7 +194,7 @@ async function picksRoute(request, url, env, json) {
   const outcome = new Map(); /* the last outcome per row: update() runs the callback again on every retry (worker/store.js lines 22-24) */
   const cut = Date.now() - PICKS_KEEP_DAYS * DAY;
   const dropped = picks.filter((p) => REMOVED_MARKETS.has(p.marketKey)).length;
-  const incoming = picks.filter((p) => Number(p.eventDate) >= cut && !REMOVED_MARKETS.has(p.marketKey)).map((p) => { const clean = JSON.parse(JSON.stringify(p)); delete clean.synced; delete clean.syncFail; return { sig: p.signature, p: clean }; });
+  const incoming = picks.filter((p) => Number(p.eventDate) >= cut && !REMOVED_MARKETS.has(p.marketKey)).map((p) => { const clean = dropPrices(JSON.parse(JSON.stringify(p))); delete clean.synced; delete clean.syncFail; return { sig: p.signature, p: clean }; });
   await writeRows(env, PK.kind, incoming, PK.key, PK.time, (ex, r) => {
     if (!ex) { outcome.set(r.sig, "added"); return { sig: r.sig, status: "pending", actual: null, settled: 0, p: r.p, at: Date.now() }; }
     if (!sameBet(ex.p, r.p)) { ex.status = "pending"; ex.actual = null; ex.settled = 0; ex.note = "re-run changed the bet"; }
@@ -232,20 +243,28 @@ async function fastRoute(request, url, env, json) {
 async function ledgerRoute(request, url, env, json) {
   if (!hasStore(env)) return json({ ok: false, error: "no_store" }, 503);
   if (request.method === "GET") {
-    const since = sinceOf(url, LEDGER_KEEP_DAYS);
-    return json({ ok: true, rows: (await readRange(env, LG.kind, since, Date.now() + 7 * DAY, LG.key, LG.at)).filter((x) => Number(x.start) >= since).map(stripLedgerRow) });
+    const since = sinceOf(url, LEDGER_KEEP_DAYS), after = afterOf(url);
+    return json({ ok: true, rows: (await readRange(env, LG.kind, since, Date.now() + 7 * DAY, LG.key, LG.at)).filter((x) => Number(x.start) >= since && (!after || Math.max(Number(x.rx) || Number(x.at) || 0, Number(x.resAt) || 0) > after)).map((x) => { const c = stripLedgerRow(x); delete c.fin; delete c.rx; return c; }) });
   }
   let body; try { body = await request.json(); } catch (_e) { return json({ ok: false, error: "bad_json" }, 400); }
   const rows = Array.isArray(body && body.rows) ? body.rows : null;
   if (!rows || !rows.length || rows.length > 500) return json({ ok: false, error: "rows_array_required" }, 400);
   if (rows.some((r) => !r || typeof r.eventId !== "string" || !Number.isFinite(Number(r.start)) || !Array.isArray(r.markets))) return json({ ok: false, error: "invalid_row" }, 400);
   const stored = new Set(); /* the last outcome per row, as in picksRoute */
-  await writeRows(env, LG.kind, rows.map((r) => { const clean = stripLedgerRow(JSON.parse(JSON.stringify(r))); delete clean.synced; return clean; }), LG.key, LG.time, (ex, clean) => {
+  await writeRows(env, LG.kind, rows.map((r) => { const clean = stripLedgerRow(JSON.parse(JSON.stringify(r))); delete clean.synced; clean.rx = Date.now(); return clean; }), LG.key, LG.time, (ex, clean) => {
     if (ex && ex.result) { if (!clean.result) clean.result = ex.result; }
     if (ex && Number(ex.at) > Number(clean.at) && !(clean.result && !ex.result)) { stored.delete(clean.eventId); return undefined; } /* keep the newer prematch record */
     stored.add(clean.eventId); return clean;
   });
   return json({ ok: true, stored: stored.size });
+}
+
+/* GET /tn/predictions: the final decisions (NO PLAY included) of the matches that have not started, as the whole-slate run
+   and the devices saved them with their ledger rows. The page shows them again instead of predicting the match a second time. */
+async function predictionsRoute(env, json) {
+  if (!hasStore(env)) return json({ ok: false, error: "no_store" }, 503);
+  const now = Date.now(), rows = (await readRange(env, LG.kind, now, now + 2 * DAY, LG.key, LG.at)).filter((x) => x && x.fin && Array.isArray(x.fin.r) && Number(x.start) > now).map((x) => Object.assign({ id: x.eventId, t: Number(x.start), at: Number(x.at) }, x.fin));
+  return json({ ok: true, at: now, n: rows.length, rows });
 }
 
 /* ---------------- stored finals ---------------- */
@@ -284,6 +303,10 @@ async function loadDays(env, days, memo) {
 const daysAround = (t) => [utcDay(t - DAY), utcDay(t), utcDay(t + DAY)];
 
 const SR_PER_PASS = 15, SETTLE_LOOKBACK_DAYS = 14;
+const SETTLE_CHECKS_KEY = "settle-checks.json";
+export function settleTurn(due, checks, now, max) {
+  return new Set([...due].filter(([id, t]) => !checks[id] || now - checks[id] >= (now - t > DAY ? 6 * 3600e3 : 9 * 60e3)).sort((a, b) => (checks[a[0]] || 0) - (checks[b[0]] || 0) || a[1] - b[1]).slice(0, max).map((x) => x[0]));
+}
 export async function settleStored(env) {
   const memo = new Map(); const now = Date.now(); const settled = new Map(), resultIds = new Set(); /* the last outcome per row (a retried update() runs the callbacks again); PUSH-V1: settled holds what this pass settled */
   /* audit 3, Issue 8: results that come in late (SportyBet's list can lag; a retirement waits on the page's rule) are
@@ -292,16 +315,22 @@ export async function settleStored(env) {
   const verdicts = new Map();
   /* a stored SportyBet final first; otherwise Sportradar match_info (final within ~1 min of the last point),
      at most SR_PER_PASS lookups per pass, each id cached 10 min at the edge */
-  let srLeft = SR_PER_PASS, srUsed = 0; const srRows = new Map();
-  const srRow = async (id) => { if (srRows.has(id)) return srRows.get(id); if (srLeft <= 0) return null; srLeft--; srUsed++; const r = srRowOf(await srMatch(id, 600), id); srRows.set(id, r); return r; };
+  let srUsed = 0; const srRows = new Map();
+  /* the ledger (one row per predicted match, a few KB each) stays on 7 days: reading 15 days of it every pass would cost far more CPU than the tracked picks */
+  const open = (await readRange(env, LG.kind, now - 7 * DAY, now, LG.key, LG.at)).filter((x) => !x.result && Number(x.start) < now - 45 * 60e3 && Number(x.start) > now - 7 * DAY);
+  /* Design: the look-ups of a pass go to the matches not asked about for the longest time, and a match a day past its start
+     is asked again every 6 h only, so matches with no final can never use up the look-ups of the others */
+  const due = new Map(), checks = (await getJson(env, SETTLE_CHECKS_KEY, null)).value || {};
+  for (const [id, t] of [...pending.map((x) => [x.p.eventId, Number(x.p.eventDate)]), ...open.map((x) => [x.eventId, Number(x.start)])]) { if (due.has(id) || !(t < now - 45 * 60e3)) continue; if (!(await loadDays(env, daysAround(t), memo)).get(id)) due.set(id, t); }
+  const turn = settleTurn(due, checks, now, SR_PER_PASS), seen = {}; due.forEach((_t, id) => { if (checks[id]) seen[id] = checks[id]; }); turn.forEach((id) => { seen[id] = now; });
+  if (turn.size || Object.keys(checks).length !== Object.keys(seen).length) await putJson(env, SETTLE_CHECKS_KEY, seen);
+  const srRow = async (id) => { if (srRows.has(id)) return srRows.get(id); if (!turn.has(id)) return null; srUsed++; const r = srRowOf(await srMatch(id, 600), id); srRows.set(id, r); return r; };
   let opt = null; const optOf = async () => opt || (opt = { mtbPossible: mtbPossibleOf(((await getJson(env, "derived.json", null)).value || {}).cats) });
   for (const x of pending) { const rows = await loadDays(env, daysAround(Number(x.p.eventDate)), memo); const row = rows.get(x.p.eventId) || (Number(x.p.eventDate) < now - 45 * 60e3 ? await srRow(x.p.eventId) : null); const s = settleFromRow(x.p, row, row && isRetiredStatus(row.st) ? await optOf() : null); if (s) verdicts.set(x.sig, s); }
   if (verdicts.size) await writeRows(env, PK.kind, pending.filter((x) => verdicts.has(x.sig)), PK.key, PK.time, (r, x) => { const s = verdicts.get(x.sig); if (!r || !s || r.status !== "pending") { settled.delete(x.sig); return undefined; } r.status = s.status; r.actual = s.actual; r.settled = Date.now(); r.note = s.note; r.by = "worker"; settled.set(x.sig, pushItemOf(r.p, s.status, s.actual)); return r; });
-  /* the ledger (one row per predicted match, a few KB each) stays on 7 days: reading 15 days of it every pass would cost far more CPU than the tracked picks */
-  const open = (await readRange(env, LG.kind, now - 7 * DAY, now, LG.key, LG.at)).filter((x) => !x.result && Number(x.start) < now - 45 * 60e3 && Number(x.start) > now - 7 * DAY);
   const results = new Map();
   for (const x of open) { const rows = await loadDays(env, daysAround(Number(x.start)), memo); const r = ledgerResultOf(rows.get(x.eventId) || await srRow(x.eventId)); if (r) results.set(x.eventId, r); }
-  if (results.size) await writeRows(env, LG.kind, open.filter((x) => results.has(x.eventId)), LG.key, LG.time, (r, x) => { if (!r || r.result) { resultIds.delete(x.eventId); return undefined; } r.result = results.get(r.eventId); resultIds.add(x.eventId); return r; });
+  if (results.size) await writeRows(env, LG.kind, open.filter((x) => results.has(x.eventId)), LG.key, LG.time, (r, x) => { if (!r || r.result) { resultIds.delete(x.eventId); return undefined; } r.result = results.get(r.eventId); r.resAt = Date.now(); resultIds.add(x.eventId); return r; });
   return { picks: settled.size, ledger: resultIds.size, pendingChecked: pending.length, ledgerChecked: open.length, sportradar: srUsed, notify: [...settled.values()] };
 }
 
@@ -327,8 +356,7 @@ export function trustRowsOfLedger(recs) {
     r.markets.forEach((q) => {
       const pick = q && (q.heldPick || q.pick); if (!pick || pick === "NO PLAY" || !q.side || REMOVED_MARKETS.has(String(q.k))) return;
       const g = gradeOf({ marketKey: q.k, side: q.side, line: q.line }, actualOf(q.k, f)); if (g !== "win" && g !== "loss") return;
-      const price = Number(q.side === "OVER" || q.side === "A" ? q.o1 : q.o2);
-      out.push({ lg: r.league, t: Number(r.start), win: g === "win", odds: price > 1 ? price : 0, play: true });
+      out.push({ lg: r.league, t: Number(r.start), win: g === "win", play: true });
     });
   });
   return out;
@@ -382,7 +410,7 @@ export async function rebuildDerived(env) {
   const ratingsRaw = fitRatings(rows);
   const ratings = {}; Object.entries(ratingsRaw).forEach(([nm, v]) => { ratings[nameKey(nm)] = v; });
   const ids = {}; rows.forEach((r) => { if (r.hid) ids[r.hid] = nameKey(r.h); if (r.aid) ids[r.aid] = nameKey(r.a); }); /* competitor id -> name key */
-  /* Elo per gender from the same finals, chronological (shown on the page as a cross-check; not used in the price until backtested) */
+  /* Elo per gender from the same finals, chronological (shown on the page as a cross-check; not used until backtested) */
   const elo = {}; const pools = new Map();
   rows.filter((r) => !isDoubles(r.h, r.a) && !isSimulated(r.cat)).map((r) => ({ r, f: finalOf(r) })).filter((x) => x.f).sort((a, b) => a.r.t - b.r.t).forEach(({ r, f }) => {
     const g = genderOf(r.cat, r.tn) || "x"; if (!pools.has(g)) pools.set(g, TNEngine.createEloPool()); const P = pools.get(g);
@@ -452,19 +480,18 @@ async function srDayCompact(env, date) {
   } catch (_e) {}
   return got && Array.isArray(got.games) ? got.games : [];
 }
-/* the served copy: SportyBet snapshot alone while it is fresh, plus the Cloudbet supplement while it is old */
+/* the served list, rebuilt on every pass: Cloudbet's lines are read again after REBUILD_MS whatever state SportyBet is in */
 export async function cbFallbackStep(env, meta, snap, cb, now) {
-  const age = snapshotAgeMs(snap, now), stale = age > FALLBACK_AGE_MS;
-  const out = { snapshotAgeMin: Number.isFinite(age) ? Math.round(age / 60e3) : null, stale, keyed: !!(cb && cb.keyed) };
-  /* audit 3, Issue 5: a pass without Cloudbet access (the manual /tn/cron route) leaves the served copy as the cron built it */
-  if (stale && !cb) return Object.assign(out, { served: meta.served ? "unchanged (no Cloudbet access in this pass)" : "snapshot" });
-  if (!stale || !cb.keyed) {
+  const age = snapshotAgeMs(snap, now), out = { snapshotAgeMin: Number.isFinite(age) ? Math.round(age / 60e3) : null, keyed: !!(cb && cb.keyed) };
+  if (!cb) return Object.assign(out, { served: meta.served ? "unchanged (no Cloudbet access in this pass)" : "snapshot" }); /* the manual /tn/cron route leaves the served copy as the cron built it */
+  if (!cb.keyed) {
     if (meta.served) { try { await env.BRAIN_BUCKET.delete(PREFIX + SERVED_KEY); } catch (_d) {} meta.served = null; await edgePutText("snapshot", "", 1).catch(() => null); }
     return Object.assign(out, { served: "snapshot" });
   }
   let sup = (await getJson(env, SUPPLEMENT_KEY, null)).value;
   if (!sup || now - Number(sup.at || 0) >= REBUILD_MS) {
-    sup = await buildSupplement(snap, { cbFixtures: cb.fixtures, srDay: (d) => srDayCompact(env, d) }, now);
+    const prev = sup; sup = await buildSupplement({ cbFixtures: cb.fixtures, srDay: (d) => srDayCompact(env, d) }, now);
+    if (sup.errors.length && prev) sup = keepMissing(sup, prev, now); /* Cloudbet did not answer for a day: that day's last lines stay */
     await putJson(env, SUPPLEMENT_KEY, sup);
     out.built = { n: sup.n, skipped: sup.skipped, errors: sup.errors };
   }
@@ -486,12 +513,14 @@ export async function cronPass(env, ctx, cb) {
   const job = waitUntil > now + 110e3 ? null : pickJob(meta, snap, now, slotOf(gs && gs.gapMs)); log.job = job;
   if (waitUntil > now + 110e3) log.wait = { until: waitUntil, gapMs: gs.gapMs, paused: (Number(gs.pausedUntil) || 0) > now };
   let snapNow = snap;
+  /* Design: Cloudbet's lines go out first, whatever SportyBet does; its page, when one is due, is merged in afterwards */
+  const serve = async () => { try { log.cbFallback = Object.assign({}, log.cbFallback, await cbFallbackStep(env, meta, snapNow, cb, now)); } catch (e) { log.cbFallback = { error: String(e && e.message || e) }; } };
+  await serve();
   if (job === "snapshot") {
     try { const r = await refreshSnapshot(env, meta, snap); log.snapshot = r; if (r.ok) { meta.lastSnapshot = now; snapNow = (await getJson(env, SNAPSHOT_KEY, null)).value || snap; } meta.lastSnapshotErr = r.ok ? (r.partial ? "partial" : null) : (r.error || "failed"); }
     catch (e) { log.snapshot = { error: String(e && e.message || e) }; meta.lastSnapshotErr = log.snapshot.error; }
   }
-  /* TN-CB-FALLBACK-V1: Cloudbet lines under SportyBet ids while the SportyBet snapshot is old */
-  try { log.cbFallback = await cbFallbackStep(env, meta, snapNow, cb, now); } catch (e) { log.cbFallback = { error: String(e && e.message || e) }; }
+  if (snapNow !== snap) await serve();
   if (log.cbFallback && log.cbFallback._snap) { snapNow = log.cbFallback._snap; delete log.cbFallback._snap; } /* finals are collected for the Cloudbet matches too */
   /* finals from Sportradar for the matches the snapshot listed (no SportyBet request) */
   try { log.harvest = await harvest(env, snapNow, now); if (log.harvest.finals) meta.lastCollect = now; meta.lastCollectErr = null; } catch (e) { log.harvest = { error: String(e && e.message || e) }; meta.lastCollectErr = log.harvest.error; }
@@ -582,6 +611,7 @@ export async function backendRoute(request, url, env, ctx, json) {
   if ((p === "/tn/picks" || p === "/tn/ledger" || p === "/tn/fast" || p === "/tn/pool") && request.method === "POST" && !(await writeAllowed(request, env))) return json({ ok: false, error: "locked", message: "PIN required" }, 401);
   if (p === "/tn/picks") return picksRoute(request, url, env, json);
   if (p === "/tn/ledger") return ledgerRoute(request, url, env, json);
+  if (p === "/tn/predictions") return predictionsRoute(env, json);
   if (p === "/tn/league-trust") return hasStore(env) ? json(await leagueTrustGet(env)) : json({ ok: false, error: "no_store" }, 503); /* LEAGUE-TRUST-V1 */
   if (p === "/tn/min-edge") return hasStore(env) ? json(await edgeLearnGet(env)) : json({ ok: false, error: "no_store" }, 503); /* TN-EDGE-LM-V1 */
   if (p === "/tn/fast") return fastRoute(request, url, env, json);
@@ -598,7 +628,7 @@ export async function backendRoute(request, url, env, ctx, json) {
   if (p === "/tn/health") {
     const meta = hasStore(env) ? (await getJson(env, "meta.json", {})).value || {} : {};
     const snap = await loadSnapshot(env); let gate = null; try { gate = await gateStatus(env); } catch (e) { gate = { error: String(e && e.message || e) }; }
-    const snapInfo = snap ? { at: snap.at, ageMs: Date.now() - snap.at, n: snap.n, pages: snap.pages, totalNum: snap.totalNum, partial: !!snap.partial, nPages: snap.nPages || null, pageSize: snap.pageSize || null, next: snap.next || null, newestAt: snap.newestAt || null, skipped: snap.skipped, issues: (snap.issues || []).length } : null;
+    const snapInfo = snap ? { at: snap.at, ageMs: Date.now() - snap.at, sportyAt: snap.sportyAt || null, cloudbet: snap.cloudbet || null, provider: snap.provider || null, n: snap.n, pages: snap.pages, totalNum: snap.totalNum, partial: !!snap.partial, nPages: snap.nPages || null, pageSize: snap.pageSize || null, next: snap.next || null, newestAt: snap.newestAt || null, skipped: snap.skipped, issues: (snap.issues || []).length } : null;
     return json({ ok: true, store: hasStore(env), locked: TN_LOCK.configured(env), gateMode: gateMode(env), gate, snapshot: snapInfo, lastPass: meta.lastPass || null, lastJob: (meta.lastLog && meta.lastLog.job) || null, listPageSize: meta.snapSize || null, collectPage: meta.collectPage || null, lastSnapshot: meta.lastSnapshot || null, lastSnapshotErr: meta.lastSnapshotErr || null, lastCollect: meta.lastCollect || null, lastCollectErr: meta.lastCollectErr || null, lastSettle: meta.lastSettle || null, backfilledTo: meta.backfillDay || null, derivedAt: meta.derivedAt || null, lastLog: meta.lastLog || null });
   }
   if (p === "/tn/cats") {

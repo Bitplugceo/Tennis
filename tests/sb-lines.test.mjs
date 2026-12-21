@@ -48,7 +48,7 @@ const ina = clone(e.markets.find(SH)); ina.outcomes[1].isActive = 0;
 ml = L.mapMarket(ina); ok("inactive outcome: that side has no price", ml.suspended && ml.s1.odds === 1.96 && ml.s2.odds === null);
 const e2 = clone(e); e2.markets.find((m) => m.id === "189" && m.specifier === "total=22.5").status = 2;
 const m2 = L.compactSbEvent(e2, null).ev.main.tg;
-ok("main line suspended -> closest open prices (21.5 at 1.72/2.00)", m2.line === 21.5 && m2.mainBy === "closest prices (no open main line)", JSON.stringify(m2));
+ok("main line suspended -> the most balanced open line (21.5)", m2.line === 21.5 && m2.mainBy === "most balanced open line", JSON.stringify(m2));
 const e3 = clone(e); e3.markets.filter((m) => m.id === "189").forEach((m) => { m.status = 2; });
 const m3 = L.compactSbEvent(e3, null).ev.main.tg;
 ok("all totals suspended -> main shown as suspended, no price", m3.line === 22.5 && m3.suspended && m3.mainBy === "suspended" && m3.s1.odds === null);
@@ -73,7 +73,7 @@ ok("snapshot sorted by start time", snap.events[0].t <= snap.events[1].t);
 ok("snapshot carries meta", snap.v === 2 && snap.totalNum === 200 && snap.pages === 1 && snap.at > 0);
 const fe = L.unpackEvent(snap.events.find((x) => x.id === "sr:match:77651972"));
 ok("list: total 25.5 at status 2 is not usable", fe.all.find((l) => l.line === 25.5).suspended === true);
-ok("list: main total is the favourite 22.5", fe.main.tg.line === 22.5 && fe.main.tg.s1.odds === 2 && fe.main.tg.s2.odds === 1.72, JSON.stringify(fe.main.tg));
+ok("list: main total is the favourite 22.5", fe.main.tg.line === 22.5 && fe.main.tg.s1.open && fe.main.tg.s2.open && !("odds" in fe.main.tg.s1), JSON.stringify(fe.main.tg));
 ok("list: winner prices dropped (not an engine market)", !fe.main.mw && !fe.all.some((l) => l.marketId === "186"));
 
 /* ---- one page per cron run, merged with the pages read before ---- */
@@ -121,7 +121,9 @@ ok("list: winner prices dropped (not an engine market)", !fe.main.mw && !fe.all.
 /* ---- packed form is lossless for what the engine and booking use ---- */
 const P = L.packEvent(r.ev), U = L.unpackEvent(P);
 ok("packed event under 2 KB", JSON.stringify(P).length < 2000, String(JSON.stringify(P).length));
-ok("pack/unpack round trip on every main line", L.TN_KEYS.every((k) => { const a = M[k], b = U.main[k]; return a.line === b.line && a.marketId === b.marketId && a.specifier === b.specifier && a.s1.outcomeId === b.s1.outcomeId && a.s2.outcomeId === b.s2.outcomeId && a.s1.odds === b.s1.odds && a.s2.odds === b.s2.odds && a.suspended === b.suspended && a.mainBy === b.mainBy; }));
+ok("pack/unpack round trip on every main line", L.TN_KEYS.every((k) => { const a = M[k], b = U.main[k]; return a.line === b.line && a.marketId === b.marketId && a.specifier === b.specifier && a.s1.outcomeId === b.s1.outcomeId && a.s2.outcomeId === b.s2.outcomeId && !!a.s1.odds === b.s1.open && !!a.s2.odds === b.s2.open && a.suspended === b.suspended && a.mainBy === b.mainBy; }));
+ok("nothing stored or sent holds a price: the packed line carries open flags only", P.L.every((x) => [0, 1].includes(x[5]) && [0, 1].includes(x[7])) && !/odds|price/i.test(JSON.stringify(P)));
+ok("an event stored with prices is served with open flags", JSON.stringify(L.lineOnlyEvent({ L: [["tg", 22.5, "189", "total=22.5", "12", 1.9, "13", null, 1, null]] }).L[0].slice(5, 8)) === JSON.stringify([1, "13", 0]));
 ok("pack/unpack keeps every alternative line", U.all.length === r.ev.all.length);
 const sh = L.sportyShape(P);
 ok("SportyBet shape for the fixture list", sh.eventId === "sr:match:77651972" && sh.homeTeamName === "Fernandez, Bruno" && sh.sport.category.tournament.name === "ATP Challenger La Paz 2, Bolivia Men Singles" && sh.status === 0);

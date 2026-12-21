@@ -1,6 +1,7 @@
 /* thebetceo-tennis — the tennis engine's backend.
-   Lines and prices: the SportyBet line snapshot (sporty.js + sb-lines.js), rebuilt by the cron every 5 minutes; every
-   SportyBet request goes through one gate (gate.js, Durable Object SbGate). Cloudbet routes stay as a backup.
+   Design: lines only, no prices. The matches and their lines come from Cloudbet and are served whatever state SportyBet is
+   in (cb-fallback.js); a match's SportyBet copy is used while it is fresh, and gives the ids bookings need. Every SportyBet
+   request goes through one gate (gate.js, Durable Object SbGate) and nothing waits for it.
    Fixtures, live scores, results, stored finals, player history, ratings, picks, booking and the prediction ledger:
    backend.js (replaces the old tennis-engine worker, which no longer exists). A cron settles picks 24/7.
 
@@ -14,7 +15,7 @@
    + every route listed in backend.js (/sporty/*, /sr/gismo/*, /tn/*) and /lock/v1/check, /lock/v1/unlock (worker/engine-lock.js)
    Secrets: CLOUDBET_API_KEY (same secret the basketball worker uses); optional TN_ENGINE_PIN.
    Bindings: BRAIN_BUCKET (R2 bucket thebetceo-tennis on the tennis-only Cloudflare account, keys under tennis/v2/), SB_GATE (Durable Object SbGate). */
-import { mapEvent, orient, pickMain, matchFixture } from "./cloudbet-map.js";
+import { mapEvent, orient, pickMain, matchFixture, withoutPrices } from "./cloudbet-map.js";
 import { backendRoute, cronPass, TN_PUSH_CFG } from "./backend.js";
 import { pushRoute } from "./push.js";
 import { usageRoute, backgroundAllowed } from "./usage.js";
@@ -65,7 +66,7 @@ async function fixturesFor(env, dates) {
 
 function linesPayload(ev, swapped, quote) {
   const mapped = mapEvent(ev);
-  const lines = orient(mapped.lines, swapped);
+  const lines = withoutPrices(orient(mapped.lines, swapped));
   const main = pickMain(lines);
   return {
     cloudbetId: String(ev.id), cbHome: ev.home && ev.home.name || "", cbAway: ev.away && ev.away.name || "",

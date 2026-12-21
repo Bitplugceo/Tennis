@@ -247,14 +247,9 @@
      A covers if margin + h > 0; push if = 0; B (who gets -h) covers if margin + h < 0. */
   function hcpProbs(m, hA) { let a = 0, b = 0, push = 0; m.forEach((p, v) => { const x = v + hA; if (Math.abs(x) < 1e-9) push += p; else if (x > 0) a += p; else b += p; }); return { a, b, push }; }
 
-  /* Two-sided price helpers. All odds are decimal. */
-  function validOdds(o) { return isNum(o) && o > 1.0 && o < 1000; }
-  function noVig(o1, o2) { if (!validOdds(o1) || !validOdds(o2)) return null; const i1 = 1 / o1, i2 = 1 / o2; return { p1: i1 / (i1 + i2), p2: i2 / (i1 + i2), overround: i1 + i2 - 1 }; }
-
-  /* Evaluate one market. `line` = bookmaker line (null when missing),
-     `odds` = { s1, s2 } decimal prices for side 1 (A / Over) and side 2 (B / Under), each null when missing.
-     The model projection and probabilities are always produced; an edge only when both prices are valid. */
-  function evaluateMarket(key, M, line, odds) {
+  /* Evaluate one market at `line` (null when missing). Design: lines only. A line is set to split the action, so a side's
+     edge is its no-push win chance minus 50%. The projection is always produced; an edge only with a line. */
+  function evaluateMarket(key, M, line) {
     const def = MARKETS.find((x) => x.key === key); if (!def) throw new Error("unknown market " + key);
     const res = { key, label: def.label, kind: def.kind, line: isNum(line) ? line : null, sides: null, projection: null, fairLine: null, sd: null, notes: [] };
     let pr = null;
@@ -264,23 +259,17 @@
       if (isNum(line)) {
         if (def.kind === "total") { const x = ouProbs(m, line); pr = { s1: x.over, s2: x.under, push: x.push }; }
         else { const x = hcpProbs(m, line); pr = { s1: x.a, s2: x.b, push: x.push }; }
-      } else res.notes.push("No bookmaker line: projection only, no market probability or edge.");
+      } else res.notes.push("No line: projection only, no win chance or edge.");
     }
     res.model = pr; /* unconditional probabilities: s1 + s2 + push = 1 */
     if (pr) {
       const nv = 1 - pr.push;
       res.modelNoPush = nv > 0 ? { s1: pr.s1 / nv, s2: pr.s2 / nv } : null;
     }
-    const o1 = odds && odds.s1, o2 = odds && odds.s2;
-    res.odds = { s1: validOdds(o1) ? o1 : null, s2: validOdds(o2) ? o2 : null };
-    const fair = noVig(o1, o2); res.book = fair;
-    if (!pr) { res.edge = null; return res; }
-    if (!fair) { res.edge = null; res.notes.push(validOdds(o1) || validOdds(o2) ? "Only one side priced: no fair probability, no edge." : "No prices: no fair probability, no edge."); return res; }
-    /* A two-sided book on a line that can push prices the no-push outcome; compare like with like. */
-    const mp = res.modelNoPush;
-    const side = (s, p, o, fp) => ({ side: s, pModel: p, pFair: fp, diff: p - fp, ev: (p * (1 - pr.push)) * (o - 1) - ((1 - p) * (1 - pr.push)), odds: o });
-    const e1 = side(res.sides[0], mp.s1, o1, fair.p1), e2 = side(res.sides[1], mp.s2, o2, fair.p2);
-    res.edge = { s1: e1, s2: e2, best: e1.ev >= e2.ev ? e1 : e2 };
+    const mp = res.modelNoPush; if (!mp) { res.edge = null; return res; }
+    const side = (s, p) => ({ side: s, pModel: p, diff: p - 0.5 });
+    const e1 = side(res.sides[0], mp.s1), e2 = side(res.sides[1], mp.s2);
+    res.edge = { s1: e1, s2: e2, best: mp.s1 >= mp.s2 ? e1 : e2 };
     return res;
   }
   /* Grade one settled market against a final score. Returns "win" | "loss" | "push". */
@@ -425,7 +414,7 @@
     VERSION, FORMATS, MARKETS, ELO_DEFAULTS, getFormat,
     holdProb, holdFrom, pointFromHold, tiebreakProb, tbServerIsFirst, setOutcomes, matchDistribution, mixDistributions,
     rng32, simulateMatch, summarizeSets,
-    marginals, meanOf, sdOf, medianOf, ouProbs, hcpProbs, validOdds, noVig, evaluateMarket, gradeMarket,
+    marginals, meanOf, sdOf, medianOf, ouProbs, hcpProbs, evaluateMarket, gradeMarket,
     pointsFromGap, gapDistribution, matchWinFromGap, gapForMatchWin, shareLogitFromGap, gapForShareLogit, shareSlope, QZ, QW,
     eloExpected, eloK, createEloPool, shrinkRate, serveReturnPoints, FEATURES, blendPredict, fitLogistic, metrics, calibrateCategory,
     util: { clamp, logit, sigm, bisect },

@@ -89,7 +89,7 @@ const call = async (path, env) => { const r = await W.fetch(new Request("https:/
 let r = await call("/health"); ok("health reports key configured", r.body.ok && r.body.cloudbetKey === true);
 r = await call("/tn-cb/match?home=" + encodeURIComponent("Alcaraz, Carlos") + "&away=" + encodeURIComponent("Sinner, Jannik") + "&start=" + start);
 ok("match route finds event", r.status === 200 && r.body.found && r.body.cloudbetId === "9001", JSON.stringify(r.body).slice(0, 200));
-ok("match route orients to app's Player A", r.body.swapped === true && r.body.main.mw.s1.odds === 2.05 && r.body.main.gh.line === 2.5);
+ok("match route orients to app's Player A", r.body.swapped === true && r.body.main.gh.line === 2.5 && !/"(odds|price|rawOdds)"/.test(JSON.stringify(r.body)));
 ok("match route carries quote time", Number.isFinite(r.body.quoteFetchedAt));
 const before = calls; await call("/tn-cb/match?home=Alcaraz&away=Sinner&start=" + start); ok("second call served from cache", calls === before);
 r = await call("/tn-cb/match?home=Nobody&away=Else&start=" + start); ok("unknown players -> found:false, no guess", r.body.ok && r.body.found === false);
