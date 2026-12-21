@@ -560,11 +560,42 @@ const tnV2F1 = (x) => (x === null || x === undefined || !Number.isFinite(x) ? "�
    Over / Player A picks are green, Under / Player B picks red; tap a prediction (or NO PLAY ⓘ) for its reason.
    No notes under the table. */
 const TN_V2_SHORT = { tg: "Total Games", gh: "Game Handicap", sh: "Set Handicap", ft: "1st Set Total Games", fh: "1st Set Handicap" };
+/* [LOCK-RANK-V1] tennis adapter: this match's plays and the tracked picks, in the shared module's terms */
+function tnLockHistory() {
+  let h = 0;
+  const rows = ((typeof g_tracker !== "undefined" && g_tracker && g_tracker.picks) || []).map((r) => {
+    if (!r || !r.marketKey || r.resultStatus === "void" || r.resultStatus === "superseded") return null;
+    const match = String(r.leagueKey || r.league || "") + "|" + String(r.eventId || r.signature || "");
+    const res = String(r.resultStatus || "pending").toLowerCase();
+    const old = typeof r.lockOld === "boolean" && r.lockRule ? r.lockOld : r.lockRule ? null : !!r.isLock; /* before LOCK-RANK-V1 the shown lock was the current rule's */
+    const k = match + "|" + r.marketKey + "|" + res + "|" + old;
+    for (let i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) | 0;
+    return { match: match, at: Number(r.eventDate) || Number(r.createdAt) || NaNv, league: r.leagueKey || r.league, market: r.marketKey, p: Number(r.prob), price: Number(r.odds), grade: r.grade, result: res, oldLock: old, ev: Number(r.ev) };
+  }).filter(Boolean);
+  return { rows: rows, sig: rows.length + ":" + h };
+}
+/* the current rule, for a tracked match that carries no lock flag: the highest expected value */
+function tnLockOldChoose(g) { let best = -1; g.forEach((r, i) => { if (Number.isFinite(r.ev) && (best < 0 || r.ev > g[best].ev)) best = i; }); return best; }
+function tnLockRankChoose(rows, oldLock, lg) {
+  const elig = rows.filter((p) => p.pick !== "NO PLAY" && Number.isFinite(p.ev));
+  elig.forEach((p) => { p.lockOld = p === oldLock; p.lockNew = false; p.lockRule = "current"; p.lockWhy = ""; });
+  if (!oldLock || !window.LockRankV1) return oldLock;
+  try {
+    const hist = tnLockHistory(), lgKey = lg && (lg.key || lg.name) || "";
+    const cands = elig.map((p) => ({ p: Number(p.pSide), price: Number(p.odds), grade: p.grade, market: p.marketKey, league: lgKey }));
+    const res = window.LockRankV1.choose(cands, elig.indexOf(oldLock), hist.rows, { sig: hist.sig, oldChoose: tnLockOldChoose });
+    elig.forEach((p, i) => { p.lockNew = i === res.newIdx; p.lockRule = res.rule; });
+    const chosen = res.idx >= 0 ? elig[res.idx] : oldLock;
+    chosen.lockWhy = window.LockRankV1.describe(res);
+    return chosen;
+  } catch (_e) { return oldLock; }
+}
 function tnV2RenderRows(table, rows, lg, nameA, nameB, model) {
   table.style.display = "table";
   table.innerHTML = "<tr><th>Pick</th><th>Projection</th><th>Edge</th><th>Model Grade</th><th>Prediction</th></tr>";
   const toTrack = [], sA = AppState.nameA || "Player A", sB = AppState.nameB || "Player B";
   let lock = null; rows.forEach((p) => { if (p.pick !== "NO PLAY" && Number.isFinite(p.ev) && (!lock || p.ev > lock.ev)) lock = p; }); /* the lock is a priced pick */
+  lock = tnLockRankChoose(rows, lock, lg); /* [LOCK-RANK-V1] the line above is the current rule; the evidence rule may take over */
   rows.forEach((p) => {
     const e = p.eval, tr = table.insertRow(), isNo = p.pick === "NO PLAY"; p.isLock = p === lock;
     const k = p.marketKey, hcp = k === "gh" || k === "sh" || k === "fh";
@@ -594,6 +625,7 @@ function tnV2Explain(p, m) {
   const ul = document.createElement("ul"); ul.className = "why-pick-list";
   const isNo = p.pick === "NO PLAY", facts = [];
   const why1 = String(p.reason || "").split(/(?<=[.])\s+(?=[A-Z])/)[0].trim();
+  if (p.isLock && p.lockWhy && !isNo) facts.push(p.lockWhy); /* [LOCK-RANK-V1] which rule chose the lock, and why */
   facts.push("Grade: " + (isNo ? "NO PLAY" + (why1 ? " — " + why1.replace(/\.$/, "") : "") : (/^[ABC]$/.test(String(p.grade)) ? p.grade : "—")));
   const q = p.h2hQ;
   facts.push("H2H check: " + (!q ? "not checked" : q.status === "UNAVAILABLE" ? "no qualifying meetings" : q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needed " + q.required + ")" : "") + " — " + (q.status === "PASS" ? "passed" : "failed")));

@@ -29,6 +29,7 @@ jobs:
           node tests/league-trust.test.mjs
           node tests/lock.test.mjs
           node tests/audit-fixes.test.mjs
+          node tests/lock-rank.test.mjs
       - name: Page test (headless Chromium)
         run: |
           npm i --no-save playwright@1
@@ -38,3 +39,4 @@ jobs:
           node tests/buffer-line.test.js
           node tests/results-view.test.mjs
           node tests/audit3.test.js
+          node tests/lock-rank-page.test.mjs
