@@ -23,9 +23,11 @@ const fixtures = [
   cbEv(1003, "Nobody Here", "Someone Else", mk),                          /* no Sportradar match */
   cbEv(1004, "One Itf", "Two Itf", mk)];                                  /* ITF: never */
 const deps = { cbFixtures: async () => ({ events: fixtures, errors: [] }), srDay: async () => sr };
+const _saved = [...VERIFIED_KEYS]; VERIFIED_KEYS.clear();
 const s0 = await buildSupplement(null, deps, now);
-ok(s0.n === 0 && s0.skipped.noLines === 2, "no verified Cloudbet keys yet: nothing is served (" + JSON.stringify(s0.skipped) + ")");
-VERIFIED_KEYS.add("tennis.total_games|tg"); VERIFIED_KEYS.add("tennis.game_handicap|gh");
+ok(s0.n === 0 && s0.skipped.noLines === 2, "no verified Cloudbet keys: nothing is served (" + JSON.stringify(s0.skipped) + ")");
+_saved.forEach((k) => VERIFIED_KEYS.add(k));
+ok(VERIFIED_KEYS.has("tennis.total_games|tg") && VERIFIED_KEYS.has("tennis.game_handicap|gh"), "TN-CB-KEYS-V1: total games and game handicap are checked keys");
 const sup = await buildSupplement({ events: [] }, deps, now);
 ok(sup.n === 2 && sup.skipped.noSportradar === 1 && sup.skipped.league === 1, "two matches served, unmatched and ITF left out: " + JSON.stringify(sup.skipped));
 const a = sup.events.find((e) => e.id === "sr:match:77949394"), b = sup.events.find((e) => e.id === "sr:match:77949400");
@@ -41,4 +43,16 @@ ok(sup2.n === 1 && sup2.skipped.inSnapshot === 1, "a match SportyBet's snapshot 
 const served = servedSnapshot(snap, sup, now);
 ok(served.n === 2 && served.cloudbet.n === 1 && served.events.filter((e) => e.id === "sr:match:77949394").length === 1 && served.events.find((e) => e.id === "sr:match:77949394").src !== "cloudbet", "served copy: SportyBet's match kept, Cloudbet's extra match added once");
 ok(srPair(sr, "Phoenix Weir", "Ilias Hirani Worthington", t1 + 5 * 3600e3) === null, "a start more than 3 hours apart is not paired");
+/* TN-CB-KEYS-V1: the real Cloudbet answer of 21 Dec 2026 (UTR Loughborough, event 37763984, trimmed): period= repeats */
+{
+  const { mapEvent, pickMain } = await import("../worker/cloudbet-map.js");
+  const fs = await import("fs");
+  const real = JSON.parse(fs.readFileSync(new URL("./fixtures/cloudbet-tennis-20261221.json", import.meta.url)));
+  const mm = pickMain(mapEvent(real).lines.filter((l) => l.verified));
+  ok(mm.gh && mm.gh.line === -4.5 && mm.gh.s1.odds === 1.83 && mm.gh.s2.odds === 1.81, "real: full-match game handicap (period=default&...&set5) -> gh -4.5 1.83/1.81");
+  ok(mm.tg && mm.tg.line === 19.5 && mm.tg.s1.odds === 1.75, "real: full-match total games -> tg 19.5");
+  ok(mm.sh && mm.sh.line === -1.5, "real: set handicap -> sh -1.5");
+  ok(mm.fh && mm.fh.line === -2.5 && mm.ft && mm.ft.line === 9.5, "real: 1st set game handicap -2.5 and total games 9.5 (period=set1&period=wo, set=1)");
+  ok(!mm.mw && !mm.fw && !mm.ts, "real: deleted markets (winner, set winner, total sets) are never verified");
+}
 console.log("tennis cloudbet-fallback tests: " + pass + " passed, " + fail + " failed"); if (fail) process.exit(1);

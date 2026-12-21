@@ -2,7 +2,7 @@
    Cloudbet events here follow the shape of the Feed API (markets -> submarkets -> selections with
    outcome / params / price / status) as used by the basketball worker. The tennis market KEYS are
    illustrative: the real keys must be confirmed with /tn-cb/keys after deploy. */
-import { classify, mapEvent, orient, pickMain, matchFixture, nameScore } from "../worker/cloudbet-map.js";
+import { classify, mapEvent, orient, pickMain, matchFixture, nameScore, VERIFIED_KEYS } from "../worker/cloudbet-map.js";
 let pass = 0, fail = 0; const failures = [];
 const ok = (n, c, d) => { if (c) pass++; else { fail++; failures.push(n + (d ? " — " + d : "")); } };
 
@@ -51,7 +51,7 @@ ok("unclassified keys reported, not guessed", !!m.unclassified["tennis.exact_sco
 ok("set-2 winner not mapped", !m.lines.some((l) => l.cbKey === "tennis.set_winner"));
 const susp = m.lines.find((l) => l.cbKey === "tennis.total_games_suspended");
 ok("suspended line kept without prices", susp && susp.suspended && susp.s1.odds === null && susp.s2.odds === null);
-ok("every mapped line is unverified until reviewed", m.lines.every((l) => l.verified === false));
+ok("a line is verified only when its key|market pair was checked live (TN-CB-KEYS-V1)", m.lines.every((l) => l.verified === VERIFIED_KEYS.has(l.cbKey + "|" + l.tnKey)));
 
 /* orientation when Cloudbet home is the app's Player B */
 const sw = pickMain(orient(m.lines, true));

@@ -7,7 +7,12 @@
    Unknown structures are never guessed: they are skipped and listed by the diagnostic route. */
 
 export const VERIFIED_KEYS = new Set([
-  /* add "tennis.xxx|tnKey" pairs here once checked against a live /tn-cb/keys response */
+  /* TN-CB-KEYS-V1: checked 21 Dec 2026 against real Cloudbet answers (events 37763984, 37809428, read through the ice
+     hockey worker's /sporty/catalog): full match = period default&wo&set1..set5, 1st set = period set1&wo with set=1 in
+     each selection; handicap=X is the home player's (home -4.5 / away +4.5), totals are over / under. Cloudbet lists no
+     player total games for these events, so pa / pb stay unverified (never used). Winner markets are deleted markets. */
+  "tennis.game_handicap|gh", "tennis.set_handicap|sh", "tennis.total_games|tg",
+  "tennis.game_handicap_in_set|fh", "tennis.total_games_in_set|ft",
 ]);
 
 export function parseKv(s) {
@@ -18,12 +23,16 @@ export function parseKv(s) {
 const num = (v) => { if (v == null || (typeof v === "string" && v.trim() === "")) return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
 
 /* Period of a submarket / market key: "ft" (whole match), "s1" (first set), or "other". */
-export function periodOf(mk, subParams, selParams) {
-  const p = String((selParams && selParams.period) || (subParams && subParams.period) || "").toLowerCase();
+export function periodOf(mk, subParams, selParams, subRaw) {
+  /* TN-CB-KEYS-V1: Cloudbet repeats period= in one submarket ("period=default&period=wo&period=set1&...&period=set5" is
+     the full match, "period=set1&period=wo" the 1st set); parseKv keeps only the last, so the whole list is read here */
+  const all = String(subRaw || "").split("&").filter((x) => x.indexOf("period=") === 0).map((x) => x.slice(7).toLowerCase());
+  const p = String((selParams && selParams.period) || (all.length > 1 ? "" : (subParams && subParams.period)) || "").toLowerCase();
   const k = String(mk || "").toLowerCase();
   const setnr = String((selParams && (selParams.setnr || selParams.set)) || (subParams && (subParams.setnr || subParams.set)) || "");
   if (setnr) return setnr === "1" ? "s1" : "other";
   if (/(^|[^a-z0-9])(1st_set|first_set|set_1|set1)([^a-z0-9]|$)/.test(k)) return "s1";
+  if (all.length > 1) { if (all.some((x) => x === "default" || x === "ft" || x === "match")) return "ft"; if (all.includes("set1") && all.every((x) => x === "set1" || x === "wo")) return "s1"; return "other"; }
   if (!p || p === "ft" || p === "match" || p === "default" || p === "ot" ) return "ft";
   if (p === "s1" || p === "set1" || p === "1" || p === "1st_set" || p === "p1" || p === "first_set") return "s1";
   return "other";
@@ -34,7 +43,7 @@ export function classify(mk, sub, sel) {
   const k = String(mk || "").toLowerCase();
   if (!k.startsWith("tennis.")) return null;
   const sp = parseKv(sub), pp = parseKv(sel && sel.params);
-  const period = periodOf(k, sp, pp);
+  const period = periodOf(k, sp, pp, sub);
   if (period === "other") return null;
   const hasHcp = num(pp.handicap) !== null || num(sp.handicap) !== null;
   const hasTot = num(pp.total) !== null || num(sp.total) !== null;
