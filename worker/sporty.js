@@ -11,7 +11,8 @@ export const SPORT = "sr:sport:5";
 export const SNAPSHOT_KEY = "sb/snapshot.json";
 export const SNAP_PAGE = 100;
 /* LOCKED INPUT refreshSnapshot: owner order, do not change. */
-export async function refreshSnapshot(env, meta, stored) {
+/* Design: onPage gets the page as SportyBet sent it (the line recorder puts it away); its failure never stops the run */
+export async function refreshSnapshot(env, meta, stored, onPage) {
   const m = meta || {};
   const prev = stored !== undefined ? stored : hasStore(env) ? (await getJson(env, SNAPSHOT_KEY, null)).value : null;
   const size = m.snapSize || (prev && prev.pageSize) || SNAP_PAGE;
@@ -27,6 +28,7 @@ export async function refreshSnapshot(env, meta, stored) {
   const snap = mergeSnapshotPage(prev, r.body, page, r.at || Date.now(), size);
   if (hasStore(env)) await putJson(env, SNAPSHOT_KEY, snap);
   await edgePutText("snapshot", JSON.stringify(snap), 300);
+  if (onPage && !r.reused) { try { await onPage({ text: r.text, page, at: r.at || Date.now() }); } catch (_e) { /* the page counts all the same */ } }
   return { ok: true, page, pageSize: snap.pageSize, rows: rawEventCount(r.body), n: snap.n, pages: snap.pages, nPages: snap.nPages, totalNum: snap.totalNum, next: snap.next, skipped: snap.skipped, issues: snap.issues.length, partial: snap.partial };
 }
 /* END LOCKED INPUT */

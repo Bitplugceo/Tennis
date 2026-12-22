@@ -33,6 +33,7 @@ jobs:
           node tests/backend.test.mjs
           node tests/sb-lines.test.mjs
           node tests/next-page.test.mjs
+          node tests/lines.test.mjs
           node tests/cb-fallback.test.mjs
           node tests/league-trust.test.mjs
           node tests/edge-learn.test.mjs

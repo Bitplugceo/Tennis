@@ -13,6 +13,7 @@
    SbGate). */
 import { mapEvent, orient, pickMain, matchFixture, withoutPrices } from "./cloudbet-map.js";
 import { backendRoute, cronPass, TN_PUSH_CFG } from "./backend.js";
+import { linesTick, linesPage } from "./lines.js";
 import { pushRoute } from "./push.js";
 import { usageRoute, backgroundAllowed } from "./usage.js";
 import { TN_LOCK } from "./lock-instance.js";
@@ -142,7 +143,9 @@ export default {
   async scheduled(event, env, ctx) {
     const bg = await backgroundAllowed(env).catch(() => ({ ok: true }));
     if (!bg.ok) { console.log("background paused: account used " + bg.used + " of the " + bg.cap + " background share today"); return; }
-    ctx.waitUntil(cronPass(env, ctx, { keyed: !!String(env && env.CLOUDBET_API_KEY || "").trim(), fixtures: (dates) => fixturesFor(env, dates) }).catch((e) => console.log("tennis cron failed", String(e && e.message || e)))); },
+    /* Design: The line recorder works on its own: it puts away the page SportyBet has just answered with, and reads Cloudbet's list once. */
+    ctx.waitUntil(linesTick(env, env.BRAIN_BUCKET).then((r) => { if (r.task) console.log("lines", JSON.stringify(r)); }).catch((e) => console.log("lines failed", String(e && e.message || e))));
+    ctx.waitUntil(cronPass(env, ctx, { onPage: (page) => linesPage(env.BRAIN_BUCKET, page), keyed: !!String(env && env.CLOUDBET_API_KEY || "").trim(), fixtures: (dates) => fixturesFor(env, dates) }).catch((e) => console.log("tennis cron failed", String(e && e.message || e)))); },
 };
 
 /* Design: The page is also served by this worker, so the Home Screen app updates without a VPN. */

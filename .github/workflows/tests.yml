@@ -24,6 +24,7 @@ jobs:
           node tests/backend.test.mjs
           node tests/sb-lines.test.mjs
           node tests/next-page.test.mjs
+          node tests/lines.test.mjs
           node tests/cb-fallback.test.mjs
           node tests/pool.test.mjs
           node tests/usage.test.mjs
