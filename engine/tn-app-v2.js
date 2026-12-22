@@ -1081,5 +1081,5 @@ if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeo
   setTimeout(() => { tnV2LedgerSync().catch(() => {}); }, 25000);
   setTimeout(() => { tnPullSaved(true).catch(() => {}); }, 1200);
   setInterval(() => { if (document.hidden) return; tnV2LedgerSync().catch(() => {}); tnPullSaved(false).catch(() => {}); }, 10 * 60000);
-  if ("serviceWorker" in navigator && /^https:/.test(location.protocol)) { try { navigator.serviceWorker.register("sw-app.js?v=20261219a").catch(() => {}); } catch (_e) {} }
+  if ("serviceWorker" in navigator && /^https:/.test(location.protocol)) { try { navigator.serviceWorker.register("sw-app.js?v=20261221b").catch(() => {}); } catch (_e) {} }
 }

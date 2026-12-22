@@ -3751,6 +3751,8 @@ function applyFinal(p, f) {
   if (f.kind === "retired") return settleRetired(p, f.r);
   const ok = settlePick(p, f.r); if (ok) p.settledBy = "final (Sportradar)"; return ok;
 }
+/* Design: The long results list is read at most twice an hour for the same game. */
+const g_tnResultListAt = new Map();
 async function autoSettle(force) {
   g_tracker.picks.forEach((p) => { if (p.settledBy === "live (line passed)" && !p.finalAt && p.awaitFinal === undefined) p.awaitFinal = true; });
   const pend = g_tracker.picks.filter((p) => (p.resultStatus === "pending" || p.awaitFinal) && Date.now() > p.eventDate + (force ? 30 : 60) * 60000 && Date.now() < p.eventDate + 7 * 86400000); if (!pend.length) return;
@@ -3761,6 +3763,8 @@ async function autoSettle(force) {
   for (const p of pend.filter((x) => x.resultStatus === "pending" || x.awaitFinal)) {
     try { let found = false;
       try { const f = await srFinal(p.eventId); if (f && applyFinal(p, f)) { changed = true; continue; } } catch (e) { engineDebug("srFinal miss " + p.eventId, { e: e.message }); }
+      if (!force && Date.now() - (g_tnResultListAt.get(p.eventId) || 0) < 30 * 60000) continue;
+      g_tnResultListAt.set(p.eventId, Date.now());
       for (let page = 1; page <= 20 && !found; page++) {
         const day = await sportyTN("results?start=" + (p.eventDate - 60 * 60000) + "&end=" + (p.eventDate + 24 * 3600000) + "&page=" + page, 120000);
         (day.tournaments || []).forEach((t) => (t.events || []).forEach((e) => { if (e.eventId !== p.eventId) return; found = true; const st = String(e.matchStatus || "");
@@ -5859,7 +5863,7 @@ if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeo
   setTimeout(() => { tnV2LedgerSync().catch(() => {}); }, 25000);
   setTimeout(() => { tnPullSaved(true).catch(() => {}); }, 1200);
   setInterval(() => { if (document.hidden) return; tnV2LedgerSync().catch(() => {}); tnPullSaved(false).catch(() => {}); }, 10 * 60000);
-  if ("serviceWorker" in navigator && /^https:/.test(location.protocol)) { try { navigator.serviceWorker.register("sw-app.js?v=20261219a").catch(() => {}); } catch (_e) {} }
+  if ("serviceWorker" in navigator && /^https:/.test(location.protocol)) { try { navigator.serviceWorker.register("sw-app.js?v=20261221b").catch(() => {}); } catch (_e) {} }
 }
 
 </script>
