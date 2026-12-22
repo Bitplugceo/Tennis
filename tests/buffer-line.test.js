@@ -39,6 +39,12 @@ const ok = (name, c, extra) => { if (c) pass++; else { fail++; console.log("  FA
     const d = run([L(main), L(main + 1, false)]); out.d = { line: d.after.line, before: d.before.line };
     /* a typed line that is not the SportyBet line: no move */
     inputs.tg.line = main + 3; const e = run([L(main), L(main + 1)]); out.e = e.after.line;
+    /* whole-number lines: the pick gets the half point in its own favour, a safer line never stops on a whole number */
+    { const w = main + 0.5, wl = (ln) => { AppState.lineMeta.tg.sb.line = ln; AppState.lineMeta.tg.sb.specifier = "total=" + ln; inputs.tg.line = ln; }, sum = (x) => x.after.pick + " " + (x.after.bufferSb ? x.after.bufferSb.specifier : "-") + " " + x.after.midLine;
+      wl(w); out.w1 = [w, sum(run([L(w), L(w + 0.5), L(w + 1)]))]; out.w2 = [w, sum(run([L(w)]))]; wl(main); out.w3 = [main, sum(run([L(main), L(main + 0.5), L(main + 1.5)]))];
+      window.__bbSportyRaw = null; AppState.lineMeta.tg = { source: "typed" }; inputs.tg = { line: w, meta: null }; const rows = tnV2Evaluate(M, inputs, conf); tnV2BufferRows(rows, M, inputs, conf); const y = rows.find((r) => r.marketKey === "tg"); out.w4 = [w, y.pick, y.line];
+      const g = Math.round(TNEngine.meanOf(M.M)), all = {}; [["A", -g + 3], ["B", -g - 3]].forEach(([s, ln]) => { const inp = Object.assign({}, inputs, { gh: { line: ln, meta: null } }), rs = tnV2Evaluate(M, inp, conf), was = rs.find((r) => r.marketKey === "gh"), b4 = was.side + " " + was.line; tnV2BufferRows(rs, M, inp, conf); const h = rs.find((r) => r.marketKey === "gh"); all[s] = [b4, h.side, h.line, h.pick]; }); out.gh = all;
+      AppState.lineMeta = { tg: { source: "SportyBet", verified: true, sb: { eventId: ev, marketId: "189", specifier: "total=" + main, line: main, o1: "12", o2: "13" } } }; inputs.tg = { line: main, meta: AppState.lineMeta.tg }; }
     /* Hard mode with an H2H that refuses the pick: the buffered row AND the ledger's main-line row are NO PLAY */
     inputs.tg.line = main; window.__bbSportyRaw = { eventId: ev, sbAll: [L(main), L(main + 1)] };
     const meet = { m: { sets: [[6, 4], [4, 6], [7, 6]] }, home: true, won: 2, lost: 1, own: 17, oppG: 16, total: 33, mtb: false };
@@ -58,6 +64,11 @@ const ok = (name, c, extra) => { if (c) pass++; else { fail++; console.log("  FA
   ok("single line: no move", R.c === R.main);
   ok("suspended alt line: main stays", R.d.line === R.main, JSON.stringify(R.d));
   ok("typed line: no move", R.e === R.main + 3);
+  ok("UNDER on a whole-number line becomes the .5 line above, then the safer listed one", R.w1[1] === "UNDER " + (R.w1[0] + 1.5) + " total=" + (R.w1[0] + 1.5) + " " + R.w1[0] || R.w1[1] === "UNDER " + (R.w1[0] + 0.5) + " total=" + (R.w1[0] + 0.5) + " " + R.w1[0], JSON.stringify(R.w1));
+  ok("a single whole-number line still becomes the .5 line", R.w2[1] === "UNDER " + (R.w2[0] + 0.5) + " total=" + (R.w2[0] + 0.5) + " " + R.w2[0], JSON.stringify(R.w2));
+  ok("the step to a safer line never stops on a whole number", /^UNDER \d+\.5 total=\d+\.5 /.test(R.w3[1]) && Number(R.w3[1].split(" ")[1]) > R.w3[0], JSON.stringify(R.w3));
+  ok("a typed whole number follows the same rule", R.w4[1] === "UNDER " + (R.w4[0] + 0.5) && R.w4[2] === R.w4[0] + 0.5, JSON.stringify(R.w4));
+  ok("a whole-number handicap: half a game more for the side that is picked", Object.values(R.gh).every(([b4, s, ln, pk]) => { const [side, was] = b4.split(" "); return side === s && ln === Number(was) + (s === "A" ? 0.5 : -0.5) && /\.5$/.test(pk); }) && new Set(Object.values(R.gh).map((x) => x[1])).size === 2, JSON.stringify(R.gh));
   ok("Hard mode H2H veto reaches the ledger's main-line row too", R.f && R.f.moved && R.f.shown === "NO PLAY" && R.f.ledger === "NO PLAY", JSON.stringify(R.f));
   ok("no page errors", errors.length === 0, errors.join(" | "));
   await browser.close();

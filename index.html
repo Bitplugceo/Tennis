@@ -5055,6 +5055,11 @@ function tnV2LineText(k, side, line) { return " " + (TN_V2_AB.has(k) ? (side ===
    otherwise the main line stays. Grade, tracking, booking and settlement use the played line; midLine / midPick /
    midDiff keep the main line for learning. */
 const TN_BUFFER_MAX_STEPS = 2, TN_BUFFER_KEYS = new Set(["tg", "pa", "pb", "ft"]);
+/* Design: the engine never plays a whole-number line. The side is decided on the bookmaker's line, then the pick gets the half point in its own favour:
+   UNDER 22 -> UNDER 22.5, OVER 22 -> OVER 21.5, Player A -4 -> -3.5, Player B +4 -> +4.5 (a handicap line is Player A's). The step to a safer line and a
+   typed line follow the same rule. */
+function tnHalfLine(line, side) { const n = Number(line); return Number.isInteger(n) ? n + (side === "OVER" || side === "B" ? -0.5 : 0.5) : n; }
+const tnHalfSpec = (spec, line) => String(spec || "").replace(/(total=|hcp=)[+-]?[\d.]+/, "$1" + line);
 function tnBufferLadder(k) {
   const raw = window.__bbSportyRaw, f = AppState.fixture, meta = (AppState.lineMeta || {})[k], sb = meta && meta.sb;
   if (!raw || !f || !sb || String(raw.eventId) !== String(f.eventId) || String(sb.eventId) !== String(f.eventId)) return null;
@@ -5072,27 +5077,24 @@ function tnBufferCandidates(ladder, mainLine, side, maxSteps) {
   const out = [], rows = (ladder || []).filter((x) => x && Number.isFinite(Number(x.line))).slice().sort((a, b) => a.line - b.line);
   if (rows.length < 2 || (side !== "OVER" && side !== "UNDER")) return out;
   const i0 = rows.findIndex((x) => Math.abs(Number(x.line) - Number(mainLine)) < 1e-6); if (i0 < 0) return out;
+  let last = tnHalfLine(mainLine, side);
   for (let k = 1; k <= maxSteps; k++) {
     const r = rows[side === "OVER" ? i0 - k : i0 + k]; if (!r) break;
-    out.push(Object.assign({ steps: k }, r));
+    const line = tnHalfLine(r.line, side); if (Math.abs(line - last) < 1e-6) { if (out.length) out[out.length - 1].steps = k; continue; }
+    out.push(Object.assign({}, rows.find((x) => Math.abs(Number(x.line) - line) < 1e-6) || Object.assign({}, r, { line, specifier: tnHalfSpec(r.specifier, line) }), { steps: k })); last = line;
   }
   return out;
 }
 function tnV2BufferRows(rows, M, inputs, conf, calib) {
+  const at = (key, line) => tnV2Evaluate(M, Object.assign({}, inputs, { [key]: Object.assign({}, inputs[key], { line }) }), conf, calib).find((x) => x.marketKey === key);
   (rows || []).forEach((row, idx) => {
-    if (!row || !TN_BUFFER_KEYS.has(row.marketKey) || row.pick === "NO PLAY" || (row.side !== "OVER" && row.side !== "UNDER")) return;
-    const L = tnBufferLadder(row.marketKey); if (!L || Number(L.sb.line) !== Number(row.line)) return;
-    const cands = tnBufferCandidates(L.ladder, row.line, row.side, TN_BUFFER_MAX_STEPS);
-    for (let i = cands.length - 1; i >= 0; i--) {
-      const c = cands[i], alt = Object.assign({}, inputs);
-      alt[row.marketKey] = Object.assign({}, inputs[row.marketKey], { line: c.line });
-      const r2 = tnV2Evaluate(M, alt, conf, calib).find((x) => x.marketKey === row.marketKey);
-      if (!r2 || r2.pick === "NO PLAY" || r2.side !== row.side) continue;
-      Object.assign(r2, { midLine: row.line, midPick: row.pick, midDiff: row.diff, bufferSteps: c.steps,
-        bufferSb: { marketId: String(L.sb.marketId), specifier: c.specifier, line: c.line, o1: c.oid1, o2: c.oid2 }, bufferVersion: "TN-BUFFER-LINE-V1" });
-      rows[idx] = r2;
-      return;
-    }
+    if (!row || row.pick === "NO PLAY" || !row.side) return;
+    const whole = Number.isInteger(Number(row.line)), total = TN_BUFFER_KEYS.has(row.marketKey), found = whole || total ? tnBufferLadder(row.marketKey) : null, L = found && Number(found.sb.line) === Number(row.line) ? found : null;
+    const use = (r2, c) => { rows[idx] = Object.assign(r2, { midLine: row.line, midPick: row.pick, midDiff: row.diff, bufferSteps: c.steps, bufferVersion: "TN-BUFFER-LINE-V1" }, L ? { bufferSb: { marketId: String(L.sb.marketId), specifier: c.specifier, line: c.line, o1: c.oid1, o2: c.oid2 } } : {}); };
+    const cands = L && total ? tnBufferCandidates(L.ladder, row.line, row.side, TN_BUFFER_MAX_STEPS) : [];
+    for (let i = cands.length - 1; i >= 0; i--) { const r2 = at(row.marketKey, cands[i].line); if (r2 && r2.pick !== "NO PLAY" && r2.side === row.side) return use(r2, cands[i]); }
+    /* the main line is a whole number and no safer line plays: its own .5 line, or nothing */
+    if (whole) { const line = tnHalfLine(row.line, row.side), r2 = at(row.marketKey, line), listed = L && L.ladder.find((x) => Number(x.line) === line), own = L && L.ladder.find((x) => Number(x.line) === Number(row.line)); if (r2) use(r2, Object.assign({}, listed || own, { line, steps: 0 }, L && !listed ? { specifier: tnHalfSpec((own || L.sb).specifier, line) } : {})); }
   });
   return rows;
 }
@@ -5135,7 +5137,9 @@ function tnSavedRows(ev, lg) {
     const q = L.main[m.k]; if (!q) continue;
     const z = x.r.find((y) => y.k === m.k); if (!z || Number(z.ln) !== Number(q.line)) return null;
     if (z.nd !== null && Math.abs(Number(z.nd) - tnMinEdgeFor(lg.name, m.k)) > 1e-3) return null;
-    const leg = Number(z.pl) === Number(q.line) ? q : L.all.find((y) => y.tnKey === m.k && y.marketId === q.marketId && Number(y.line) === Number(z.pl)); if (z.pk && !leg) return null;
+    const listed = (ln) => L.all.find((y) => y.tnKey === m.k && y.marketId === q.marketId && Number(y.line) === ln), near = (ln) => { const y = listed(ln); return y && Object.assign({}, y, { line: Number(z.pl), specifier: tnHalfSpec(y.specifier, Number(z.pl)) }); };
+    /* a .5 line made from a listed whole number is found again through that number */
+    const leg = Number(z.pl) === Number(q.line) ? q : listed(Number(z.pl)) || near(Number(z.pl) - 0.5) || near(Number(z.pl) + 0.5); if (z.pk && !leg) return null;
     const row = { marketKey: m.k, name: m.k === "pa" ? nA + " games" : m.k === "pb" ? nB + " games" : m.label, line: Number(z.pl), pick: z.pk || "NO PLAY", grade: z.g || "", side: z.sd, reason: z.wy, pSide: z.s, pRaw: z.s, prob: z.s === null ? NaN : z.s * (1 - (z.pu || 0)), push: z.pu || 0, diff: z.d, edge: z.ed === null ? NaN : z.ed, minEdge: z.nd, proj: z.pr, eval: { projection: z.pr, model: null }, h2hQ: z.h || null, isLock: !!z.lk, saved: true,
       meta: { source: src, at: Number(ev.la) || null, verified: true, sb: { eventId: ev.id, marketId: q.marketId, specifier: q.specifier, line: q.line, o1: q.s1.outcomeId, o2: q.s2.outcomeId } } };
     if (leg && leg !== q) Object.assign(row, { midLine: Number(z.ln), midPick: z.mp, midDiff: z.md, bufferSteps: z.st, bufferVersion: "TN-BUFFER-LINE-V1", bufferSb: { marketId: leg.marketId, specifier: leg.specifier, line: Number(leg.line), o1: leg.s1.outcomeId, o2: leg.s2.outcomeId } });
