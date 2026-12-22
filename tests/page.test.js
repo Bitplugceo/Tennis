@@ -17,6 +17,7 @@ const CB = {
     ts: { line: 2.5, s1: { odds: 2.6 }, s2: { odds: 1.47 }, cbKey: "tennis.total_sets", verified: false },
   },
 };
+process.env.TZ = "Africa/Lagos"; /* the app counts its days on Lagos time, so the test does too (at 23:00 UTC the next day has begun) */
 (async () => {
   /* the snapshot the worker would serve: built by the worker's own code from the real event reply */
   const L = await import(path.join(__dirname, "..", "worker", "sb-lines.js"));
