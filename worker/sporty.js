@@ -16,8 +16,10 @@ export async function refreshSnapshot(env, meta, stored) {
   const prev = stored !== undefined ? stored : hasStore(env) ? (await getJson(env, SNAPSHOT_KEY, null)).value : null;
   const size = m.snapSize || (prev && prev.pageSize) || SNAP_PAGE;
   const same = prev && (prev.pageSize || 100) === size, nPrev = same && prev.nPages ? prev.nPages : 1;
-  const page = same && prev.next >= 1 && prev.next <= nPrev ? prev.next : 1;
+  /* Design: The next page is the one whose last try is the longest ago. A page SportyBet refuses goes to the back and never keeps the others waiting; a read the gate did not send is no try. */
+  const tried = m.tried || (m.tried = {}), last = (p) => Math.max(tried[p] || 0, (same && prev.pageAt && prev.pageAt[p]) || 0); let page = 1; for (let p = 2; p <= nPrev; p++) if (last(p) < last(page)) page = p;
   const r = await sbJson(env, "factsCenter/pcUpcomingEvents?sportId=" + encodeURIComponent(SPORT) + "&marketId=" + SB_MARKET_IDS.join(",") + "&pageSize=" + size + "&pageNum=" + page, { kind: "snapshot", reuseMs: 0, maxWaitMs: 120e3 });
+  if (!/^gate_(busy|paused|cap)$/.test(String(r.error || ""))) tried[page] = Date.now(); Object.keys(tried).forEach((p) => { if (+p > nPrev) delete tried[p]; });
   if (!r.body) {
     if (size > 50 && /^sportybet_bizcode_19000/.test(String(r.error || ""))) m.snapSize = 50;
     return { ok: false, page, pageSize: size, error: r.error, reason: r.reason, retryAt: r.retryAt };
