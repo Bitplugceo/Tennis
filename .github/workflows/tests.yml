@@ -1,7 +1,7 @@
 name: Tennis engine tests
 on:
   push:
-    paths: ["engine/**", "worker/**", "tests/**", "tools/**", "index.html", "sw.js", "manifest.webmanifest"]
+    paths: ["engine/**", "worker/**", "shared/**", "tests/**", "tools/**", "index.html", "sw.js", "manifest.webmanifest"]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -45,3 +45,5 @@ jobs:
           node tests/audit3.test.js
           node tests/lock-rank-page.test.mjs
           node tests/edge-learn-page.test.mjs
+      - name: A full phone storage costs nothing (and the page tests once more on a full phone)
+        run: node tests/full-phone-page.test.mjs

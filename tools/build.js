@@ -9,6 +9,9 @@ function block() {
 }
 const html = fs.readFileSync(file, "utf8"), a = html.indexOf(B), b = html.indexOf(E);
 if (a < 0 || b < a) { console.error("TN-V2 markers not found in index.html"); process.exit(1); }
-const out = html.slice(0, a) + block() + html.slice(b + E.length);
+let out = html.slice(0, a) + block() + html.slice(b + E.length);
+/* Design: the phone storage protection stands whole in the page's head, between its own marks, the same text in all engines. */
+{ const x = "/* === PHONE-ROOM BEGIN === */", y = "/* === PHONE-ROOM END === */", text = fs.readFileSync(path.join(root, "shared/phone-room.js"), "utf8").trimEnd(), i = out.indexOf(x), j = out.indexOf(y);
+  if (i < 0 || j < i) { console.error("PHONE-ROOM marks not found in index.html"); process.exit(1); } out = out.slice(0, i) + text + out.slice(j + y.length); }
 if (process.argv.includes("--check")) { if (out !== html) { console.error("index.html is out of date: run node tools/build.js"); process.exit(1); } console.log("index.html is up to date"); }
 else { fs.writeFileSync(file, out); console.log("index.html written (" + out.length + " bytes)"); }
