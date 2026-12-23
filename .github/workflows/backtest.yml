@@ -17,7 +17,7 @@ on:
         required: false
         default: "40"
       other:
-        description: "look: other numbers to stand beside those that play; fit: the numbers to start from; as JSON"
+        description: "look: other numbers to stand beside those that play; fit: the numbers to start from; as JSON; duel: the commit with the old ratings"
         required: false
         default: ""
 
@@ -26,7 +26,7 @@ permissions:
 
 concurrency:
   # runs that only read may stand beside each other, runs that store wait for each other
-  group: backtest-${{ (github.event.inputs.mode == 'dry' || contains(fromJSON('["fit","look","shuffle","own","room","seen","rate"]'), github.event.inputs.what)) && github.run_id || 'store' }}
+  group: backtest-${{ (github.event.inputs.mode == 'dry' || contains(fromJSON('["fit","look","duel","shuffle","own","room","seen","rate"]'), github.event.inputs.what)) && github.run_id || 'store' }}
   cancel-in-progress: false
 
 jobs:
@@ -69,6 +69,11 @@ jobs:
         env:
           OTHER: ${{ github.event.inputs.other }}
         run: node tools/ratings-look.mjs "--other=$OTHER"
+      - name: The old ratings against the new ones (only reads)
+        if: ${{ env.WHAT == 'duel' }}
+        env:
+          OTHER: ${{ github.event.inputs.other }}
+        run: node tools/ratings-duel.mjs "--old=$OTHER"
       - name: What the line recorder has waiting (only reads)
         if: ${{ env.WHAT == 'seen' }}
         run: node tools/lines-job.mjs
