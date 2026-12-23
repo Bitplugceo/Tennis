@@ -5270,8 +5270,9 @@ function distribution(cal, d, sigR, format) {
 
 /* Design: Player ratings (23 Dec 2026). Every player carries a strength (in the logarithm of the share of games won), an extra for each kind of ground, and
    a level: how much serving rules in this player's matches, which decides how many games they have. tools/ratings-core.mjs moves them on after every match
-   and tools/ratings-job.mjs hands them to the app. On 60,855 past matches they came nearer to the results than the last ten matches in all seven markets,
-   before July 2025 and since, for men and women, on hard ground, clay and grass. The numbers were found on the matches of April 2023 to June 2025. */
+   and tools/ratings-job.mjs hands them to the app. On 104,190 past matches they came
+   nearer to the results than the version before, whose level ran away: before July 2025 and since, for men and women, on hard ground and clay (on grass
+   there are too few matches to tell). The numbers were found on the matches of April 2023 to June 2025. */
 const RATING = Object.freeze({
   luck: 0.159,     /* how much one best-of-three match differs by luck alone (variance) */
   first: 24.1,      /* how unsure a new player's strength is */
