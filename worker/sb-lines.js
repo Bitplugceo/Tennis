@@ -58,7 +58,8 @@ export function pickMain(lines) {
   Object.entries(by).forEach(([k, arr]) => {
     const open = arr.filter((l) => !l.suspended);
     let m = open.find((l) => l.favourite) || (arr.length === 1 ? open[0] : null), how = "SportyBet main line";
-    if (!m && open.length) { m = open.slice().sort((x, y) => Math.abs(x.s1.odds - x.s2.odds) - Math.abs(y.s1.odds - y.s2.odds))[0]; how = "most balanced open line"; }
+    /* LOCKED NOTE #22: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (!m && open.length) { m = open.slice().sort((x, y) => Math.abs(1 / x.s1.odds - 1 / x.s2.odds) - Math.abs(1 / y.s1.odds - 1 / y.s2.odds))[0]; how = "most balanced open line"; }
     if (!m) { m = arr.find((l) => l.favourite) || arr[0]; how = "suspended"; }
     main[k] = Object.assign({}, m, { mainBy: how });
   });

@@ -152,7 +152,7 @@ process.env.TZ = "Africa/Lagos"; /* the app counts its days on Lagos time, so th
     document.getElementById("trackerCloseBtn").click();
     let e429 = ""; try { await fetchJson("https://x.workers.dev/rate-limited", "t", 1, 5000); } catch (e) { } try { await fetchJson("https://x.workers.dev/other", "t", 1, 5000); } catch (e) { e429 = e.message; }
     window.__tnRate429Until = 0;
-    return { fields, row, rep, learn, health, gradeC: !!document.querySelector('#apGradeSeg button[data-g="C"]'), copyBtn: /COPY ALL ERRORS/.test(document.getElementById("engineErrorOverlay").innerText), god: typeof window.TennisGOD, e429 };
+    return { fields, row, rep, learn, health, gradeC: !!document.querySelector('#apGradeSeg button[data-g="C"]'), god: typeof window.TennisGOD, e429 };
   });
   ok(r5.fields && r5.fields[0] === "Manual" && r5.fields[1] && r5.fields[2] === false, "tracked pick keeps its source and build, and no price: " + JSON.stringify(r5.fields));
   ok(r5.row.n === 4 && r5.row.w === 2 && r5.row.l === 1 && Math.abs(r5.row.winRate - 2 / 3) < 1e-9, "win rate leaves pushes out: " + JSON.stringify(r5.row));
@@ -160,7 +160,7 @@ process.env.TZ = "Africa/Lagos"; /* the app counts its days on Lagos time, so th
   ok(/Forward test of engine tn-engine-v2/.test(r5.learn) && /At a glance/i.test(r5.learn) && !/7\/10\/H2H/.test(r5.learn), "learning page is the v2 forward test");
   ok(/PREDICTION LEDGER/i.test(r5.health) && !/TENNIS GOD LEARNING/i.test(r5.health), "health shows the ledger, not the retired learner");
   ok(r5.god === "undefined", "Tennis GOD learner no longer installed");
-  ok(r5.gradeC && r5.copyBtn, "Auto Parlay grade C and Copy all errors present");
+  ok(r5.gradeC, "Auto Parlay grade C present");
   ok(/HTTP 429/.test(r5.e429), "a worker 429 pauses the next worker call: " + r5.e429);
 
   /* worker backend wiring: A/B settlement from worker rows, AUTO filter, margin text, Elo cross-check, ledger sync, PIN gate */
@@ -223,15 +223,17 @@ process.env.TZ = "Africa/Lagos"; /* the app counts its days on Lagos time, so th
     const warn = (T.ctx.bookWarn || []).slice();
     const tokNow = window.__engineLock && window.__engineLock.token();
     const code = await T.postBook(acc);
-    return { lo, avail, acc: acc.map((v) => v.book), skipped, warn, code, tokNow };
+    return { lo, avail, acc: acc.map((v) => v.book), moved: acc.filter((v) => v.game && v.game.best.movedFrom).map((v) => v.game.best.movedFrom + " > " + v.game.best.pick), skipped, warn, code, tokNow };
   });
   ok(JSON.stringify(r7.lo) === JSON.stringify([["Challenger - ATP Challenger La Paz 2, Bolivia Men Singles", 1]]), "Auto Parlay league list = today's leagues with counts: " + JSON.stringify(r7.lo));
   ok(Object.keys(r7.avail).length === 1, "available-league scan comes from the snapshot: " + JSON.stringify(r7.avail));
-  ok(r7.acc.length === 3 && r7.acc.some((b) => b.specifier === "hcp=-1.5"), "valid legs kept (negative set handicap included): " + JSON.stringify(r7.acc));
-  ok(r7.skipped.length === 2 && r7.skipped.some((x) => /no longer offered \(main line is now 22\.5/.test(x)) && r7.skipped.some((x) => /not in the line list/.test(x)), "gone line and unknown match skipped with the reason: " + JSON.stringify(r7.skipped));
+  ok(r7.acc.length === 4 && r7.acc.some((b) => b.specifier === "hcp=-1.5"), "valid legs kept (negative set handicap included): " + JSON.stringify(r7.acc));
+  /* (all legs of this check stand on one match, so the moved leg meets the first one; a real slip has one leg per match) */
+  ok(JSON.stringify(r7.moved) === JSON.stringify(["OVER 30.5 > OVER 22.5"]), "a line that is gone is booked on the line of now: " + JSON.stringify(r7.moved));
+  ok(r7.skipped.length === 1 && /not in the line list/.test(r7.skipped[0]), "only the match that is not on the list is left out, with the reason: " + JSON.stringify(r7.skipped));
   ok(r7.warn.length === 0, "no price is compared or reported when booking: " + JSON.stringify(r7.warn));
   const bk = globalThis.__books;
-  ok(r7.code === "TN7Q2X" && bk.length === 1 && bk[0].body.selections.length === 3 && /^v3\./.test(String(r7.tokNow)) && bk[0].lock === r7.tokNow, "one booking POST to the tennis worker with the PIN token: " + JSON.stringify(bk));
+  ok(r7.code === "TN7Q2X" && bk.length === 1 && bk[0].body.selections.length === 4 && /^v3\./.test(String(r7.tokNow)) && bk[0].lock === r7.tokNow, "one booking POST to the tennis worker with the PIN token: " + JSON.stringify(bk));
   ok(!globalThis.__direct, "the page never called SportyBet or another worker directly");
   /* a play whose engine lock was filtered out still gets a slip leg and the Book on SportyBet button (phone report 17 Dec) */
   const r9 = await page.evaluate(() => { const T = window.BBAutoParlay._t, S = T.state(), dk = T.dayKeyOf(S.cfg.day), lg = "test-league";

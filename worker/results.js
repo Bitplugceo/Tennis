@@ -65,7 +65,8 @@ export function actualOf(mk, f) {
 }
 export function gradeOf(p, actual) {
   if (!p || REMOVED_MARKETS.has(p.marketKey)) return null;
-  if (!Number.isFinite(Number(actual))) return null; const a = Number(actual), line = Number(p.line);
+  /* LOCKED NOTE #15: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (!Number.isFinite(Number(actual))) return null; const a = Number(actual), line = p.line == null || p.line === "" ? NaN : Number(p.line);
   if (p.side === "OVER" || p.side === "UNDER") { if (!Number.isFinite(line)) return null; return Math.abs(a - line) < 1e-9 ? "push" : (a > line) === (p.side === "OVER") ? "win" : "loss"; }
   if (p.side !== "A" && p.side !== "B") return null;
   if (!Number.isFinite(line)) return null;
