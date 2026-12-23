@@ -203,6 +203,15 @@ function rated(X, C) {
 /* the version of the formula: any change of a setting or a rule gives another id */
 /* 1: the last ten matches; 2: 23 Dec 2026, the player ratings */
 const MARK = "2", ID = (function () { let h = 2166136261, i; const s = JSON.stringify([MARK, CFG, RATING, RATED]); for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return MARK + "." + (h >>> 0).toString(36); })();
-return { ID, RATING_ID, RATING, RATED, groundKind, aged, meet, rate, packPlayer, openPlayer, baseKeys, rated, CFG, category, calibrate, format, par, share, strength, serveSide, serveModel, holdSide, holdModel, eloModel, gapForWin, surfaceElo, load, fatigueModel, candidates, plays, distribution, surfaceKey };
+/* Design: The honest win chance (tools/honest-core.mjs on the server). H: the state of its test and the trust learnt from finished games. While it is still
+   being tested nothing changes and this gives null. Once it is live it gives the honest chance for the first side (over, home, player A): the main line is
+   an even bet, and only the proven share of our own difference moves it. main: our chance at the main line, here: our chance at the line that is played */
+var HONEST_FROM = 0.525;
+function honest(H, id, k, lg, main, here) {
+  if (!H || H.state !== "LIVE" || H.id !== "H1/" + id || !H.par || !(main > 0 && main < 1) || !(here > 0 && here < 1)) return null;
+  var T = H.par.trust || {}, t = T[k + "|" + lg] !== undefined ? T[k + "|" + lg] : T[k] !== undefined ? T[k] : T["*"] || 0, L = function (p) { var q = Math.min(0.95, Math.max(0.05, p)); return Math.log(q / (1 - q)); };
+  return 1 / (1 + Math.exp(-(t * (L(main) - ((H.par.lean || {})[k] || 0)) + L(here) - L(main))));
+}
+return { honest, HONEST_FROM, ID, RATING_ID, RATING, RATED, groundKind, aged, meet, rate, packPlayer, openPlayer, baseKeys, rated, CFG, category, calibrate, format, par, share, strength, serveSide, serveModel, holdSide, holdModel, eloModel, gapForWin, surfaceElo, load, fatigueModel, candidates, plays, distribution, surfaceKey };
 });
 /* === TN-FORMULA END === */

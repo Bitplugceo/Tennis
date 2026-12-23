@@ -84,7 +84,9 @@ const tnForm = (function () {
   if (typeof document !== "undefined" && typeof setTimeout === "function" && !(typeof TN_TEST_MODE !== "undefined" && TN_TEST_MODE)) { setTimeout(() => pull(false), 1200); setInterval(() => { if (!document.hidden) pull(false); }, 15 * 60e3); }
   /* a prediction waits for the ratings, at most eight seconds */
   const ready = () => (st.file || (typeof TN_TEST_MODE !== "undefined" && TN_TEST_MODE) ? Promise.resolve(st.file) : Promise.race([pull(false), new Promise((r) => setTimeout(() => r(null), 8000))]));
-  return { state: st, take, pull, ready, of };
+  /* the honest win chance and its test, when it belongs to this version of the formula */
+  const honest = () => { const F = st.file, H = F && F.honest; return H && Date.now() - F.at < 4 * 864e5 && H.id === "H1/" + TNFormula.ID ? H : null; };
+  return { state: st, take, pull, ready, of, honest };
 })();
 const tnV2Calibrate = (C) => TNFormula.calibrate(C), tnV2Format = (lg, bo, C) => TNFormula.format(lg && lg.name, bo, C, mtbRateOf(lg) === 1), tnV2P = (k) => TNFormula.par(tnV2X(), k);
 const tnV2Strength = (win, cal, wf) => TNFormula.strength(tnV2X(), win, cal, wf), tnV2Candidates = (cal, format, C) => TNFormula.candidates(Object.assign({}, tnV2X(), { form: tnForm.of(tnV2X().fixture) }), cal, format, C), tnV2Distribution = TNFormula.distribution;
@@ -170,6 +172,16 @@ function tnMainLadder(k) {
   });
   out.sort((a, b) => a.line - b.line);
   return { sb, ladder: out };
+}
+/* Design: While the honest chance is being tested, a pick keeps the model's chance. Once it is live, every row shows the honest one, the grade follows it, and
+   a pick that is hardly better than a coin toss is not played. */
+function tnHonestRows(rows, cat) {
+  const H = tnForm.honest(); if (!H || H.state !== "LIVE") return rows;
+  (rows || []).forEach((row) => { if (!row || !row.side || !(row.pSide > 0 && row.pSide < 1)) return;
+    const first = row.side === "OVER" || row.side === "A", of = (p) => (first ? p : 1 - p), main = row.midDiff !== undefined && Number.isFinite(Number(row.midDiff)) ? 0.5 + Number(row.midDiff) : row.pSide, h1 = TNFormula.honest(H, TNFormula.ID, row.marketKey, cat || "?", of(main), of(row.pSide)); if (h1 === null) return; const h = first ? h1 : 1 - h1;
+    row.pModel = row.pSide; row.pSide = h; if (row.pick === "NO PLAY") return; row.grade = tnGradeOf(h); row.reason += ` Honest chance ${(h * 100).toFixed(1)}%.`;
+    if (h < TNFormula.HONEST_FROM) { row.pick = "NO PLAY"; row.grade = ""; row.reason += ` No pick: it needs ${(TNFormula.HONEST_FROM * 100).toFixed(1)}%.`; } });
+  return rows;
 }
 function tnV2HalfRows(rows, M, inputs, conf, calib) {
   const at = (key, line) => tnV2Evaluate(M, Object.assign({}, inputs, { [key]: Object.assign({}, inputs[key], { line }) }), conf, calib).find((x) => x.marketKey === key);
@@ -397,6 +409,7 @@ function tnV2RunEngine() {
   const CB = tnV2Calibration(use), rows = tnV2Evaluate(M, inputs, conf, CB.use);
   const rowsMain = rows.slice();
   try { tnV2HalfRows(rows, M, inputs, conf, CB.use); } catch (_halfE) { console.warn("half-point line:", _halfE); }
+  tnHonestRows(rows, lg.cat);
   const pts = sel.pts || TNEngine.pointsFromGap(sel.c, sel.d);
   const byWindow = {};
   const probsOf = (Dx) => tnV2Evaluate(TNEngine.marginals(Dx), inputs, conf).map((r) => ({ k: r.marketKey, s1: r.eval.model ? r.eval.model.s1 : null, push: r.eval.model ? r.eval.model.push : null, proj: r.proj }));
@@ -803,6 +816,17 @@ function tnV2LearnInfo(key) {
   o.classList.add("open"); o.setAttribute("aria-hidden", "false");
 }
 function tnV2LearnInfoClose() { const o = document.getElementById("tnLearnInfoOverlay"); if (o) { o.classList.remove("open"); o.setAttribute("aria-hidden", "true"); } }
+/* Design: What the past says, in plain rows [name, text]: the past matches played again, the engine's own matches at the bookmaker's lines, and the test of the
+   honest win chance. All of it is made on the server every day and comes with the ratings file. */
+function tnPastRows() {
+  const F = tnForm.state.file, P = F && F.past, O = F && F.own, H = tnForm.honest(), per = (x) => (100 * x).toFixed(1) + "%", date = (ms) => new Date(ms).toLocaleDateString(), out = [], tl = (t) => (t && t.n ? `${t.won} of ${t.n} won (${per(t.share)}${t.se ? " ±" + (100 * t.se).toFixed(1) : ""}, ${t.matches} matches)` : "none yet");
+  out.push(["Player ratings", F ? `${Object.keys(F.p).length.toLocaleString()} players, made ${fmtDT(F.at)}` : "not read yet from the server" + (tnForm.state.error ? " (" + tnForm.state.error + ")" : "")]); if (!F) return out;
+  if (P) { out.push(["Past matches played again", `${P.games.toLocaleString()} matches, ${date(P.from)} to ${date(P.to)}; the numbers below are for the matches since ${date(P.since)}`], ["Other settings that did better", P.near ? P.near + " (being looked at)" : "none"]); TN_V2_MARKETS.forEach((m) => { const x = P.markets[m.k]; if (x) out.push([TN_V2_LABEL[m.k], `misses by ${x[1].toFixed(2)} (the last ten matches alone: ${x[2].toFixed(2)}); ${x[3].toLocaleString()} calls of 58% or more were called ${per(x[4])} and won ${per(x[5])}`]); }); }
+  else out.push(["Past matches", "they are being played again with this version"]);
+  if (O) out.push(["Own matches at the bookmaker's main line, played", tl(O.play)], ["Played and not played together", tl(O.all) + (O.games < 300 ? `. Too few matches to believe it yet (${O.games} of 300)` : "")]);
+  if (H) out.push(["Honest win chance", H.state === "LIVE" ? `LIVE since ${date(H.live)}: the shown chances and grades are the honest ones` : `TESTING itself: ${(H.needs || []).join("; ")}. It goes live by itself when it passes; until then the shown chance is the model's own`]);
+  return out;
+}
 function tnV2LearningHtml() {
   const L = tnV2LedgerLoad(), now = Date.now();
   const settled = L.filter((x) => x.result && x.result.sets), voided = L.filter((x) => x.result && !x.result.sets), waiting = L.filter((x) => !x.result && now > x.start + 45 * 60e3), upcoming = L.filter((x) => !x.result && now <= x.start + 45 * 60e3);
@@ -848,7 +872,8 @@ function tnV2LearningHtml() {
     <div class="k">${info("ahead", "Markets where the model is ahead")}<span class="k-label">Markets model ahead</span><b>${ahead} / ${TN_V2_MARKETS.length}</b></div>
     <div class="k">${info("window", "Strength model in use")}<span class="k-label">Strength model</span><b>${modelName}</b></div>
     <div class="k">${info("changes", "Live learned changes")}<span class="k-label">Policy</span><b><span class="tag ${changes ? "ARMED" : "OFF"}">${changes ? modelName.toUpperCase() : "DEFAULTS"}</span></b></div></div>`;
-  const sections = sec("modelVsBook", "Model vs a coin flip, by market", muted("Log loss on settled predictions (lower is better). A line is set to split the action, so a coin flip is what guessing scores.") + (byMk || muted("No settled predictions yet.")))
+  const sections = sec("pastMatches", "What the past matches say", tnPastRows().map(([a, b]) => row(tnV2Esc(a), tnV2Esc(b))).join(""))
+    + sec("modelVsBook", "Model vs a coin flip, by market", muted("Log loss on settled predictions (lower is better). A line is set to split the action, so a coin flip is what guessing scores.") + (byMk || muted("No settled predictions yet.")))
     + sec("windows", "Strength models (last 10)", muted("Each candidate is compared with the default on the same settled matches and markets; it is used only once it has enough and beats the default by more than 2.77 times its standard error (a strict test, because 8 candidates are tried).") + byWin)
     + sec("courts", "Courts of settled predictions", muted("From Sportradar (tournament ground). Recorded for every prediction so surface and indoor can be tested on their own.") + (courtHtml || muted("Needs settled predictions.")))
     + sec("upgrades", "Blend, calibration and underdog check", tnV2UpgradesHtml(W, row, muted))

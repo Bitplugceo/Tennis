@@ -30,7 +30,7 @@ const st = (x, wf, win) => { const r = F.strength(x, win || F.CFG.window, x.cal,
 const age = (half) => (x) => (v) => Math.pow(0.5, Math.max(0, x.now - v.t) / (half * 864e5)), floor = (w) => (x) => (v) => (surf(v.g) === surf(x.ground) && (v.g & 8) === (x.ground & 8) ? 1 : w);
 const elo = (x, r) => { if (!r) return null; const d = gapForWin(x.cal.c, E.eloExpected(r[0], r[1]), x.base.s); return d === null ? null : { c: x.cal.c, d, s: x.base.s }; };
 export const WAYS = [
-  ["today: ratings, else last ten", (x) => st(x)], ["last ten only", (x) => st(same(x, { ratings: null }))], ["category average alone", (x) => ({ c: x.cal.c, d: 0, s: 0.6 })],
+  ["last ten and the old ratings, as before 23 Dec 2026", (x) => st(x)], ["last ten only", (x) => st(same(x, { ratings: null }))], ["category average alone", (x) => ({ c: x.cal.c, d: 0, s: 0.6 })],
   ["surface weighted", (x) => (surf(x.ground) ? st(x, floor(F.CFG.surfaceOther)(x)) : x.base)], ["recency weighted", (x) => st(x, age(F.CFG.recencyHalfLifeDays)(x))], ["Elo", (x) => elo(x, x.elo) || x.base], ["Elo with surface", (x) => elo(x, x.eloS) || x.base],
   ["half ratings, half Elo", (x) => { const e = elo(x, x.elo); return e ? { c: x.cal.c, d: (e.d + x.base.d) / 2, s: x.base.s } : x.base; }],
   way("tau 0.2", { tau: 0.2 }, st), way("tau 0.5", { tau: 0.5 }, st), way("tau 0.65", { tau: 0.65 }, st), way("n0 2", { n0: 2 }, st), way("n0 8", { n0: 8 }, st), way("h2hK 4", { h2hK: 4 }, st), way("h2hK 16", { h2hK: 16 }, st), ["no head-to-head", (x) => st(same(x, { h2h: [] }))],

@@ -46,15 +46,15 @@ jobs:
       - name: Play every past match again as the app would have seen it that day
         if: ${{ !cancelled() && contains(fromJSON('["replay","daily"]'), env.WHAT) }}
         run: node tools/backtest-job.mjs $W
+      - name: The engine's own predictions at the bookmaker's real lines
+        if: ${{ !cancelled() && contains(fromJSON('["own","daily"]'), env.WHAT) }}
+        run: node tools/own-job.mjs $W
       - name: Rate the players and hand the numbers of the day to the app
         if: ${{ !cancelled() && contains(fromJSON('["rate","daily"]'), env.WHAT) }}
         run: node tools/ratings-job.mjs $W
       - name: The same with shuffled results (only reads)
         if: ${{ !cancelled() && env.WHAT == 'shuffle' }}
         run: node tools/backtest-job.mjs --shuffle
-      - name: The engine's own predictions at the bookmaker's real lines
-        if: ${{ !cancelled() && contains(fromJSON('["own","daily"]'), env.WHAT) }}
-        run: node tools/own-job.mjs $W
       - name: Fit the numbers of the ratings (only reads)
         if: ${{ env.WHAT == 'fit' }}
         run: node tools/ratings-fit.mjs "--minutes=${{ github.event.inputs.minutes || '20' }}"
