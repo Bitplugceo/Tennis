@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "fill (read the past matches), replay (play them again), shuffle (the same with shuffled results: then nothing may win), fit (the numbers of the ratings, only reads), look (where the ratings are too bold, only reads), rate (the ratings of the day, for the app), own (the saved predictions at the real lines), settings (every setting of a formula, for each market and league, only reads), seen (what the line recorder has waiting, only reads), room (requests and storage used, only reads) or daily"
+        description: "fill (read the past matches), replay (play them again), shuffle (the same with shuffled results: then nothing may win), fit (the numbers of the ratings, only reads), look (where the ratings are too bold, only reads), rate (the ratings of the day, for the app), own (the saved predictions at the real lines), real (every match with recorded lines, worked out again at them), settings (every setting of a formula, for each market and league, only reads), seen (what the line recorder has waiting, only reads), room (requests and storage used, only reads) or daily"
         required: false
         default: "daily"
       mode:
@@ -26,7 +26,7 @@ permissions:
 
 concurrency:
   # runs that only read may stand beside each other, runs that store wait for each other
-  group: backtest-${{ (github.event.inputs.mode == 'dry' || contains(fromJSON('["settings","fit","look","duel","shuffle","own","room","seen","second","rate"]'), github.event.inputs.what)) && github.run_id || 'store' }}
+  group: backtest-${{ (github.event.inputs.mode == 'dry' || contains(fromJSON('["settings","fit","look","duel","shuffle","own","real","room","seen","second","rate"]'), github.event.inputs.what)) && github.run_id || 'store' }}
   cancel-in-progress: false
 
 jobs:
@@ -53,6 +53,12 @@ jobs:
       - name: The engine's own predictions at the bookmaker's real lines
         if: ${{ !cancelled() && contains(fromJSON('["own","daily"]'), env.WHAT) }}
         run: node tools/own-job.mjs $W
+      - name: Every match with recorded lines, worked out again at its first and its last line
+        if: ${{ !cancelled() && contains(fromJSON('["real","daily"]'), env.WHAT) }}
+        run: node tools/real-job.mjs $W
+      - name: The same with shuffled results (only reads)
+        if: ${{ !cancelled() && contains(fromJSON('["real","shuffle"]'), env.WHAT) }}
+        run: node tools/real-job.mjs --shuffle
       - name: Rate the players and hand the numbers of the day to the app
         if: ${{ !cancelled() && contains(fromJSON('["rate","daily"]'), env.WHAT) }}
         run: node tools/ratings-job.mjs $W

@@ -274,15 +274,17 @@ function tnH2HQualify(r) {
   const required = tnH2HRequired(decided);
   return { status: hits >= required ? "PASS" : "FAIL", n, hits, decided, pushes, required };
 }
+/* Design: The rule on the meetings (3 of 5) decides in totals only. In basketball and football it made no handicap better on past bookmaker lines, so there it is only shown. */
+const tnH2HDecides = (mk) => !["gh", "sh", "fh"].includes(String(mk));
 function tnApplyPredMode(rows) {
   const mode = tnPredMode();
   (rows || []).forEach((r) => {
     if (!r || r.pick === "NO PLAY") return;
     const q = tnH2HQualify(r); r.h2hQ = q;
     const txt = q.status === "UNAVAILABLE" ? "H2H unavailable (" + q.why + "): not applied" : "H2H " + q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needs " + q.required + ")" : "") + (q.status === "PASS" ? ": passed" : ": failed");
-    if (mode !== "normal" && q.status === "FAIL") { r.blockedPick = r.pick; r.pick = "NO PLAY"; r.grade = ""; r.reason = "H2H QUALIFICATION: " + txt + ". " + (r.reason || ""); return; }
+    if (mode !== "normal" && q.status === "FAIL" && tnH2HDecides(r.marketKey)) { r.blockedPick = r.pick; r.pick = "NO PLAY"; r.grade = ""; r.reason = "H2H QUALIFICATION: " + txt + ". " + (r.reason || ""); return; }
     if (mode === "strong" && r.grade !== "A") { const g0 = r.grade; r.blockedPick = r.pick; r.strongModeBlocked = true; r.pick = "NO PLAY"; r.grade = ""; r.reason = "STRONG MODE: only Grade A picks are played; this one is Grade " + (g0 || "NaN") + ". " + (r.reason || ""); return; }
-    r.reason = (r.reason || "") + " " + txt + (mode === "normal" && q.status === "FAIL" ? " (Normal mode: not applied)" : "") + ".";
+    r.reason = (r.reason || "") + " " + txt + (q.status !== "FAIL" ? "" : !tnH2HDecides(r.marketKey) ? " (handicap: only shown)" : " (Normal mode: not applied)") + ".";
   });
   return rows;
 }
@@ -362,7 +364,7 @@ function tnSetPredMode(c, mode, persist) {
   if (c) {
     c.dataset.mode = mode; c.textContent = mode === "normal" ? "Normal" : mode === "strong" ? "Strong" : "Hard";
     c.setAttribute("aria-pressed", mode === "hard" ? "false" : "true");
-    c.title = mode === "normal" ? "Normal: standard predictions; the same-market H2H verdict is shown but never vetoes. Tap to switch to Hard." : mode === "strong" ? "Strong: Hard rules plus only Grade A picks are played. Tap to switch to Normal." : "Hard: a pick needs same-market H2H support when the players have met (2 of 2, 2 of 3, 3 of 4, 3 of 5). Tap to switch to Strong.";
+    c.title = mode === "normal" ? "Normal: standard predictions; the same-market H2H verdict is shown but never vetoes. Tap to switch to Hard." : mode === "strong" ? "Strong: Hard rules plus only Grade A picks are played. Tap to switch to Normal." : "Hard: a total needs same-market H2H support (for a handicap it is only shown) when the players have met (2 of 2, 2 of 3, 3 of 4, 3 of 5). Tap to switch to Strong.";
     c.setAttribute("aria-label", c.textContent + " prediction mode. " + c.title);
   }
   if (persist) { try { localStorage.setItem(TN_PRED_MODE_KEY, mode); } catch (_e) {} }
@@ -499,7 +501,7 @@ function tnV2Explain(p, m) {
   if (p.isLock && p.lockWhy && !isNo) facts.push(p.lockWhy);
   facts.push("Grade: " + (isNo ? "NO PLAY" + (why1 ? " — " + why1.replace(/\.$/, "") : "") : (/^[ABC]$/.test(String(p.grade)) ? p.grade : "—")));
   const q = p.h2hQ;
-  facts.push("H2H check: " + (!q ? "not checked" : q.status === "UNAVAILABLE" ? "no qualifying meetings" : q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needed " + q.required + ")" : "") + " — " + (q.status === "PASS" ? "passed" : "failed")));
+  facts.push("H2H check: " + (!q ? "not checked" : q.status === "UNAVAILABLE" ? "no qualifying meetings" : q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needed " + q.required + ")" : "") + " — " + (q.status === "PASS" ? "passed" : "failed") + (tnH2HDecides(p.marketKey) ? "" : ", only shown for a handicap")));
   const pr = Number(p.eval && p.eval.projection), ed = Number(p.edge), ab = p.marketKey === "gh" || p.marketKey === "sh" || p.marketKey === "fh", ln = Number(p.line);
   if (Number.isFinite(pr)) facts.push(ab ? "Projected margin " + (AppState.nameA || "Player A") + " " + (pr > 0 ? "+" : "") + pr.toFixed(1) + (p.line !== null && Number.isFinite(ln) ? " vs line " + (ln > 0 ? "+" : "") + ln : "") + (Number.isFinite(ed) ? " · edge " + (ed > 0 ? "+" : "") + ed.toFixed(1) + " games" : "")
     : "Projection " + pr.toFixed(1) + (p.line !== null && Number.isFinite(ln) ? " vs line " + ln : "") + (Number.isFinite(ed) ? " · edge " + (ed > 0 ? "+" : "") + ed.toFixed(1) + " games" : ""));
@@ -824,6 +826,7 @@ function tnPastRows() {
   if (P) { out.push(["Past matches played again", `${P.games.toLocaleString()} matches, ${date(P.from)} to ${date(P.to)}; the numbers below are for the matches since ${date(P.since)}`], ["Other settings that did better", P.near ? P.near + " (being looked at)" : "none"]); TN_V2_MARKETS.forEach((m) => { const x = P.markets[m.k]; if (x) out.push([TN_V2_LABEL[m.k], `misses by ${x[1].toFixed(2)} (the last ten matches alone: ${x[2].toFixed(2)}); ${x[3].toLocaleString()} calls of 58% or more were called ${per(x[4])} and won ${per(x[5])}`]); }); }
   else out.push(["Past matches", "they are being played again with this version"]);
   if (O) out.push(["Own matches at the bookmaker's main line, played", tl(O.play)], ["Played and not played together", tl(O.all) + (O.games < 300 ? `. Too few matches to believe it yet (${O.games} of 300)` : "")], ["Profit at the prices really offered", (function (m) { return m && m.n ? "100 on each of " + m.n + " played picks with a recorded price (average " + Number(m.odds).toFixed(2) + ") brought back " + Number(m.back).toFixed(1) + " ±" + Number(m.se).toFixed(1) + (m.games < 300 ? ". Too few games to believe it yet (" + m.games + " of 300)." : ".") : "no played pick with a recorded price yet"; })(O.money)]);
+  const R = F.real; if (R) { const w = (x) => ["Normal", "Hard", "Strong"].map((n) => n + ": " + tl(x && x[n])).join("; "); out.push(["Every match with recorded lines, worked out again", `${R.games.toLocaleString()} matches in ${R.days} days` + (R.games < 300 ? `. Too few to believe it yet (${R.games} of 300)` : "")]); if (R.first) out.push(["At the bookmaker's first line", w(R.first)]); if (R.last) out.push(["At the bookmaker's last line", w(R.last)]); }
   if (H) out.push(["Honest win chance", H.state === "LIVE" ? `LIVE since ${date(H.live)}: the shown chances and grades are the honest ones` : `TESTING itself: ${(H.needs || []).join("; ")}. It goes live by itself when it passes; until then the shown chance is the model's own`]);
   return out;
 }

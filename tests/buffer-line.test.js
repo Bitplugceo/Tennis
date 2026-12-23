@@ -52,6 +52,8 @@ const ok = (name, c, extra) => { if (c) pass++; else { fail++; console.log("  FA
       const shown = rows.find((r) => r.marketKey === "tg"), mainRow = rowsMain.find((r) => r.marketKey === "tg"), moved = shown !== mainRow;
       if (typeof tnV2ApplyRules === "function") tnV2ApplyRules(rows, rowsMain, { name: "Test League" }); else { tnApplyPredMode(rows); tnLeaguePauseRows(rows, { name: "Test League" }); }
       out.f = { moved, shown: shown.pick, ledger: mainRow.pick };
+      /* the meetings decide in totals only: the same two against a handicap are shown and stop nothing */
+      const two = tnApplyPredMode([{ marketKey: "tg", side: "OVER", line: 90.5, pick: "OVER 90.5", grade: "A" }, { marketKey: "gh", side: "A", line: -90.5, pick: "A -90.5", grade: "A" }]); out.h = two.map((r) => [r.pick, r.h2hQ.status, r.reason]);
     } finally { AppState.h2h = keepH; if (keepMode === null) localStorage.removeItem("TN_PRED_MODE_V1"); else localStorage.setItem("TN_PRED_MODE_V1", keepMode); }
     return out;
   });
@@ -65,6 +67,7 @@ const ok = (name, c, extra) => { if (c) pass++; else { fail++; console.log("  FA
   ok("a .5 main line stays, whatever else is listed", R.w3[1].startsWith("UNDER " + R.w3[0] + " -"), JSON.stringify(R.w3));
   ok("a typed whole number follows the same rule", R.w4[1] === "UNDER " + (R.w4[0] + 0.5) && R.w4[2] === R.w4[0] + 0.5, JSON.stringify(R.w4));
   ok("a whole-number handicap: half a game more for the side that is picked", Object.values(R.gh).every(([b4, s, ln, pk]) => { const [side, was] = b4.split(" "); return side === s && ln === Number(was) + (s === "A" ? 0.5 : -0.5) && /\.5$/.test(pk); }) && new Set(Object.values(R.gh).map((x) => x[1])).size === 2, JSON.stringify(R.gh));
+  ok("the meetings stop a total and are only shown for a handicap", R.h[0][0] === "NO PLAY" && R.h[0][1] === "FAIL" && R.h[1][0] === "A -90.5" && R.h[1][1] === "FAIL" && /only shown/.test(R.h[1][2]), JSON.stringify(R.h));
   ok("Hard mode H2H veto reaches the ledger's main-line row too", R.f && R.f.shown === "NO PLAY" && R.f.ledger === "NO PLAY", JSON.stringify(R.f));
   ok("no page errors", errors.length === 0, errors.join(" | "));
   await browser.close();
