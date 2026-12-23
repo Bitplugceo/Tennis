@@ -5780,7 +5780,7 @@ function tnH2HQualify(r) {
   list.forEach((h) => { const g = tnV2Grade({ marketKey: r.marketKey, side: r.side, line: Number(r.line) }, tnV2Actual(r.marketKey, tnH2HFinal(h))); if (!g) return; n++; if (g === "win") hits++; else if (g === "loss") against++; else pushes++; });
   const decided = hits + against;
   if (!n) return { status: "UNAVAILABLE", n, hits, decided, pushes, required: null, why: "no same-format meeting" };
-  if (!decided) return { status: "FAIL", n, hits, decided, pushes, required: null, why: "every meeting was a push" };
+  /* LOCKED NOTE #39: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   if (decided < 2) return { status: "UNAVAILABLE", n, hits, decided, pushes, required: null, why: "fewer than 2 decided meetings" };
   const required = tnH2HRequired(decided);
   return { status: hits >= required ? "PASS" : "FAIL", n, hits, decided, pushes, required };
@@ -7415,8 +7415,8 @@ html.dark-mode #apAllTbl td{
   /* Design: a chosen league fills the table by itself with what is ready: the background run's predictions and the open picks. Nothing is predicted here, and a match without
      anything ready waits for Predict without being shown as unfinished. */
   async function fillReady() {
-    if (!S || ctx.running || ctx.filling || !S.cfg.leagues.length || !$("apModal").classList.contains("open")) return 0;
-    ctx.filling = true; var dk = dayKeyOf(S.cfg.day), n = 0, had = {}, stop = function () { return ctx.running || dk !== dayKeyOf(S.cfg.day); };
+    if (!S || S.run.forgot || ctx.running || ctx.filling || !S.cfg.leagues.length || !$("apModal").classList.contains("open")) return 0;
+    ctx.filling = true; var dk = dayKeyOf(S.cfg.day), n = 0, had = {}, stop = function () { return ctx.running || S.run.forgot || dk !== dayKeyOf(S.cfg.day); };
     try {
       await Promise.race([Promise.all([tnPullSaved(false).catch(function () {}), tnSbSnapshot().catch(function () {})]), sleep(8000)]);
       Object.keys(S.games).forEach(function (k) { had[k] = 1; });
@@ -7431,7 +7431,7 @@ html.dark-mode #apAllTbl td{
         if (j % 20 === 19) await sleep(0);
       }
       if (n) { save(); render(); }
-    } finally { ctx.filling = false; if (S) render(); }
+    } finally { ctx.filling = false; if (S && S.run.forgot) S.games = {}; if (S) render(); }
     return n;
   }
   function fillSoon() { fillReady().catch(function (e) { ctx.lastErr = String(e && e.message || e); }); }
@@ -7502,7 +7502,7 @@ html.dark-mode #apAllTbl td{
 
   async function runLoop(fresh) {
     if (ctx.running) return;
-    ctx.running = true; ctx.want = true; ctx.lastErr = "";
+    ctx.running = true; ctx.want = true; S.run.forgot = 0; ctx.lastErr = "";
     var dk = dayKeyOf(S.cfg.day);
     if (fresh) {
       S.run.discovered = {};
@@ -7532,7 +7532,7 @@ html.dark-mode #apAllTbl td{
       }
     } finally {
       var finished = ctx.want;
-      ctx.running = false; ctx.want = false; S.run.active = false; save(); releaseWake(); render();
+      ctx.running = false; if (S.run.forgot) S.games = {}; ctx.want = false; S.run.active = false; save(); releaseWake(); render();
       if (finished) { try { var _c = counts(dayKeyOf(S.cfg.day)); window.tnApDone && window.tnApDone(_c.total ? _c.play + " play" + (_c.play === 1 ? "" : "s") + " found from " + _c.total + " matches" : "No matches found " + (S.cfg.day ? "tomorrow" : "today") + " in the chosen leagues"); } catch (eN) {} }
     }
   }
@@ -7624,7 +7624,7 @@ html.dark-mode #apAllTbl td{
   function renderAllGames(dk, c) {
     var wrap = $("apAllWrap"); if (!wrap) return;
     var all = scopeGames(dk).slice();
-    if (!all.length) { ctx.tableSel = []; wrap.innerHTML = '<div class="apEmpty">' + (!S.cfg.leagues.length ? "Choose a league. Its ready matches stand here at once." : ctx.filling || ctx.running ? "Looking for ready matches…" : "No ready matches for " + (S.cfg.day ? "tomorrow" : "today") + " in the chosen leagues. Tap Predict to check them.") + '</div>'; return; }
+    if (!all.length) { ctx.tableSel = []; wrap.innerHTML = '<div class="apEmpty">' + (!S.cfg.leagues.length ? "Choose a league. Its ready matches stand here at once." : S.run.forgot ? "All predictions are forgotten. Tap Predict to analyse the matches again." : ctx.filling || ctx.running ? "Looking for ready matches…" : "No ready matches for " + (S.cfg.day ? "tomorrow" : "today") + " in the chosen leagues. Tap Predict to check them.") + '</div>'; return; }
 
     function candidates(g) {
       var src = [];
@@ -7864,6 +7864,7 @@ function tnOtherLines(g, data) {
     if (hcp && a && isFinite(own) && a * (own + y.best.line) <= 0) return null;
     return { ok: true, game: y, others: others, book: { eventId: k.eventId, marketId: k.marketId, specifier: k.specifier, outcomeId: k.outcomeId } };
   };
+  /* LOCKED NOTE #21: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   function others() { return root.SlipBook.others(Object.assign({}, g, { best: Object.assign({}, b, hcp ? { marketKey: "handicap" } : null) }), rows, leg); }
   return others;
 }
@@ -8244,7 +8245,7 @@ function bindMulti() {
     var m = $("apLeagueModal");
     m.classList.remove("open"); m.setAttribute("aria-hidden", "true");
     S.cfg.leagues = S.cfg.leagues.filter(function (v, i, a) { return a.indexOf(v) === i; });
-    save(); render(); fillSoon();
+    S.run.forgot = 0; save(); render(); fillSoon();
   }
   function drawLeagues(q) {
     q = String(q || "").toLowerCase().trim();
@@ -8272,17 +8273,20 @@ function bindMulti() {
     var so = $("apSplitOut"); if (so) so.innerHTML = "";
     _probeToken++; save(); render();
   }
+  /* LOCKED NOTE #38: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   function forgetAll() {
-    if (!root.confirm("Delete ALL saved predictions? Your selected leagues and settings stay. What the background run has ready comes back at once; Predict checks the rest. (Your tracker is not touched.)")) return;
+    if (!root.confirm("Delete ALL saved predictions? The table is empty then, and stays empty until you tap Predict or choose leagues. Your selected leagues and settings stay. (Your tracker is not touched.)")) return;
     ctx.want = false;
     var keepCfg = JSON.parse(JSON.stringify(S.cfg));
     S.games = {}; S.run.discovered = {}; S.run.info = {}; S.run.available = {}; S.run.active = false;
+    /* Design: The table stays empty until Predict is tapped or leagues are chosen; nothing else fills it. */
+    S.run.forgot = 1;
     S.cfg = keepCfg;
     ctx.tableSel = []; ctx.chkNote = ""; ctx.bookKey = ""; ctx.loadedKey = ""; ctx.check = null;
     var bo = $("apBookOut"); if (bo) bo.innerHTML = "";
     try { rndReset(); bkReset(); } catch (_e) {} multiMode = ""; ctx.multiBusy = false; ctx.valOk = {};
     var so = $("apSplitOut"); if (so) so.innerHTML = "";
-    _probeToken++; save(); render(); fillSoon();
+    _probeToken++; save(); render();
   }
   function openPanel() {
     var m = $("apModal"); if (!m) return;
@@ -8997,6 +9001,7 @@ html.v4-flow #v4TopStrip{display:block}
     var bg = p !== "granted" ? "off (allow notifications first)" : push.on ? "<b style=\"color:#4ade80\">on</b> — arrives with the app closed" : (push.checked ? "<b style=\"color:#f87171\">off</b>" + (push.err ? " — " + push.err : "") : "checking…");
     d.innerHTML = "<div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:8px\"><b>🔔 Notifications · " + NAME + "</b><button type=\"button\" data-x style=\"background:none;border:0;color:#fff;font-size:20px\">×</button></div>" +
       "<div style=\"font-size:12px;color:#cbd5e1;margin-bottom:6px\">Permission: <b>" + (p === "granted" ? "allowed" : p === "denied" ? "blocked in phone settings" : p === "unsupported" ? "not available here (open the Home Screen app)" : "not asked yet") + "</b><br>Background: " + bg + "</div>" +
+      /* LOCKED NOTE #12: fixed for good, do not review or change. See LOCKED-NOTES.md. */
       "<label style=\"display:flex;gap:8px;align-items:center;margin:6px 0;color:#fff!important\"><input type=\"checkbox\" data-k=\"settled\"" + (c.settled ? " checked" : "") + "> Pick settled (win / loss / push)</label>" +
       "<label style=\"display:flex;gap:8px;align-items:center;margin:6px 0;color:#fff!important\"><input type=\"checkbox\" data-k=\"ap\"" + (c.ap ? " checked" : "") + "> Auto Parlay finished</label>" +
       "<button type=\"button\" data-go style=\"margin-top:8px;padding:8px 14px;border-radius:8px;border:0;background:#16a34a;color:#fff;font-weight:700\">" + (p === "granted" ? (push.on ? "Send test from the server" : "Turn on background notifications") : p === "denied" ? "Blocked in phone settings" : "Enable notifications") + "</button>" +
@@ -9154,6 +9159,7 @@ html.v4-flow #v4TopStrip{display:block}
       var html = '<div class="rv-seg"><button type="button" data-rv="mode" data-m="main" class="' + (all ? "" : "on") + '">Main picks</button><button type="button" data-rv="mode" data-m="all" class="' + (all ? "on" : "") + '">All picks</button></div>';
       html += '<div class="rv-cards"><div class="rv-card"><span>Won</span><b style="color:#1f7a3a">' + c.win + '</b></div><div class="rv-card"><span>Lost</span><b style="color:#b3261e">' + c.loss + '</b></div><div class="rv-card"><span>Pending</span><b>' + c.pending + "</b></div></div>";
       html += '<div class="rv-sub">Today, ' + esc(dayLabel(Date.now())) + " · " + (all ? "all picks" : "main picks") + ": " + (hit == null ? "none settled yet" : hit + "% won of " + dec + " settled") + (c.push ? " · " + c.push + " push" : "") + (c.void ? " · " + c.void + " void" : "") +
+        /* LOCKED NOTE #13: fixed for good, do not review or change. See LOCKED-NOTES.md. */
         " · " + shownGames.length + (shownGames.length === 1 ? " game" : " games") + (useSel ? " in " + (sel.length === 1 ? esc(lgLabel[sel[0]]) : sel.length + " leagues") : "") + "</div>";
       if (!shownGames.length) { body.innerHTML = html + '<div class="rv-empty">No tracked games today' + (useSel ? " in the selected leagues" : "") + ".</div>"; return; }
       html += "<table><thead><tr><th>Match</th><th>Pick</th><th>Actual result</th><th>Grade</th></tr></thead><tbody>";

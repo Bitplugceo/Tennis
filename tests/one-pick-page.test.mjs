@@ -67,8 +67,12 @@ ok("a handicap is written from the picked side", h[0] === "Alpha -4.5|-4.5|-3.5|
 ok("the older copy changes nothing, the newer one does", await page.evaluate(() => { const p = Object.assign({}, g_tracker.picks[0], { movedAt: 100 }), old = tnOnePick.take(p, Object.assign({}, p, { movedAt: 50, line: 20.5 })), now = tnOnePick.take(p, Object.assign({}, p, { movedAt: 200, line: 23.5, pick: "OVER 23.5" })); return old === false && now === true && p.line === 23.5 && p.pick === "OVER 23.5"; }));
 const gone = await page.evaluate(() => { const keep = JSON.stringify(g_tracker.picks[0]), p = g_tracker.picks[0], out = []; Object.assign(p, { nowOff: true, nowLine: 24.5, eventDate: Date.now() - 6e4, synced: false }); out.push(tnApplyWorkerRow(p, { status: "win", actual: 25 }, 1)); tnOnePick.follow(); out.push(g_tracker.picks.length); p.synced = true; tnOnePick.follow(); out.push(g_tracker.picks.length); g_tracker.picks = [JSON.parse(keep)]; return out; }); ok("NO PLAY when the match starts: it goes out and never counts", gone.join() === "false,1,0", gone);
 
-/* 4. forget everything: what is ready comes back */
+/* 4. forget everything: the table stays empty until leagues are chosen or Predict is tapped */
 await page.evaluate(() => { T.book(22.5, 0); T.save(22.5, "OVER", true, 0.62, 0.1); window.confirm = () => true; document.getElementById("apForget").click(); });
+const held = async () => page.evaluate(async () => { const out = [], look = (w) => { const W = document.getElementById("apAllWrap"); out.push([w, W.querySelectorAll("tbody tr").length, /All predictions are forgotten/.test(W.textContent)]); }, rest = (ms) => new Promise((r) => setTimeout(r, ms)); look("at once"); await rest(1500); look("later");
+  document.getElementById("apClose").click(); document.getElementById("trackerAutoParlayBtn").click(); await rest(900); look("opened again"); const was = engineRule.mode(); engineRule.setMode(was === "hard" ? "normal" : "hard"); await rest(500); engineRule.setMode(was); await rest(900); look("mode changed"); return out; });
+const empty = await held(); ok("after forgetting, the table is empty and nothing fills it by itself", empty.every((x) => x[1] === 0 && x[2] === true), empty);
+await page.evaluate(() => document.getElementById("apLeagueDone").click());
 for (let i = 0; i < 40; i++) { await page.waitForTimeout(200); t = await page.evaluate(() => document.getElementById("apAllWrap").textContent); if (/OVER 22\.5/.test(t)) break; }
-ok("after forgetting, the ready matches stand there again", /OVER 22\.5/.test(t), t); ok("no page errors", errors.length === 0, errors.slice(0, 3));
+ok("leagues chosen again bring the ready matches", /OVER 22\.5/.test(t), t); ok("no page errors", errors.length === 0, errors.slice(0, 3));
 await browser.close(); console.log((fail ? "FAIL" : "PASS") + " tennis one pick, moving lines: " + pass + " passed, " + fail + " failed"); process.exit(fail ? 1 : 0);

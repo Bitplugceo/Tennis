@@ -18,5 +18,10 @@ const R = await page.evaluate(() => {
   return M.map(([k, line, sides]) => { const all = run(k, line, 6, 6, 6), a = run(k, line, 6, 5, 6), b = run(k, line, 6, 6, 5); return [k, all === true, count(k), run(k, line, 5, 6, 6) === false, a === !/A/.test(sides), b === !/B/.test(sides), run(k, line, null, 6, 6) === true, run(k, line, null, 0, 0) === false]; });
 });
 for (const [k, all, n, met, a, b, never, no] of R) { ok(k + ": six of ten everywhere, the pick stays", all, all); ok(k + ": ten meetings are read", n === 10, n); ok(k + ": the meetings stop it at five of ten", met); ok(k + ": the form of the right teams stops it at five of ten", a && b, [a, b]); ok(k + ": without meetings the form decides alone", never && no, [never, no]); }
+/* meetings that all ended exactly on the line say nothing: they are never called a FAIL, and the form decides alone */
+const P = await page.evaluate(() => { const m = (a, b) => ({ m: { sets: [[a, b], [a, b]] }, home: true, won: a > b ? 2 : 0, lost: a > b ? 0 : 2, own: 2 * a, oppG: 2 * b, total: 2 * (a + b), mtb: false }), ten = (x) => Array.from({ length: 10 }, () => x);
+  const keep = (g) => { AppState.h2h = ten(m(6, 4)); AppState.hist = { A: ten(g ? m(7, 6) : m(6, 1)), B: ten(g ? m(6, 7) : m(1, 6)) }; return tnApplyPredMode([{ marketKey: "tg", side: "OVER", line: 20, pick: "OVER 20", grade: "A" }])[0].pick !== "NO PLAY"; };
+  const a = keep(true), b = keep(false), q = tnH2HQualify({ marketKey: "tg", side: "OVER", line: 20 }); return [[q.status + " " + q.pushes, a, b]]; });
+ok("ten meetings on the line are no FAIL and the form decides alone", P.every((x) => !/FAIL/.test(x[0]) && x[1] === true && x[2] === false), P);
 ok("every market of the engine was looked at", R.length === 7, R.length); ok("no page errors", errors.length === 0, errors.slice(0, 3)); await browser.close();
 console.log((fail ? "FAIL" : "PASS") + " meetings in every market: " + pass + " passed, " + fail + " failed"); process.exit(fail ? 1 : 0);

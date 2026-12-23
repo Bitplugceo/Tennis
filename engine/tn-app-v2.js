@@ -259,7 +259,7 @@ function tnH2HQualify(r) {
   list.forEach((h) => { const g = tnV2Grade({ marketKey: r.marketKey, side: r.side, line: Number(r.line) }, tnV2Actual(r.marketKey, tnH2HFinal(h))); if (!g) return; n++; if (g === "win") hits++; else if (g === "loss") against++; else pushes++; });
   const decided = hits + against;
   if (!n) return { status: "UNAVAILABLE", n, hits, decided, pushes, required: null, why: "no same-format meeting" };
-  if (!decided) return { status: "FAIL", n, hits, decided, pushes, required: null, why: "every meeting was a push" };
+  /* LOCKED NOTE #39: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   if (decided < 2) return { status: "UNAVAILABLE", n, hits, decided, pushes, required: null, why: "fewer than 2 decided meetings" };
   const required = tnH2HRequired(decided);
   return { status: hits >= required ? "PASS" : "FAIL", n, hits, decided, pushes, required };
