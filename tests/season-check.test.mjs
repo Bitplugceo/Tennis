@@ -1,0 +1,9 @@
+/* Stored tennis matches against a second source: names in any order and with accents, players the other way round, a wrong set is noticed. */
+import { samePerson, espnMatches, hold } from "../tools/season-check.mjs"; let pass = 0, fail = 0; const ok = (n, c, x) => { if (c) pass++; else { fail++; console.log("  FAIL " + n + " " + JSON.stringify(x)); } };
+ok("names", samePerson("Sinner, Jannik", "Jannik Sinner") && samePerson("Báez, Sebastián", "Sebastian Baez") && samePerson("Davidovich Fokina, Alejandro", "Alejandro Davidovich Fokina") && !samePerson("Zverev, Mischa", "Alexander Zverev") && !samePerson("", "Alexander Zverev") && !samePerson("Zverev", "Alexander Zverev"));
+const C = (a, b, s, done = true) => ({ date: "2025-05-01T12:00Z", status: { type: { completed: done } }, competitors: [{ athlete: { displayName: a }, linescores: s.map((x) => ({ value: x[0] })) }, { athlete: { displayName: b }, linescores: s.map((x) => ({ value: x[1] })) }] });
+const L = espnMatches({ events: [{ groupings: [{ competitions: [C("Jannik Sinner", "Carlos Alcaraz", [[6, 4], [3, 6], [7, 6]]), C("A Bcd", "E Fgh", [[1, 0]], false)] }] }] }); ok("finished matches only", L.length === 1 && L[0].sets.length === 3, L);
+const t = Date.UTC(2025, 4, 1, 12) / 1000, row = (A, B, at = t) => [1, at, 1, 5, 6, A, B, 0];
+ok("the same", hold(row([6, 3, 7], [4, 6, 6]), "Sinner, Jannik", "Alcaraz, Carlos", L) === "same"); ok("turned round", hold(row([4, 6, 6], [6, 3, 7]), "Alcaraz, Carlos", "Sinner, Jannik", L) === "same");
+ok("another score", hold(row([6, 3, 7], [4, 6, 5]), "Sinner, Jannik", "Alcaraz, Carlos", L) === "different"); ok("another day, another match", hold(row([6, 3, 7], [4, 6, 6], t + 5 * 86400), "Sinner, Jannik", "Alcaraz, Carlos", L) === "not found");
+console.log((fail ? "FAIL" : "PASS") + " second source: " + pass + " passed, " + fail + " failed"); process.exit(fail ? 1 : 0);

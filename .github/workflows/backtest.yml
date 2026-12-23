@@ -26,7 +26,7 @@ permissions:
 
 concurrency:
   # runs that only read may stand beside each other, runs that store wait for each other
-  group: backtest-${{ (github.event.inputs.mode == 'dry' || contains(fromJSON('["fit","look","duel","shuffle","own","room","seen","rate"]'), github.event.inputs.what)) && github.run_id || 'store' }}
+  group: backtest-${{ (github.event.inputs.mode == 'dry' || contains(fromJSON('["fit","look","duel","shuffle","own","room","seen","second","rate"]'), github.event.inputs.what)) && github.run_id || 'store' }}
   cancel-in-progress: false
 
 jobs:
@@ -74,6 +74,9 @@ jobs:
         env:
           OTHER: ${{ github.event.inputs.other }}
         run: node tools/ratings-duel.mjs "--old=$OTHER"
+      - name: Random stored matches against a second source (only reads)
+        if: ${{ env.WHAT == 'second' }}
+        run: node tools/season-check.mjs
       - name: What the line recorder has waiting (only reads)
         if: ${{ env.WHAT == 'seen' }}
         run: node tools/lines-job.mjs
