@@ -273,18 +273,18 @@ process.env.TZ = "Africa/Lagos"; /* the app counts its days on Lagos time, so th
   const r4 = await page.evaluate(() => {
     const mk = (sG, sS, n) => { const L = []; for (let i = 0; i < n; i++) { const aWins = i % 10 < 7;
       L.push({ eventId: "t" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "gh", line: -0.5 }],
-        windows: { 10: [{ k: "gh", s1: sG, push: 0 }], s10: [{ k: "gh", s1: sS, push: 0 }] } }); } return L; };
+        windows: { p10: [{ k: "gh", s1: sG, push: 0 }], s10: [{ k: "gh", s1: sS, push: 0 }] } }); } return L; };
     const run = (L) => { localStorage.setItem("TN_V2_LEDGER", JSON.stringify(L)); const w = tnV2PickWindow(), rep = tnV2LedgerReport(); localStorage.removeItem("TN_V2_LEDGER"); return { w, rep }; };
     return { better: run(mk(0.55, 0.69, 400)), /* 400: clearly above the 2.77 x match-clustered standard error bar */ worse: run(mk(0.69, 0.9, 220)), few: run(mk(0.55, 0.69, 150)) };
   });
   ok(r4.better.w.window === 10 && r4.better.w.use === "s10" && r4.better.w.paired.s10.n === 400 && r4.better.w.paired.s10.passes, "learner switches to serve & return when it is clearly better on the same matches: " + JSON.stringify(r4.better.w.paired.s10));
-  ok(r4.worse.w.use === "10" && r4.few.w.use === "10" && /150 of 200/.test(r4.few.w.why), "learner keeps the default when the candidate is worse or has too few: " + r4.worse.w.why + " | " + r4.few.w.why);
+  ok(r4.worse.w.use === "p10" && r4.few.w.use === "p10" && /150 of 200/.test(r4.few.w.why), "learner keeps the default when the candidate is worse or has too few: " + r4.worse.w.why + " | " + r4.few.w.why);
   ok(r4.better.rep.length === 2 && r4.better.rep.every((r) => r.n === 400 && !("bookN" in r)), "report has a row per model, without a bookmaker baseline");
   /* noise must not switch: the candidate is the default plus +-1.2 pt noise that does not depend on the result */
   const r4n = await page.evaluate(() => { const L = []; for (let i = 0; i < 400; i++) { const aWins = i % 10 < 7; const j = (i * 7919) % 13 / 1000;
-      L.push({ eventId: "n" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "gh", line: -0.5 }], windows: { 10: [{ k: "gh", s1: 0.69, push: 0 }], r10: [{ k: "gh", s1: 0.69 + (((i * 2654435761) >>> 0) % 1000 < 500 ? 1 : -1) * j, push: 0 }] } }); }
+      L.push({ eventId: "n" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "gh", line: -0.5 }], windows: { p10: [{ k: "gh", s1: 0.69, push: 0 }], r10: [{ k: "gh", s1: 0.69 + (((i * 2654435761) >>> 0) % 1000 < 500 ? 1 : -1) * j, push: 0 }] } }); }
     localStorage.setItem("TN_V2_LEDGER", JSON.stringify(L)); const w = tnV2PickWindow(); localStorage.removeItem("TN_V2_LEDGER"); return w; });
-  ok(r4n.use === "10" && r4n.paired.r10.n === 400 && !r4n.paired.r10.passes, "a tiny lucky gain within the noise does not switch the model: " + JSON.stringify(r4n.paired.r10));
+  ok(r4n.use === "p10" && r4n.paired.r10.n === 400 && !r4n.paired.r10.passes, "a tiny lucky gain within the noise does not switch the model: " + JSON.stringify(r4n.paired.r10));
   /* audit fixes: strength in share units converted exactly; 7 matches is enough; surface and recency candidates */
   const au = await page.evaluate(() => { const keep = { h: AppState.hist, hf: AppState.histFull, r: AppState.ratings, h2: AppState.h2h, sv: AppState.serve };
     const D = 864e5, now = Date.now(), mk = (gW, gL, i, surface, ground) => ({ gW, gL, t: now - (i + 1) * 20 * D, home: true, m: { id: "x" + i, surface, ground } });
@@ -347,7 +347,7 @@ process.env.TZ = "Africa/Lagos"; /* the app counts its days on Lagos time, so th
   ok(JSON.stringify(up.P) === JSON.stringify([0.5, 4, 16]) && JSON.stringify(up.P0) === JSON.stringify([0.35, 4, 8]), "backtest constants: in-bounds values used, an out-of-bounds one falls back, none = starting values: " + JSON.stringify([up.P, up.P0]));
   ok(up.cal.ok && Math.abs(up.ident[0] - up.ident[1]) < 1e-5, JSON.stringify([up.cal, up.ident]) + " calibration: side probabilities, push and edge recomputed with evaluateMarket's formula; identity calibration changes nothing (beyond the distribution's truncated mass, about 1e-6)");
   ok(up.platt && Math.abs(up.platt.a - 0.5) < 0.2 && Math.abs(up.platt.b - 0.5) < 0.2, "calibration fit recovers a known logistic: " + JSON.stringify(up.platt));
-  ok(up.blend.keys === 8 && Math.abs(up.blend.sum - 1) < 1e-9, "blend: weights over the default and the 7 other models sum to 1: " + JSON.stringify(up.blend));
+  ok(up.blend.keys === 9 && Math.abs(up.blend.sum - 1) < 1e-9, "blend: weights over the default and the 8 other models sum to 1: " + JSON.stringify(up.blend));
   ok(up.cb && up.cb.report && Object.keys(up.cb.use).length === 0, "calibration is not used without 200 settled predictions");
   ok(up.dog && Number.isFinite(up.dog.n) && up.dog.dog <= up.dog.n, "underdog check counts handicap picks: " + JSON.stringify(up.dog));
   console.log("run time", res.ms.toFixed(0), "ms");

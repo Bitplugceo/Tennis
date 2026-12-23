@@ -38,6 +38,8 @@ function serve() {
   await page.goto(`http://127.0.0.1:${port}/index.html`); await page.waitForTimeout(4000);
   { const ms = await page.evaluate(() => (window.appSettings ? window.appSettings.loadForShadow() : { ok: false, mode: "hard", error: "no appSettings" })).catch((e) => ({ ok: false, mode: "hard", error: String(e && e.message || e) }));
     console.log("Prediction mode saved by the app: " + ms.mode + (ms.ok ? "" : " (default; " + ms.error + ")")); }
+  /* the player ratings of the day; without them a match is predicted from the last ten matches, so they are asked for until they are there */
+  console.log("Player ratings: " + await page.evaluate(async () => { for (let i = 0; i < 3 && !tnForm.state.file; i++) await tnForm.pull(true); const F = tnForm.state.file; return F ? Object.keys(F.p).length + " players, made " + new Date(F.at).toISOString().slice(0, 16) : "not loaded (" + tnForm.state.error + ")"; }).catch((e) => "not loaded (" + String((e && e.message) || e).slice(0, 120) + ")"));
   const out = [], slates = []; let left = MAX;
   for (const day of [0, 1]) {
     if (left <= 0) break;

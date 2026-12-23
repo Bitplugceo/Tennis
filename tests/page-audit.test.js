@@ -50,12 +50,12 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
   const r3 = await page.evaluate(() => {
     const mk = (sG, sS, n, per) => { const L = []; for (let i = 0; i < n; i++) { const aWins = i % 10 < 7;
       L.push({ eventId: "t" + Math.floor(i / (per || 1)), start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "gh", line: -0.5, fair1: 0.6 }],
-        windows: { 10: [{ k: "gh", s1: sG, push: 0 }], s10: [{ k: "gh", s1: sS, push: 0 }] } }); } return L; };
+        windows: { p10: [{ k: "gh", s1: sG, push: 0 }], s10: [{ k: "gh", s1: sS, push: 0 }] } }); } return L; };
     const run = (L) => { localStorage.setItem(TN_V2_LEDGER_KEY, JSON.stringify(L)); const w = tnV2PickWindow(); return w; };
     const out = { n220: run(mk(0.55, 0.69, 220)), n400: run(mk(0.55, 0.69, 400)) };
     localStorage.setItem(TN_V2_LEDGER_KEY, window.__keepLedger || "[]"); return out;
   });
-  ok(r3.n220.use === "10" && r3.n220.paired.s10.n === 220 && !r3.n220.paired.s10.passes && r3.n400.use === "s10", "the learner needs the clustered 2.77 SE bar: 220 rows keep the default, 400 switch (Issue 3): " + JSON.stringify([r3.n220.use, r3.n220.paired.s10, r3.n400.use]));
+  ok(r3.n220.use === "p10" && r3.n220.paired.s10.n === 220 && !r3.n220.paired.s10.passes && r3.n400.use === "s10", "the learner needs the clustered 2.77 SE bar: 220 rows keep the default, 400 switch (Issue 3): " + JSON.stringify([r3.n220.use, r3.n220.paired.s10, r3.n400.use]));
 
   /* Issue 4: no bookmaker price is left in the comparison: the model is scored on every settled line, against a coin flip */
   const r4 = await page.evaluate(() => {

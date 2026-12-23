@@ -2,7 +2,7 @@
    luck or collapse, keep being scored in the background while paused, and come back after earning trust.
    Run: node tests/league-trust.test.mjs */
 import { evaluateLeagues, leagueStats, wilson, leaguePaused, LEAGUE_TRUST_RULES as R } from "../worker/league-trust.js";
-import { leagueTrustPass, leagueTrustGet, trustRowsOfLedger } from "../worker/backend.js";
+import { sameFormula, leagueTrustPass, leagueTrustGet, trustRowsOfLedger } from "../worker/backend.js";
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL:", m); } };
 const DAY = 864e5, now = Date.parse("2026-12-19T12:00:00Z");
 const mk = (lg, pattern, t0, step) => pattern.split("").map((c, i) => ({ lg, t: t0 + i * (step || 3600e3), win: c === "W", play: true }));
@@ -48,4 +48,8 @@ const rows = {}; for (let i = 0; i < 24; i++) { const r = recOf(i, i % 4 === 0);
 store.set("tennis/v2/ledger/" + new Date(now - DAY).toISOString().slice(0, 10) + ".json", JSON.stringify({ rows }));
 const pr = await leagueTrustPass(env, now), got = await leagueTrustGet(env);
 ok(pr.rows === 24 && got.leagues["ATP Challenger Lima"] && got.leagues["ATP Challenger Lima"].state === "paused", "worker pass: 6/24 settled ledger picks -> league paused (" + JSON.stringify(pr) + ")");
+/* a new formula starts with a clean record, and a phone still open on the old app does not bring the old one back */
+{ const next = {}; for (let i = 100; i < 104; i++) next["sr:match:" + i] = Object.assign(recOf(i, true), { at: now - 3600e3, build: "new" }); const old = Object.assign(recOf(200, false), { at: now - 60e3, build: "old" }), first = Object.assign(recOf(201, false), { build: "old" });
+  store.set("tennis/v2/ledger/" + new Date(now - DAY).toISOString().slice(0, 10) + ".json", JSON.stringify({ rows: Object.assign({ a: old, b: first }, next) })); const p2 = await leagueTrustPass(env, now), g2 = await leagueTrustGet(env), L = g2.leagues["ATP Challenger Lima"];
+  ok((!L || L.state !== "paused") && p2.rows === 4 * tr.length / 2 && JSON.stringify(sameFormula([old, first, ...Object.values(next)]).mv) === '"new"', "a new formula is judged on its own predictions only (" + JSON.stringify([p2, L]) + ")"); }
 console.log("league trust tests: " + pass + " passed, " + fail + " failed"); if (fail) process.exit(1);

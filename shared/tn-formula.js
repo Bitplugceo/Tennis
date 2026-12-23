@@ -130,10 +130,15 @@ function fatigueModel(X, cal, sigR, fmt) {
   return { c: cal.c, d, n: el.n, p, pElo: el.p, load: { A: a, B: b } };
 }
 
-function candidates(X, cal, format) {
+/* the models in the order in which they may play: the player ratings, and the last ten matches where a player has no rating */
+const FIRST = ["p", ""];
+const plays = (cands) => FIRST.map((p) => p + CFG.window).find((k) => cands[k]);
+function candidates(X, cal, format, C) {
   const w = CFG.window, out = {}, tau = par(X, "tau"), sig = (st) => Math.sqrt(st.seD * st.seD + tau * tau);
   const pack = (st, src) => ({ st, c: cal.c, d: st.d, sigR: sig(st), n: [st.a.n, st.b.n], src: src || st.src });
   out[String(w)] = pack(strength(X, w, cal));
+  let rt = null; try { rt = rated(X, C); } catch (_e) { rt = null; }
+  if (rt) out["p" + w] = { c: rt.c, d: rt.d, sigR: rt.s, n: [rt.nA, rt.nB], src: `player ratings (${rt.nA} / ${rt.nB} matches since 2022)` };
   const sv = serveModel(X, cal);
   if (sv) out["s" + w] = { c: sv.c, d: sv.d, sigR: out[String(w)].sigR, n: sv.n, pts: { pA: sv.pA, pB: sv.pB }, serve: sv, src: `serve & return points, last ${w} (${sv.n[0]} / ${sv.n[1]} matches with statistics)` };
   const g = X.serve && X.serve.ground, fs = g ? surfaceKey(g.g || g.main) : "";
@@ -158,8 +163,46 @@ function distribution(cal, d, sigR, format) {
   return parts.length === 1 ? parts[0].d : Eng.mixDistributions(parts);
 }
 
+/* Design: Player ratings (23 Dec 2026). Every player carries a strength (in the logarithm of the share of games won), an extra for each kind of ground, and
+   a level: how much serving rules in this player's matches, which decides how many games they have. tools/ratings-core.mjs moves them on after every match
+   and tools/ratings-job.mjs hands them to the app. On 60,855 past matches they came nearer to the results than the last ten matches in all seven markets,
+   before July 2025 and since, for men and women, on hard ground, clay and grass. The numbers were found on the matches of April 2023 to June 2025. */
+const RATING = Object.freeze({
+  luck: 0.0713,     /* how much one best-of-three match differs by luck alone (variance) */
+  first: 2.01,      /* how unsure a new player's strength is */
+  grow: 0.00744,    /* how fast a strength becomes unsure again, per year */
+  surf: 0.00181, surfGrow: 0.000661,   /* the same for the extra of a kind of ground */
+  debut: -0.456,    /* a new player against the average of that kind of tournament */
+  cLuck: 1, cFirst: 0.05, cGrow: 0.01, cBase: 0.0441, /* the same for the level; cBase: how fast the level of a tour moves */
+  tau: 0.10,        /* spread of a single day beside what the ratings do not know (variance) */
+  win: -0.048,      /* how much the sets won count beside the games won */
+}), RATED = Object.freeze({ minN: 7, maxAgeDays: 4 }), YEAR = 86400 * 365;
+/* the version of the ratings: the app takes no ratings that were made with other numbers */
+const RATING_ID = (function () { let h = 2166136261, i; const s = JSON.stringify(RATING); for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return "r1." + (h >>> 0).toString(36); })();
+/* 0 hard ground and carpet, 1 clay, 2 grass, 3 not known */
+const groundKind = (key) => ({ hard: 0, carpet: 0, clay: 1, grass: 2 }[key] ?? 3);
+/* a player's uncertainty grows while they do not play. player: { m strength, v its variance, at (s), n matches, c level, cv, s: extra per ground, sv, sat } */
+function aged(x, t, k, C) { const R = C || RATING, y = Math.max(0, t - x.at) / YEAR, z = Math.max(0, t - x.sat[k]) / YEAR; return { v: x.v + R.grow * y, sv: x.sv[k] + R.surfGrow * z, cv: x.cv + R.cGrow * y }; }
+/* two players before their match: c level, x gap in the logarithm of games won, v how unsure x is. base: the level of this kind of tournament and ground */
+function meet(A, B, base, k, t, C) { const a = aged(A, t, k, C), b = aged(B, t, k, C); return { c: base + A.c + B.c, x: A.m + A.s[k] - B.m - B.s[k], v: a.v + a.sv + b.v + b.sv, cv: a.cv + b.cv, nA: A.n, nB: B.n, a, b }; }
+/* the same as the numbers every market is worked out from: c level, d gap, s how unsure d is */
+function rate(r, C) { const c = Math.max(-1, Math.min(3, r.c)), d = Eng.gapForShareLogit(c, r.x); return { c, d, s: Math.sqrt(r.v + (C || RATING).tau) / Math.max(0.2, Eng.shareSlope(c, d)), nA: r.nA, nB: r.nB, x: r.x, v: r.v }; }
+const r4 = (x) => Math.round(x * 1e4) / 1e4, r5 = (x) => Math.round(x * 1e5) / 1e5;
+/* a player as a short list, and back */
+const packPlayer = (x) => [r4(x.m), r5(x.v), Math.round(x.at), x.n, r4(x.c), r5(x.cv), ...x.s.map(r4), ...x.sv.map(r5), ...x.sat.map(Math.round)];
+function openPlayer(l) { return Array.isArray(l) && l.length === 18 && l.every((v) => Number.isFinite(Number(v))) ? { m: l[0], v: l[1], at: l[2], n: l[3], c: l[4], cv: l[5], s: l.slice(6, 10), sv: l.slice(10, 14), sat: l.slice(14, 18) } : null; }
+const baseKeys = (gender, cat, k, indoor) => [gender + "|" + cat + "|" + k + (indoor ? 8 : 0), gender + "|" + cat + "|" + k + 0, gender + "|" + k];
+/* X.form: { at (ms), id, base: { key: level }, A, B: the lists of both players } as the server sends it, X.C: the category numbers of the match (cat, gender) */
+function rated(X, C) {
+  const F = X.form; if (!F || !F.base || !C) return null; const now = X.now || Date.now(); if (F.id !== RATING_ID || !(now - Number(F.at) < RATED.maxAgeDays * 864e5)) return null;
+  const A = openPlayer(F.A), B = openPlayer(F.B); if (!A || !B || A.n < RATED.minN || B.n < RATED.minN) return null;
+  const g = X.serve && X.serve.ground, text = g ? g.g || g.main || "" : "", k = groundKind(surfaceKey(text)), sex = C.gender === "women" ? 2 : 1, base = baseKeys(sex, C.cat, k, /indoor/i.test(text)).map((q) => F.base[q]).find((v) => Number.isFinite(v)); if (base === undefined) return null;
+  return rate(meet(A, B, base, k, (X.fixture && Number(X.fixture.start) > 0 ? Number(X.fixture.start) : now) / 1000));
+}
+
 /* the version of the formula: any change of a setting or a rule gives another id */
-const MARK = "1", ID = (function () { let h = 2166136261, i; const s = JSON.stringify([MARK, CFG]); for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return MARK + "." + (h >>> 0).toString(36); })();
-return { ID, CFG, category, calibrate, format, par, share, strength, serveSide, serveModel, holdSide, holdModel, eloModel, gapForWin, surfaceElo, load, fatigueModel, candidates, distribution, surfaceKey };
+/* 1: the last ten matches; 2: 23 Dec 2026, the player ratings */
+const MARK = "2", ID = (function () { let h = 2166136261, i; const s = JSON.stringify([MARK, CFG, RATING, RATED]); for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return MARK + "." + (h >>> 0).toString(36); })();
+return { ID, RATING_ID, RATING, RATED, groundKind, aged, meet, rate, packPlayer, openPlayer, baseKeys, rated, CFG, category, calibrate, format, par, share, strength, serveSide, serveModel, holdSide, holdModel, eloModel, gapForWin, surfaceElo, load, fatigueModel, candidates, plays, distribution, surfaceKey };
 });
 /* === TN-FORMULA END === */

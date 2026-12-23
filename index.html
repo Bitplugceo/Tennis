@@ -3079,7 +3079,8 @@ body.dark-mode .tracker-analytics-section-head {
 <script>
 "use strict";
 function isFiniteVal(v) { if (typeof v === "number") return Number.isFinite(v); if (typeof v === "string") return v.trim() !== "" && Number.isFinite(Number(v)); return false; }
-const TN_BUILD = "tn-engine-v2.1.0-sportybet-20261217";
+/* the version of the formula, set when it is loaded (engine/tn-app-v2.js) */
+let TN_BUILD = "";
 const TN_WORKER_URL = "https://thebetceo-tennis.dianatiaseca6.workers.dev";
 /* Design: Today's Cloudflare count is a tiny "N/100k" at the top right of the debug page. */
 let g_tnUsage = null, g_tnUsageAt = 0, g_tnUsageTimer = null;
@@ -3613,7 +3614,7 @@ async function onFixtureSelect() {
    loading, Run is remembered and predicts the moment they are in, so it never has to be pressed twice. */
 let g_tnLoad = null, g_tnRunQueued = 0;
 const TN_RUN_NOTE_MS = 12000;
-function tnTrackLoad(f, load) { g_tnLoad = { f, load }; const done = () => { if (g_tnLoad && g_tnLoad.load === load) g_tnLoad = null; }; load.then(done, done); }
+function tnTrackLoad(f, first) { const load = Promise.all([first, tnForm.ready()]); g_tnLoad = { f, load }; const done = () => { if (g_tnLoad && g_tnLoad.load === load) g_tnLoad = null; }; load.then(done, done); }
 function tnRequestRun() {
   const f = AppState.fixture, id = ++g_tnRunQueued, lg = curLeague();
   if (f && !g_tnLoad && !AppState.lastFetch && !tnStartedNow(f)) tnTrackLoad(f, withErrorBoundary(fetchStats, "fetchStats_runRetry")());
@@ -5223,10 +5224,15 @@ function fatigueModel(X, cal, sigR, fmt) {
   return { c: cal.c, d, n: el.n, p, pElo: el.p, load: { A: a, B: b } };
 }
 
-function candidates(X, cal, format) {
+/* the models in the order in which they may play: the player ratings, and the last ten matches where a player has no rating */
+const FIRST = ["p", ""];
+const plays = (cands) => FIRST.map((p) => p + CFG.window).find((k) => cands[k]);
+function candidates(X, cal, format, C) {
   const w = CFG.window, out = {}, tau = par(X, "tau"), sig = (st) => Math.sqrt(st.seD * st.seD + tau * tau);
   const pack = (st, src) => ({ st, c: cal.c, d: st.d, sigR: sig(st), n: [st.a.n, st.b.n], src: src || st.src });
   out[String(w)] = pack(strength(X, w, cal));
+  let rt = null; try { rt = rated(X, C); } catch (_e) { rt = null; }
+  if (rt) out["p" + w] = { c: rt.c, d: rt.d, sigR: rt.s, n: [rt.nA, rt.nB], src: `player ratings (${rt.nA} / ${rt.nB} matches since 2022)` };
   const sv = serveModel(X, cal);
   if (sv) out["s" + w] = { c: sv.c, d: sv.d, sigR: out[String(w)].sigR, n: sv.n, pts: { pA: sv.pA, pB: sv.pB }, serve: sv, src: `serve & return points, last ${w} (${sv.n[0]} / ${sv.n[1]} matches with statistics)` };
   const g = X.serve && X.serve.ground, fs = g ? surfaceKey(g.g || g.main) : "";
@@ -5251,9 +5257,47 @@ function distribution(cal, d, sigR, format) {
   return parts.length === 1 ? parts[0].d : Eng.mixDistributions(parts);
 }
 
+/* Design: Player ratings (23 Dec 2026). Every player carries a strength (in the logarithm of the share of games won), an extra for each kind of ground, and
+   a level: how much serving rules in this player's matches, which decides how many games they have. tools/ratings-core.mjs moves them on after every match
+   and tools/ratings-job.mjs hands them to the app. On 60,855 past matches they came nearer to the results than the last ten matches in all seven markets,
+   before July 2025 and since, for men and women, on hard ground, clay and grass. The numbers were found on the matches of April 2023 to June 2025. */
+const RATING = Object.freeze({
+  luck: 0.0713,     /* how much one best-of-three match differs by luck alone (variance) */
+  first: 2.01,      /* how unsure a new player's strength is */
+  grow: 0.00744,    /* how fast a strength becomes unsure again, per year */
+  surf: 0.00181, surfGrow: 0.000661,   /* the same for the extra of a kind of ground */
+  debut: -0.456,    /* a new player against the average of that kind of tournament */
+  cLuck: 1, cFirst: 0.05, cGrow: 0.01, cBase: 0.0441, /* the same for the level; cBase: how fast the level of a tour moves */
+  tau: 0.10,        /* spread of a single day beside what the ratings do not know (variance) */
+  win: -0.048,      /* how much the sets won count beside the games won */
+}), RATED = Object.freeze({ minN: 7, maxAgeDays: 4 }), YEAR = 86400 * 365;
+/* the version of the ratings: the app takes no ratings that were made with other numbers */
+const RATING_ID = (function () { let h = 2166136261, i; const s = JSON.stringify(RATING); for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return "r1." + (h >>> 0).toString(36); })();
+/* 0 hard ground and carpet, 1 clay, 2 grass, 3 not known */
+const groundKind = (key) => ({ hard: 0, carpet: 0, clay: 1, grass: 2 }[key] ?? 3);
+/* a player's uncertainty grows while they do not play. player: { m strength, v its variance, at (s), n matches, c level, cv, s: extra per ground, sv, sat } */
+function aged(x, t, k, C) { const R = C || RATING, y = Math.max(0, t - x.at) / YEAR, z = Math.max(0, t - x.sat[k]) / YEAR; return { v: x.v + R.grow * y, sv: x.sv[k] + R.surfGrow * z, cv: x.cv + R.cGrow * y }; }
+/* two players before their match: c level, x gap in the logarithm of games won, v how unsure x is. base: the level of this kind of tournament and ground */
+function meet(A, B, base, k, t, C) { const a = aged(A, t, k, C), b = aged(B, t, k, C); return { c: base + A.c + B.c, x: A.m + A.s[k] - B.m - B.s[k], v: a.v + a.sv + b.v + b.sv, cv: a.cv + b.cv, nA: A.n, nB: B.n, a, b }; }
+/* the same as the numbers every market is worked out from: c level, d gap, s how unsure d is */
+function rate(r, C) { const c = Math.max(-1, Math.min(3, r.c)), d = Eng.gapForShareLogit(c, r.x); return { c, d, s: Math.sqrt(r.v + (C || RATING).tau) / Math.max(0.2, Eng.shareSlope(c, d)), nA: r.nA, nB: r.nB, x: r.x, v: r.v }; }
+const r4 = (x) => Math.round(x * 1e4) / 1e4, r5 = (x) => Math.round(x * 1e5) / 1e5;
+/* a player as a short list, and back */
+const packPlayer = (x) => [r4(x.m), r5(x.v), Math.round(x.at), x.n, r4(x.c), r5(x.cv), ...x.s.map(r4), ...x.sv.map(r5), ...x.sat.map(Math.round)];
+function openPlayer(l) { return Array.isArray(l) && l.length === 18 && l.every((v) => Number.isFinite(Number(v))) ? { m: l[0], v: l[1], at: l[2], n: l[3], c: l[4], cv: l[5], s: l.slice(6, 10), sv: l.slice(10, 14), sat: l.slice(14, 18) } : null; }
+const baseKeys = (gender, cat, k, indoor) => [gender + "|" + cat + "|" + k + (indoor ? 8 : 0), gender + "|" + cat + "|" + k + 0, gender + "|" + k];
+/* X.form: { at (ms), id, base: { key: level }, A, B: the lists of both players } as the server sends it, X.C: the category numbers of the match (cat, gender) */
+function rated(X, C) {
+  const F = X.form; if (!F || !F.base || !C) return null; const now = X.now || Date.now(); if (F.id !== RATING_ID || !(now - Number(F.at) < RATED.maxAgeDays * 864e5)) return null;
+  const A = openPlayer(F.A), B = openPlayer(F.B); if (!A || !B || A.n < RATED.minN || B.n < RATED.minN) return null;
+  const g = X.serve && X.serve.ground, text = g ? g.g || g.main || "" : "", k = groundKind(surfaceKey(text)), sex = C.gender === "women" ? 2 : 1, base = baseKeys(sex, C.cat, k, /indoor/i.test(text)).map((q) => F.base[q]).find((v) => Number.isFinite(v)); if (base === undefined) return null;
+  return rate(meet(A, B, base, k, (X.fixture && Number(X.fixture.start) > 0 ? Number(X.fixture.start) : now) / 1000));
+}
+
 /* the version of the formula: any change of a setting or a rule gives another id */
-const MARK = "1", ID = (function () { let h = 2166136261, i; const s = JSON.stringify([MARK, CFG]); for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return MARK + "." + (h >>> 0).toString(36); })();
-return { ID, CFG, category, calibrate, format, par, share, strength, serveSide, serveModel, holdSide, holdModel, eloModel, gapForWin, surfaceElo, load, fatigueModel, candidates, distribution, surfaceKey };
+/* 1: the last ten matches; 2: 23 Dec 2026, the player ratings */
+const MARK = "2", ID = (function () { let h = 2166136261, i; const s = JSON.stringify([MARK, CFG, RATING, RATED]); for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return MARK + "." + (h >>> 0).toString(36); })();
+return { ID, RATING_ID, RATING, RATED, groundKind, aged, meet, rate, packPlayer, openPlayer, baseKeys, rated, CFG, category, calibrate, format, par, share, strength, serveSide, serveModel, holdSide, holdModel, eloModel, gapForWin, surfaceElo, load, fatigueModel, candidates, plays, distribution, surfaceKey };
 });
 /* === TN-FORMULA END === */
 </script>
@@ -5263,7 +5307,7 @@ return { ID, CFG, category, calibrate, format, par, share, strength, serveSide, 
    change, rename, refactor or "fix" it unless the owner asks for that change in their own words.
    tests/locked-inputs.test.mjs fails, and the worker is not deployed, when it is changed. */
 const TN_V2 = Object.freeze({
-  build: "tn-engine-v2.1.0-sportybet-20261217",
+  build: "tn-engine-v2.2.0-" + TNFormula.ID,   /* the version of the formula stands in the name, so predictions, records and learnt settings of two formulas never mix */
   cbUrl: TN_WORKER_URL,
   window: 10,               /* Design: The last 10 matches per player, nothing older. */
   windowMinN: 200,
@@ -5283,6 +5327,7 @@ const TN_V2 = Object.freeze({
   minEdge: 0.03,
   lowConfMatches: 7,
 });
+if (typeof TN_BUILD !== "undefined") TN_BUILD = TN_V2.build;
 const TN_V2_MARKETS = [
   { k: "tg", label: "Total match games",       line: "tgMarket", s: ["OVER", "UNDER"] },
   { k: "gh", label: "Game handicap (A line)",  line: "ghMarket", s: ["A", "B"] },
@@ -5325,8 +5370,28 @@ function tnV2Category(lg) {
 }
 /* Design: the formula itself is shared/tn-formula.js, the same file the backtest plays past matches with; the app only hands it what it has loaded */
 const tnV2X = () => (typeof AppState !== "undefined" ? AppState : {});
+/* Design: the player ratings of the day (tools/ratings-job.mjs). The app reads the file when it starts and every three hours; a player is found by the number
+   in the source. While the server is locked it refuses, then it is asked again every five seconds, so it is there right after the PIN. */
+const tnForm = (function () {
+  const EVERY = 3 * 36e5, AGAIN = 60e3, st = { file: null, at: 0, tried: 0, error: null }; let busy = null, timer = 0;
+  function take(f) { if (!f || f.v !== 1 || !f.p || !f.base) throw new Error("not a ratings file"); if (f.id !== TNFormula.RATING_ID) throw new Error("ratings of another version"); st.file = f; st.at = Date.now(); st.error = null; }
+  function pull(force) {
+    if (busy) return busy; const wait = /HTTP 40[13]/.test(st.error || "") ? 4500 : AGAIN; if (!force && ((st.file && Date.now() - st.at < EVERY) || (st.error && Date.now() - st.tried < wait))) return Promise.resolve(st.file); st.tried = Date.now();
+    busy = (async () => { const ctl = new AbortController(), stop = setTimeout(() => ctl.abort(), 15000);
+      try { const gz = typeof DecompressionStream === "function", r = await fetch(TN_WORKER_URL + "/tn/form" + (gz ? "" : "?plain=1"), { credentials: "omit", signal: ctl.signal }); if (!r.ok) throw new Error("HTTP " + r.status); take(gz ? await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).json() : await r.json()); }
+      catch (e) { st.error = String((e && e.message) || e); if (!st.file && !timer) timer = setTimeout(() => { timer = 0; pull(false); }, /HTTP 40[13]/.test(st.error) ? 5000 : AGAIN + 500); } finally { clearTimeout(stop); busy = null; }
+      return st.file; })(); return busy;
+  }
+  const no = (id) => (/(\d{1,12})$/.exec(String(id || "")) || [])[1];
+  /* what the formula needs of one match, or null */
+  function of(f) { const F = st.file; if (!F || !f) return null; const a = no(f.hid), b = no(f.aid); return a && b ? { at: F.at, id: F.id, base: F.base, A: F.p[a] || null, B: F.p[b] || null } : null; }
+  if (typeof document !== "undefined" && typeof setTimeout === "function" && !(typeof TN_TEST_MODE !== "undefined" && TN_TEST_MODE)) { setTimeout(() => pull(false), 1200); setInterval(() => { if (!document.hidden) pull(false); }, 15 * 60e3); }
+  /* a prediction waits for the ratings, at most eight seconds */
+  const ready = () => (st.file || (typeof TN_TEST_MODE !== "undefined" && TN_TEST_MODE) ? Promise.resolve(st.file) : Promise.race([pull(false), new Promise((r) => setTimeout(() => r(null), 8000))]));
+  return { state: st, take, pull, ready, of };
+})();
 const tnV2Calibrate = (C) => TNFormula.calibrate(C), tnV2Format = (lg, bo, C) => TNFormula.format(lg && lg.name, bo, C, mtbRateOf(lg) === 1), tnV2P = (k) => TNFormula.par(tnV2X(), k);
-const tnV2Strength = (win, cal, wf) => TNFormula.strength(tnV2X(), win, cal, wf), tnV2Candidates = (cal, format) => TNFormula.candidates(tnV2X(), cal, format), tnV2Distribution = TNFormula.distribution;
+const tnV2Strength = (win, cal, wf) => TNFormula.strength(tnV2X(), win, cal, wf), tnV2Candidates = (cal, format, C) => TNFormula.candidates(Object.assign({}, tnV2X(), { form: tnForm.of(tnV2X().fixture) }), cal, format, C), tnV2Distribution = TNFormula.distribution;
 
 function tnV2ReadInputs() {
   const out = {};
@@ -5620,7 +5685,7 @@ function tnV2RunEngine() {
   const C = tnV2Category(lg), cal = tnV2Calibrate(C), format = tnV2Format(lg, bo, C);
   const W = tnV2PickWindow();
   try { tnLearnNote(W); } catch (_lnE) {}
-  const cands = tnV2Candidates(cal, format), base = cands["10"], dists = {};
+  const cands = tnV2Candidates(cal, format, C), first = TNFormula.plays(cands), base = cands["10"], dists = {};
   Object.entries(cands).forEach(([k, x]) => { dists[k] = tnV2Distribution(Object.assign({}, cal, { c: x.c }), x.d, x.sigR, format); });
   const BW = tnV2BlendWeights(), bk = Object.keys(dists).filter((k) => BW.w[k] > 0), bTot = bk.reduce((s, k) => s + BW.w[k], 0);
   if (bk.length >= 2 && bTot > 0) {
@@ -5628,7 +5693,7 @@ function tnV2RunEngine() {
     dists["b" + TN_V2.window] = TNEngine.mixDistributions(bk.map((k) => ({ d: dists[k], w: wt[k] })));
     cands["b" + TN_V2.window] = { c: avg((x) => x.c), d: avg((x) => x.d), sigR: base.sigR, n: base.n, blend: wt, src: `blend of ${bk.length} models (${bk.map((k) => k + " " + Math.round(wt[k] * 100) + "%").join(", ")}; weights from ${BW.n} settled predictions)` };
   }
-  const use = cands[W.use] ? W.use : "10", sel = cands[use], st = base.st;
+  const use = W.use !== TN_V2_FIRST && cands[W.use] ? W.use : first, sel = cands[use], st = base.st;
   if (use !== "10") st.src = sel.src;
   const sigR = sel.sigR, D = dists[use], M = TNEngine.marginals(D);
   const conf = tnV2Confidence(st, C, format), inputs = tnV2ReadInputs();
@@ -5865,7 +5930,9 @@ function tnV2LedgerReport() {
 
 if (typeof document !== "undefined") { if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", tnV2BindInputs); else tnV2BindInputs(); }
 
-const TN_V2_CANDIDATES = [["s", "Serve & return points"], ["f", "Surface-weighted game share"], ["r", "Recency-weighted game share"], ["h", "Service games held / broken"], ["e", "Pool Elo"], ["u", "Overall + surface Elo"], ["k", "Elo with fatigue"], ["b", "Blend of all models"]];
+/* the way that plays: the player ratings (proven on past matches); where a player has none, the last ten matches. The others have to beat it */
+const TN_V2_FIRST = "p" + TN_V2.window, TN_V2_FIRST_NAME = "Player ratings";
+const TN_V2_CANDIDATES = [["", "Game share, last 10"], ["s", "Serve & return points"], ["f", "Surface-weighted game share"], ["r", "Recency-weighted game share"], ["h", "Service games held / broken"], ["e", "Pool Elo"], ["u", "Overall + surface Elo"], ["k", "Elo with fatigue"], ["b", "Blend of all models"]];
 let g_tnV2Cases = { raw: null, out: null };
 function tnV2SettledCases() {
   let raw = null; try { raw = localStorage.getItem(TN_V2_LEDGER_KEY); } catch (_e) { raw = null; }
@@ -5883,7 +5950,7 @@ function tnV2SettledCases() {
   return out;
 }
 function tnV2BlendWeights() {
-  const w = TN_V2.window, keys = [String(w)].concat(TN_V2_CANDIDATES.filter(([p]) => p !== "b").map(([p]) => p + w)), eta = 0.5;
+  const w = TN_V2.window, keys = [TN_V2_FIRST].concat(TN_V2_CANDIDATES.filter(([p]) => p !== "b").map(([p]) => p + w)), eta = 0.5;
   const W = Object.fromEntries(keys.map((k) => [k, 1 / keys.length])); let n = 0;
   tnV2SettledCases().forEach((c) => {
     const ks = keys.filter((k) => c.probs[k] !== undefined); if (ks.length < 2) return;
@@ -5904,7 +5971,7 @@ function tnV2FitPlatt(rows) {
   return Number.isFinite(a) && Number.isFinite(b) ? { a, b } : null;
 }
 function tnV2Calibration(useKey) {
-  const key = useKey || String(TN_V2.window), by = {}, report = {}, use = {};
+  const key = useKey || TN_V2_FIRST, by = {}, report = {}, use = {};
   tnV2SettledCases().forEach((c) => { if (c.probs[key] === undefined) return; (by[c.k] = by[c.k] || []).push([logit(c.probs[key]), c.y]); });
   TN_V2_MARKETS.forEach((m) => {
     const R = by[m.k] || [], n = R.length, r = { n, gain: null, se: null, passes: false }; report[m.k] = r; if (n < TN_V2.calibMinN) return;
@@ -5934,7 +6001,7 @@ function tnV2UnderdogLean() {
 }
 function tnV2Paired(key) {
   const TN_V2_PASS_Z = 2.77;
-  const g = String(TN_V2.window), diffs = [], per = new Map(); let llG = 0, llC = 0;
+  const g = TN_V2_FIRST, diffs = [], per = new Map(); let llG = 0, llC = 0;
   tnV2LedgerLoad().forEach((rec) => {
     if (!rec.result || !rec.result.sets || !rec.windows || !rec.windows[g] || !rec.windows[key]) return;
     const sets = rec.result.sets.map((x, i) => [x[0], x[1], rec.result.mtb && i === rec.result.sets.length - 1 ? "mtb" : ""]);
@@ -5966,7 +6033,7 @@ function tnLearnNote(W) {
     const now = tnLearnState(W); let prev = null; try { prev = JSON.parse(localStorage.getItem(TN_LEARN_SNAP_KEY) || "null"); } catch (_e) { prev = null; }
     localStorage.setItem(TN_LEARN_SNAP_KEY, JSON.stringify(now));
     if (!prev) return;
-    const ch = [], nm = (k) => k === String(TN_V2.window) ? "game share / rating" : ((TN_V2_CANDIDATES.find(([p]) => k === p + TN_V2.window) || [])[1] || k);
+    const ch = [], nm = (k) => k === TN_V2_FIRST ? TN_V2_FIRST_NAME : ((TN_V2_CANDIDATES.find(([p]) => k === p + TN_V2.window) || [])[1] || k);
     if (prev.model !== now.model) ch.push("Strength model: " + nm(prev.model) + " → " + nm(now.model) + (W && W.why ? " (" + W.why + ")" : ""));
     const on = now.calib.filter((k) => prev.calib.indexOf(k) < 0), off = (prev.calib || []).filter((k) => now.calib.indexOf(k) < 0);
     if (on.length) ch.push("Calibration switched ON for " + on.map((k) => TN_V2_LABEL[k] || k).join(", ") + " (passed its held-out test)");
@@ -5981,7 +6048,7 @@ function tnV2PickWindow() {
   const P = {}; TN_V2_CANDIDATES.forEach(([p]) => { const k = p + TN_V2.window; try { P[k] = tnV2Paired(k); } catch (_e) { P[k] = { key: k, n: 0, llG: null, llC: null, gain: 0, se: null, passes: false }; } });
   const best = Object.values(P).filter((x) => x.passes).sort((a, b) => b.gain - a.gain)[0];
   const most = Math.max(0, ...Object.values(P).map((x) => x.n));
-  const base = { window: TN_V2.window, use: String(TN_V2.window), paired: P, n: most };
+  const base = { window: TN_V2.window, use: TN_V2_FIRST, paired: P, n: most };
   if (best) { const nm = (TN_V2_CANDIDATES.find(([p]) => best.key === p + TN_V2.window) || [])[1] || best.key; return Object.assign(base, { use: best.key, why: `${nm}: log loss ${best.llC.toFixed(4)} vs ${best.llG.toFixed(4)} on ${best.n} settled predictions (gain ${best.gain.toFixed(4)}, more than 2.77 times its match-clustered standard error ${best.se.toFixed(4)})` }); }
   return Object.assign(base, { why: most < TN_V2.windowMinN ? `default; candidates have at most ${most} of ${TN_V2.windowMinN} settled predictions to compare` : "default kept: no candidate beats it by more than 2.77 times its match-clustered standard error" });
 }
@@ -6047,7 +6114,7 @@ function tnV2LearningHtml() {
   tnLearnNote(W); const learnLog = tnLearnLogLoad();
   const lineN = L.reduce((s, x) => s + (x.markets || []).filter((m) => m && m.line !== null && m.line !== undefined).length, 0);
   const minN = W.n, progress = Math.max(0, Math.min(100, Math.round(100 * minN / TN_V2.windowMinN)));
-  const changes = W.use === String(TN_V2.window) ? 0 : 1, modelName = changes ? ((TN_V2_CANDIDATES.find(([p]) => W.use === p + TN_V2.window) || [])[1] || W.use).toLowerCase() : "game share / rating";
+  const changes = W.use === TN_V2_FIRST ? 0 : 1, modelName = changes ? ((TN_V2_CANDIDATES.find(([p]) => W.use === p + TN_V2.window) || [])[1] || W.use).toLowerCase() : TN_V2_FIRST_NAME.toLowerCase();
   const info = (k, label) => `<button class="bbom-info-btn" type="button" aria-label="Information about ${label}" title="Information about ${label}" onclick="tnV2LearnInfo('${k}')">ℹ️</button>`;
   const row = (a, b) => `<div class="row"><span>${a}</span><span>${b}</span></div>`;
   const sec = (id, title, body) => `<details class="sec" data-section="${id}"><summary class="sec-summary"><span class="sec-title">${title}</span><span class="sec-chevron" aria-hidden="true">▾</span></summary><div class="sec-body">${body}</div></details>`;
@@ -6055,7 +6122,7 @@ function tnV2LearningHtml() {
   let ahead = 0;
   const byMk = TN_V2_MARKETS.map((m) => { const r = rep.find((x) => x.market === m.k && x.window === W.window); if (!r) return ""; const judged = r.n >= 30, better = judged && r.logLoss < TN_COIN_LL; if (better) ahead++; return row(`<b>${tnV2Esc(TN_V2_LABEL[m.k])}</b><br>${r.n} settled · Brier ${r.brier.toFixed(4)}`, `model ${r.logLoss.toFixed(4)} · coin flip ${TN_COIN_LL.toFixed(4)}<br><span class="tag ${judged ? (better ? "PROVEN" : "HIGH") : "GATHERING"}">${judged ? (better ? "MODEL AHEAD" : "NO BETTER THAN A COIN FLIP") : "TOO FEW GAMES"}</span>`); }).join("");
   const inUse = ' <span class="tag ARMED">IN USE</span>', f4 = (x) => (x === null || x === undefined ? "—" : x.toFixed(4));
-  const byWin = row(`Game share / rating, last ${TN_V2.window}${changes ? "" : inUse}`, "the default") + TN_V2_CANDIDATES.map(([p, nm]) => { const q = W.paired[p + TN_V2.window] || {}; return row(`${nm}${W.use === p + TN_V2.window ? inUse : ""}`, `${q.n || 0} paired settled · log loss ${f4(q.llC)} vs default ${f4(q.llG)}${q.se ? " · gain " + f4(q.gain) + " ± " + f4(q.se) : ""}`); }).join("");
+  const byWin = row(`${TN_V2_FIRST_NAME}${changes ? "" : inUse}`, "the default") + TN_V2_CANDIDATES.map(([p, nm]) => { const q = W.paired[p + TN_V2.window] || {}; return row(`${nm}${W.use === p + TN_V2.window ? inUse : ""}`, `${q.n || 0} paired settled · log loss ${f4(q.llC)} vs default ${f4(q.llG)}${q.se ? " · gain " + f4(q.gain) + " ± " + f4(q.se) : ""}`); }).join("");
   const courts = {}; settled.forEach((rec) => { const k = rec.ground || "court not recorded"; courts[k] = (courts[k] || 0) + 1; });
   const courtHtml = Object.entries(courts).sort((a, b) => b[1] - a[1]).map(([k, n]) => row(tnV2Esc(k), n + " settled")).join("");
   const calRows = []; settled.forEach((rec) => { const sets = rec.result.sets.map((s, i) => [s[0], s[1], rec.result.mtb && i === rec.result.sets.length - 1 ? "mtb" : ""]); ((rec.windows || {})[W.window] || []).forEach((q) => { const mk = (rec.markets || []).find((x) => x.k === q.k); if (!mk || q.s1 === null) return; let g; try { g = TNEngine.gradeMarket(q.k, TN_V2_AB.has(q.k) ? "A" : "OVER", mk.line, sets); } catch (_e) { return; } if (g === "push") return; calRows.push([q.s1 / Math.max(1e-9, 1 - (q.push || 0)), g === "win" ? 1 : 0]); }); });
@@ -6101,7 +6168,7 @@ function tnV2LearningHtml() {
 }
 function tnV2UpgradesHtml(W, row, muted) {
   const f4 = (x) => (x === null || x === undefined || !Number.isFinite(x) ? "—" : x.toFixed(4)), pc = (a, b) => (b ? Math.round(100 * a / b) + "%" : "—");
-  const BW = tnV2BlendWeights(), names = Object.fromEntries([[String(TN_V2.window), "Game share / rating"]].concat(TN_V2_CANDIDATES.map(([p, nm]) => [p + TN_V2.window, nm])));
+  const BW = tnV2BlendWeights(), names = Object.fromEntries([[TN_V2_FIRST, TN_V2_FIRST_NAME]].concat(TN_V2_CANDIDATES.map(([p, nm]) => [p + TN_V2.window, nm])));
   const blend = Object.entries(BW.w).sort((a, b) => b[1] - a[1]).map(([k, w]) => row(tnV2Esc(names[k] || k), Math.round(w * 1000) / 10 + "%")).join("");
   const CB = tnV2Calibration(W.use), cal = TN_V2_MARKETS.map((m) => { const r = CB.report[m.k] || {}; return row(tnV2Esc(TN_V2_LABEL[m.k] || m.k), r.passes ? `IN USE · a ${f4(r.a)}, b ${f4(r.b)} · held-out gain ${f4(r.gain)} ± ${f4(r.se)}` : r.n >= TN_V2.calibMinN ? `not used: held-out gain ${f4(r.gain)} ± ${f4(r.se)} is not above twice its standard error` : `${r.n || 0} of ${TN_V2.calibMinN} settled predictions`); }).join("");
   const D = tnV2UnderdogLean(), decided = D.won + D.lost;
@@ -6124,7 +6191,7 @@ function tnV2ExportLedger() {
 }
 function tnV2LedgerHealth() {
   const L = tnV2LedgerLoad(), now = Date.now();
-  return { saved: L.length, settled: L.filter((x) => x.result).length, waiting: L.filter((x) => !x.result && now > x.start + 45 * 60e3).length, window: TN_V2.window, model: (() => { const W = tnV2PickWindow(); return W.use === String(TN_V2.window) ? "game share / rating (last 10)" : W.use; })() };
+  return { saved: L.length, settled: L.filter((x) => x.result).length, waiting: L.filter((x) => !x.result && now > x.start + 45 * 60e3).length, window: TN_V2.window, model: (() => { const W = tnV2PickWindow(); return W.use === TN_V2_FIRST ? TN_V2_FIRST_NAME.toLowerCase() : W.use; })() };
 }
 
 function tnV2CopyErrors(btn) {
@@ -7036,6 +7103,7 @@ html.dark-mode #apParlayTbl td,html.dark-mode #apAllTbl td{
     if (!fp) { setErr(g, "Fetch did not start"); return; }
     var fr = await withTimeout(fp, 45000);
     if (fr === "__timeout__") { setErr(g, "Fetch timed out"); return; }
+    await tnForm.ready();
     if (!ctx.want) { return; }
     var hv = AppState.hist, hOk = !!(hv && hv.A && hv.A.length && hv.B && hv.B.length);
     if (!hOk) {

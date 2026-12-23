@@ -3,7 +3,7 @@
    change, rename, refactor or "fix" it unless the owner asks for that change in their own words.
    tests/locked-inputs.test.mjs fails, and the worker is not deployed, when it is changed. */
 const TN_V2 = Object.freeze({
-  build: "tn-engine-v2.1.0-sportybet-20261217",
+  build: "tn-engine-v2.2.0-" + TNFormula.ID,   /* the version of the formula stands in the name, so predictions, records and learnt settings of two formulas never mix */
   cbUrl: TN_WORKER_URL,
   window: 10,               /* Design: The last 10 matches per player, nothing older. */
   windowMinN: 200,
@@ -23,6 +23,7 @@ const TN_V2 = Object.freeze({
   minEdge: 0.03,
   lowConfMatches: 7,
 });
+if (typeof TN_BUILD !== "undefined") TN_BUILD = TN_V2.build;
 const TN_V2_MARKETS = [
   { k: "tg", label: "Total match games",       line: "tgMarket", s: ["OVER", "UNDER"] },
   { k: "gh", label: "Game handicap (A line)",  line: "ghMarket", s: ["A", "B"] },
@@ -65,8 +66,28 @@ function tnV2Category(lg) {
 }
 /* Design: the formula itself is shared/tn-formula.js, the same file the backtest plays past matches with; the app only hands it what it has loaded */
 const tnV2X = () => (typeof AppState !== "undefined" ? AppState : {});
+/* Design: the player ratings of the day (tools/ratings-job.mjs). The app reads the file when it starts and every three hours; a player is found by the number
+   in the source. While the server is locked it refuses, then it is asked again every five seconds, so it is there right after the PIN. */
+const tnForm = (function () {
+  const EVERY = 3 * 36e5, AGAIN = 60e3, st = { file: null, at: 0, tried: 0, error: null }; let busy = null, timer = 0;
+  function take(f) { if (!f || f.v !== 1 || !f.p || !f.base) throw new Error("not a ratings file"); if (f.id !== TNFormula.RATING_ID) throw new Error("ratings of another version"); st.file = f; st.at = Date.now(); st.error = null; }
+  function pull(force) {
+    if (busy) return busy; const wait = /HTTP 40[13]/.test(st.error || "") ? 4500 : AGAIN; if (!force && ((st.file && Date.now() - st.at < EVERY) || (st.error && Date.now() - st.tried < wait))) return Promise.resolve(st.file); st.tried = Date.now();
+    busy = (async () => { const ctl = new AbortController(), stop = setTimeout(() => ctl.abort(), 15000);
+      try { const gz = typeof DecompressionStream === "function", r = await fetch(TN_WORKER_URL + "/tn/form" + (gz ? "" : "?plain=1"), { credentials: "omit", signal: ctl.signal }); if (!r.ok) throw new Error("HTTP " + r.status); take(gz ? await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).json() : await r.json()); }
+      catch (e) { st.error = String((e && e.message) || e); if (!st.file && !timer) timer = setTimeout(() => { timer = 0; pull(false); }, /HTTP 40[13]/.test(st.error) ? 5000 : AGAIN + 500); } finally { clearTimeout(stop); busy = null; }
+      return st.file; })(); return busy;
+  }
+  const no = (id) => (/(\d{1,12})$/.exec(String(id || "")) || [])[1];
+  /* what the formula needs of one match, or null */
+  function of(f) { const F = st.file; if (!F || !f) return null; const a = no(f.hid), b = no(f.aid); return a && b ? { at: F.at, id: F.id, base: F.base, A: F.p[a] || null, B: F.p[b] || null } : null; }
+  if (typeof document !== "undefined" && typeof setTimeout === "function" && !(typeof TN_TEST_MODE !== "undefined" && TN_TEST_MODE)) { setTimeout(() => pull(false), 1200); setInterval(() => { if (!document.hidden) pull(false); }, 15 * 60e3); }
+  /* a prediction waits for the ratings, at most eight seconds */
+  const ready = () => (st.file || (typeof TN_TEST_MODE !== "undefined" && TN_TEST_MODE) ? Promise.resolve(st.file) : Promise.race([pull(false), new Promise((r) => setTimeout(() => r(null), 8000))]));
+  return { state: st, take, pull, ready, of };
+})();
 const tnV2Calibrate = (C) => TNFormula.calibrate(C), tnV2Format = (lg, bo, C) => TNFormula.format(lg && lg.name, bo, C, mtbRateOf(lg) === 1), tnV2P = (k) => TNFormula.par(tnV2X(), k);
-const tnV2Strength = (win, cal, wf) => TNFormula.strength(tnV2X(), win, cal, wf), tnV2Candidates = (cal, format) => TNFormula.candidates(tnV2X(), cal, format), tnV2Distribution = TNFormula.distribution;
+const tnV2Strength = (win, cal, wf) => TNFormula.strength(tnV2X(), win, cal, wf), tnV2Candidates = (cal, format, C) => TNFormula.candidates(Object.assign({}, tnV2X(), { form: tnForm.of(tnV2X().fixture) }), cal, format, C), tnV2Distribution = TNFormula.distribution;
 
 function tnV2ReadInputs() {
   const out = {};
@@ -360,7 +381,7 @@ function tnV2RunEngine() {
   const C = tnV2Category(lg), cal = tnV2Calibrate(C), format = tnV2Format(lg, bo, C);
   const W = tnV2PickWindow();
   try { tnLearnNote(W); } catch (_lnE) {}
-  const cands = tnV2Candidates(cal, format), base = cands["10"], dists = {};
+  const cands = tnV2Candidates(cal, format, C), first = TNFormula.plays(cands), base = cands["10"], dists = {};
   Object.entries(cands).forEach(([k, x]) => { dists[k] = tnV2Distribution(Object.assign({}, cal, { c: x.c }), x.d, x.sigR, format); });
   const BW = tnV2BlendWeights(), bk = Object.keys(dists).filter((k) => BW.w[k] > 0), bTot = bk.reduce((s, k) => s + BW.w[k], 0);
   if (bk.length >= 2 && bTot > 0) {
@@ -368,7 +389,7 @@ function tnV2RunEngine() {
     dists["b" + TN_V2.window] = TNEngine.mixDistributions(bk.map((k) => ({ d: dists[k], w: wt[k] })));
     cands["b" + TN_V2.window] = { c: avg((x) => x.c), d: avg((x) => x.d), sigR: base.sigR, n: base.n, blend: wt, src: `blend of ${bk.length} models (${bk.map((k) => k + " " + Math.round(wt[k] * 100) + "%").join(", ")}; weights from ${BW.n} settled predictions)` };
   }
-  const use = cands[W.use] ? W.use : "10", sel = cands[use], st = base.st;
+  const use = W.use !== TN_V2_FIRST && cands[W.use] ? W.use : first, sel = cands[use], st = base.st;
   if (use !== "10") st.src = sel.src;
   const sigR = sel.sigR, D = dists[use], M = TNEngine.marginals(D);
   const conf = tnV2Confidence(st, C, format), inputs = tnV2ReadInputs();
@@ -605,7 +626,9 @@ function tnV2LedgerReport() {
 
 if (typeof document !== "undefined") { if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", tnV2BindInputs); else tnV2BindInputs(); }
 
-const TN_V2_CANDIDATES = [["s", "Serve & return points"], ["f", "Surface-weighted game share"], ["r", "Recency-weighted game share"], ["h", "Service games held / broken"], ["e", "Pool Elo"], ["u", "Overall + surface Elo"], ["k", "Elo with fatigue"], ["b", "Blend of all models"]];
+/* the way that plays: the player ratings (proven on past matches); where a player has none, the last ten matches. The others have to beat it */
+const TN_V2_FIRST = "p" + TN_V2.window, TN_V2_FIRST_NAME = "Player ratings";
+const TN_V2_CANDIDATES = [["", "Game share, last 10"], ["s", "Serve & return points"], ["f", "Surface-weighted game share"], ["r", "Recency-weighted game share"], ["h", "Service games held / broken"], ["e", "Pool Elo"], ["u", "Overall + surface Elo"], ["k", "Elo with fatigue"], ["b", "Blend of all models"]];
 let g_tnV2Cases = { raw: null, out: null };
 function tnV2SettledCases() {
   let raw = null; try { raw = localStorage.getItem(TN_V2_LEDGER_KEY); } catch (_e) { raw = null; }
@@ -623,7 +646,7 @@ function tnV2SettledCases() {
   return out;
 }
 function tnV2BlendWeights() {
-  const w = TN_V2.window, keys = [String(w)].concat(TN_V2_CANDIDATES.filter(([p]) => p !== "b").map(([p]) => p + w)), eta = 0.5;
+  const w = TN_V2.window, keys = [TN_V2_FIRST].concat(TN_V2_CANDIDATES.filter(([p]) => p !== "b").map(([p]) => p + w)), eta = 0.5;
   const W = Object.fromEntries(keys.map((k) => [k, 1 / keys.length])); let n = 0;
   tnV2SettledCases().forEach((c) => {
     const ks = keys.filter((k) => c.probs[k] !== undefined); if (ks.length < 2) return;
@@ -644,7 +667,7 @@ function tnV2FitPlatt(rows) {
   return Number.isFinite(a) && Number.isFinite(b) ? { a, b } : null;
 }
 function tnV2Calibration(useKey) {
-  const key = useKey || String(TN_V2.window), by = {}, report = {}, use = {};
+  const key = useKey || TN_V2_FIRST, by = {}, report = {}, use = {};
   tnV2SettledCases().forEach((c) => { if (c.probs[key] === undefined) return; (by[c.k] = by[c.k] || []).push([logit(c.probs[key]), c.y]); });
   TN_V2_MARKETS.forEach((m) => {
     const R = by[m.k] || [], n = R.length, r = { n, gain: null, se: null, passes: false }; report[m.k] = r; if (n < TN_V2.calibMinN) return;
@@ -674,7 +697,7 @@ function tnV2UnderdogLean() {
 }
 function tnV2Paired(key) {
   const TN_V2_PASS_Z = 2.77;
-  const g = String(TN_V2.window), diffs = [], per = new Map(); let llG = 0, llC = 0;
+  const g = TN_V2_FIRST, diffs = [], per = new Map(); let llG = 0, llC = 0;
   tnV2LedgerLoad().forEach((rec) => {
     if (!rec.result || !rec.result.sets || !rec.windows || !rec.windows[g] || !rec.windows[key]) return;
     const sets = rec.result.sets.map((x, i) => [x[0], x[1], rec.result.mtb && i === rec.result.sets.length - 1 ? "mtb" : ""]);
@@ -706,7 +729,7 @@ function tnLearnNote(W) {
     const now = tnLearnState(W); let prev = null; try { prev = JSON.parse(localStorage.getItem(TN_LEARN_SNAP_KEY) || "null"); } catch (_e) { prev = null; }
     localStorage.setItem(TN_LEARN_SNAP_KEY, JSON.stringify(now));
     if (!prev) return;
-    const ch = [], nm = (k) => k === String(TN_V2.window) ? "game share / rating" : ((TN_V2_CANDIDATES.find(([p]) => k === p + TN_V2.window) || [])[1] || k);
+    const ch = [], nm = (k) => k === TN_V2_FIRST ? TN_V2_FIRST_NAME : ((TN_V2_CANDIDATES.find(([p]) => k === p + TN_V2.window) || [])[1] || k);
     if (prev.model !== now.model) ch.push("Strength model: " + nm(prev.model) + " → " + nm(now.model) + (W && W.why ? " (" + W.why + ")" : ""));
     const on = now.calib.filter((k) => prev.calib.indexOf(k) < 0), off = (prev.calib || []).filter((k) => now.calib.indexOf(k) < 0);
     if (on.length) ch.push("Calibration switched ON for " + on.map((k) => TN_V2_LABEL[k] || k).join(", ") + " (passed its held-out test)");
@@ -721,7 +744,7 @@ function tnV2PickWindow() {
   const P = {}; TN_V2_CANDIDATES.forEach(([p]) => { const k = p + TN_V2.window; try { P[k] = tnV2Paired(k); } catch (_e) { P[k] = { key: k, n: 0, llG: null, llC: null, gain: 0, se: null, passes: false }; } });
   const best = Object.values(P).filter((x) => x.passes).sort((a, b) => b.gain - a.gain)[0];
   const most = Math.max(0, ...Object.values(P).map((x) => x.n));
-  const base = { window: TN_V2.window, use: String(TN_V2.window), paired: P, n: most };
+  const base = { window: TN_V2.window, use: TN_V2_FIRST, paired: P, n: most };
   if (best) { const nm = (TN_V2_CANDIDATES.find(([p]) => best.key === p + TN_V2.window) || [])[1] || best.key; return Object.assign(base, { use: best.key, why: `${nm}: log loss ${best.llC.toFixed(4)} vs ${best.llG.toFixed(4)} on ${best.n} settled predictions (gain ${best.gain.toFixed(4)}, more than 2.77 times its match-clustered standard error ${best.se.toFixed(4)})` }); }
   return Object.assign(base, { why: most < TN_V2.windowMinN ? `default; candidates have at most ${most} of ${TN_V2.windowMinN} settled predictions to compare` : "default kept: no candidate beats it by more than 2.77 times its match-clustered standard error" });
 }
@@ -787,7 +810,7 @@ function tnV2LearningHtml() {
   tnLearnNote(W); const learnLog = tnLearnLogLoad();
   const lineN = L.reduce((s, x) => s + (x.markets || []).filter((m) => m && m.line !== null && m.line !== undefined).length, 0);
   const minN = W.n, progress = Math.max(0, Math.min(100, Math.round(100 * minN / TN_V2.windowMinN)));
-  const changes = W.use === String(TN_V2.window) ? 0 : 1, modelName = changes ? ((TN_V2_CANDIDATES.find(([p]) => W.use === p + TN_V2.window) || [])[1] || W.use).toLowerCase() : "game share / rating";
+  const changes = W.use === TN_V2_FIRST ? 0 : 1, modelName = changes ? ((TN_V2_CANDIDATES.find(([p]) => W.use === p + TN_V2.window) || [])[1] || W.use).toLowerCase() : TN_V2_FIRST_NAME.toLowerCase();
   const info = (k, label) => `<button class="bbom-info-btn" type="button" aria-label="Information about ${label}" title="Information about ${label}" onclick="tnV2LearnInfo('${k}')">ℹ️</button>`;
   const row = (a, b) => `<div class="row"><span>${a}</span><span>${b}</span></div>`;
   const sec = (id, title, body) => `<details class="sec" data-section="${id}"><summary class="sec-summary"><span class="sec-title">${title}</span><span class="sec-chevron" aria-hidden="true">▾</span></summary><div class="sec-body">${body}</div></details>`;
@@ -795,7 +818,7 @@ function tnV2LearningHtml() {
   let ahead = 0;
   const byMk = TN_V2_MARKETS.map((m) => { const r = rep.find((x) => x.market === m.k && x.window === W.window); if (!r) return ""; const judged = r.n >= 30, better = judged && r.logLoss < TN_COIN_LL; if (better) ahead++; return row(`<b>${tnV2Esc(TN_V2_LABEL[m.k])}</b><br>${r.n} settled · Brier ${r.brier.toFixed(4)}`, `model ${r.logLoss.toFixed(4)} · coin flip ${TN_COIN_LL.toFixed(4)}<br><span class="tag ${judged ? (better ? "PROVEN" : "HIGH") : "GATHERING"}">${judged ? (better ? "MODEL AHEAD" : "NO BETTER THAN A COIN FLIP") : "TOO FEW GAMES"}</span>`); }).join("");
   const inUse = ' <span class="tag ARMED">IN USE</span>', f4 = (x) => (x === null || x === undefined ? "—" : x.toFixed(4));
-  const byWin = row(`Game share / rating, last ${TN_V2.window}${changes ? "" : inUse}`, "the default") + TN_V2_CANDIDATES.map(([p, nm]) => { const q = W.paired[p + TN_V2.window] || {}; return row(`${nm}${W.use === p + TN_V2.window ? inUse : ""}`, `${q.n || 0} paired settled · log loss ${f4(q.llC)} vs default ${f4(q.llG)}${q.se ? " · gain " + f4(q.gain) + " ± " + f4(q.se) : ""}`); }).join("");
+  const byWin = row(`${TN_V2_FIRST_NAME}${changes ? "" : inUse}`, "the default") + TN_V2_CANDIDATES.map(([p, nm]) => { const q = W.paired[p + TN_V2.window] || {}; return row(`${nm}${W.use === p + TN_V2.window ? inUse : ""}`, `${q.n || 0} paired settled · log loss ${f4(q.llC)} vs default ${f4(q.llG)}${q.se ? " · gain " + f4(q.gain) + " ± " + f4(q.se) : ""}`); }).join("");
   const courts = {}; settled.forEach((rec) => { const k = rec.ground || "court not recorded"; courts[k] = (courts[k] || 0) + 1; });
   const courtHtml = Object.entries(courts).sort((a, b) => b[1] - a[1]).map(([k, n]) => row(tnV2Esc(k), n + " settled")).join("");
   const calRows = []; settled.forEach((rec) => { const sets = rec.result.sets.map((s, i) => [s[0], s[1], rec.result.mtb && i === rec.result.sets.length - 1 ? "mtb" : ""]); ((rec.windows || {})[W.window] || []).forEach((q) => { const mk = (rec.markets || []).find((x) => x.k === q.k); if (!mk || q.s1 === null) return; let g; try { g = TNEngine.gradeMarket(q.k, TN_V2_AB.has(q.k) ? "A" : "OVER", mk.line, sets); } catch (_e) { return; } if (g === "push") return; calRows.push([q.s1 / Math.max(1e-9, 1 - (q.push || 0)), g === "win" ? 1 : 0]); }); });
@@ -841,7 +864,7 @@ function tnV2LearningHtml() {
 }
 function tnV2UpgradesHtml(W, row, muted) {
   const f4 = (x) => (x === null || x === undefined || !Number.isFinite(x) ? "—" : x.toFixed(4)), pc = (a, b) => (b ? Math.round(100 * a / b) + "%" : "—");
-  const BW = tnV2BlendWeights(), names = Object.fromEntries([[String(TN_V2.window), "Game share / rating"]].concat(TN_V2_CANDIDATES.map(([p, nm]) => [p + TN_V2.window, nm])));
+  const BW = tnV2BlendWeights(), names = Object.fromEntries([[TN_V2_FIRST, TN_V2_FIRST_NAME]].concat(TN_V2_CANDIDATES.map(([p, nm]) => [p + TN_V2.window, nm])));
   const blend = Object.entries(BW.w).sort((a, b) => b[1] - a[1]).map(([k, w]) => row(tnV2Esc(names[k] || k), Math.round(w * 1000) / 10 + "%")).join("");
   const CB = tnV2Calibration(W.use), cal = TN_V2_MARKETS.map((m) => { const r = CB.report[m.k] || {}; return row(tnV2Esc(TN_V2_LABEL[m.k] || m.k), r.passes ? `IN USE · a ${f4(r.a)}, b ${f4(r.b)} · held-out gain ${f4(r.gain)} ± ${f4(r.se)}` : r.n >= TN_V2.calibMinN ? `not used: held-out gain ${f4(r.gain)} ± ${f4(r.se)} is not above twice its standard error` : `${r.n || 0} of ${TN_V2.calibMinN} settled predictions`); }).join("");
   const D = tnV2UnderdogLean(), decided = D.won + D.lost;
@@ -864,7 +887,7 @@ function tnV2ExportLedger() {
 }
 function tnV2LedgerHealth() {
   const L = tnV2LedgerLoad(), now = Date.now();
-  return { saved: L.length, settled: L.filter((x) => x.result).length, waiting: L.filter((x) => !x.result && now > x.start + 45 * 60e3).length, window: TN_V2.window, model: (() => { const W = tnV2PickWindow(); return W.use === String(TN_V2.window) ? "game share / rating (last 10)" : W.use; })() };
+  return { saved: L.length, settled: L.filter((x) => x.result).length, waiting: L.filter((x) => !x.result && now > x.start + 45 * 60e3).length, window: TN_V2.window, model: (() => { const W = tnV2PickWindow(); return W.use === TN_V2_FIRST ? TN_V2_FIRST_NAME.toLowerCase() : W.use; })() };
 }
 
 function tnV2CopyErrors(btn) {

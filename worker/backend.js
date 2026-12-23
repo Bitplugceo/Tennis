@@ -295,12 +295,19 @@ export function trustRowsOfLedger(recs) {
 }
 export async function leagueTrustPass(env, now) {
   now = now || Date.now();
-  const recs = await readRange(env, LG.kind, now - LEAGUE_TRUST_RULES.WINDOW_DAYS * DAY, now, LG.key, LG.at);
+  const { mv, recs } = sameFormula(await readRange(env, LG.kind, now - LEAGUE_TRUST_RULES.WINDOW_DAYS * DAY, now, LG.key, LG.at));
   const rows = trustRowsOfLedger(recs);
-  const prev = (await getJson(env, TRUST_KEY, null)).value;
-  const next = evaluateLeagues(rows, prev, now);
+  let prev = (await getJson(env, TRUST_KEY, null)).value;
+  if (prev && mv && prev.mv !== mv) prev = { leagues: {}, log: Object.keys(prev.leagues || {}).filter((lg) => ["paused", "probation"].includes(prev.leagues[lg].state)).map((lg) => ({ at: now, lg, from: prev.leagues[lg].state, to: "new", why: "new formula: the record starts again" })).concat(prev.log || []) };
+  const next = Object.assign(evaluateLeagues(rows, prev, now), { mv });
   await putJson(env, TRUST_KEY, next);
   return { rows: rows.length, counts: next.counts };
+}
+/* Design: only the formula that plays now is judged. A new version starts with a clean record; a pause or a learnt edge belongs to the version that earned it. */
+export function sameFormula(recs) {
+  /* the version that appeared last: a phone still open on the old app must not bring the old one back */
+  const first = new Map(); (recs || []).forEach((r) => { if (r && r.build) { const b = String(r.build), at = Number(r.at) || 0; if (!first.has(b) || at < first.get(b)) first.set(b, at); } });
+  const mv = [...first].sort((a, b) => b[1] - a[1]).map((x) => x[0])[0] || ""; return { mv, recs: mv ? recs.filter((r) => r && String(r.build || "") === mv) : recs || [] };
 }
 export const EDGE_KEY = "edge-learn.json", EDGE_EVERY = 12 * 3600e3;
 export function edgeRowsOfLedger(recs) {
@@ -313,9 +320,10 @@ export function edgeRowsOfLedger(recs) {
 }
 export async function edgeLearnPass(env, now) {
   now = now || Date.now();
-  const recs = await readRange(env, LG.kind, now - EDGE_RULES.windowDays * DAY, now, LG.key, LG.at);
-  const rows = edgeRowsOfLedger(recs), prev = (await getJson(env, EDGE_KEY, null)).value;
-  const next = tuneAll(rows, prev, now);
+  const { mv, recs } = sameFormula(await readRange(env, LG.kind, now - EDGE_RULES.windowDays * DAY, now, LG.key, LG.at));
+  const rows = edgeRowsOfLedger(recs); let prev = (await getJson(env, EDGE_KEY, null)).value;
+  if (prev && mv && prev.mv !== mv) prev = { changelog: prev.changelog || [] };
+  const next = Object.assign(tuneAll(rows, prev, now), { mv });
   await putJson(env, EDGE_KEY, next);
   return { rows: rows.length, changes: next.changelog.length - ((prev && prev.changelog) || []).length };
 }
@@ -527,6 +535,11 @@ export async function backendRoute(request, url, env, ctx, json) {
     const d = pc && pc.cats && Object.keys(pc.cats).length ? pc : (hasStore(env) ? await derived(env) : null); const cats = {};
     Object.entries((d && d.cats) || {}).forEach(([k, v]) => { if (v.n >= CATS_MIN_N) cats[k] = v; });
     return json({ ok: true, at: d && d.at || null, minN: CATS_MIN_N, cats, held: Object.keys((d && d.cats) || {}).length - Object.keys(cats).length, source: d === pc ? "Sportradar pool" : "worker finals" });
+  }
+  if (p === "/tn/form") {
+    /* Design: the player ratings of the day (tools/ratings-job.mjs), handed on as they are stored: packed, so it costs the server nothing */
+    if (request.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405); const o = hasStore(env) ? await env.BRAIN_BUCKET.get(PREFIX + "form.json.gz") : null; if (!o) return json({ ok: false, error: "no_ratings_yet" }, 404);
+    const plain = url.searchParams.get("plain") === "1"; return new Response(plain ? o.body.pipeThrough(new DecompressionStream("gzip")) : o.body, { headers: { "Access-Control-Allow-Origin": "*", "Content-Type": plain ? "application/json" : "application/gzip", "Cache-Control": "private, max-age=3600" } });
   }
   if (p === "/tn/ratings") {
     const names = String(url.searchParams.get("names") || "").split("|").map((x) => x.trim()).slice(0, 20);

@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "fill (read the past matches), replay (play them again), shuffle (the same with shuffled results: then nothing may win), fit (the numbers of the ratings, only reads), own (the saved predictions at the real lines) or daily"
+        description: "fill (read the past matches), replay (play them again), shuffle (the same with shuffled results: then nothing may win), fit (the numbers of the ratings, only reads), rate (the ratings of the day, for the app), own (the saved predictions at the real lines) or daily"
         required: false
         default: "daily"
       mode:
@@ -22,7 +22,7 @@ permissions:
 
 concurrency:
   # runs that only read may stand beside each other, runs that store wait for each other
-  group: backtest-${{ (github.event.inputs.mode == 'dry' || contains(fromJSON('["fit","shuffle","own"]'), github.event.inputs.what)) && github.run_id || 'store' }}
+  group: backtest-${{ (github.event.inputs.mode == 'dry' || contains(fromJSON('["fit","shuffle","own","rate"]'), github.event.inputs.what)) && github.run_id || 'store' }}
   cancel-in-progress: false
 
 jobs:
@@ -46,6 +46,9 @@ jobs:
       - name: Play every past match again as the app would have seen it that day
         if: ${{ !cancelled() && contains(fromJSON('["replay","daily"]'), env.WHAT) }}
         run: node tools/backtest-job.mjs $W
+      - name: Rate the players and hand the numbers of the day to the app
+        if: ${{ !cancelled() && contains(fromJSON('["rate","daily"]'), env.WHAT) }}
+        run: node tools/ratings-job.mjs $W
       - name: The same with shuffled results (only reads)
         if: ${{ !cancelled() && env.WHAT == 'shuffle' }}
         run: node tools/backtest-job.mjs --shuffle
