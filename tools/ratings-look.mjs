@@ -2,13 +2,12 @@
    since: how much of a called difference in total games came true (1 = all of it), taken apart into the part of the level and the part of the gap between the
    players; whether the spread is as wide as in reality; and what every market loses when the level counts less or is taken as less certain. Reads only, totals only.
    CF_TOKEN=... R2_BUCKET=... node tools/ratings-look.mjs [--other='{"luck":0.2}'] */
-import { Worker, isMainThread, parentPort, workerData } from "worker_threads"; import { fileURLToPath } from "url"; import { openStore } from "./r2-store.mjs"; import { openSeasons } from "./season-store.mjs"; import { MARKETS, LATER_FROM, actual } from "./backtest-core.mjs"; import { RATING, prepare, through } from "./ratings-core.mjs"; import { table, chance, mean, AT } from "./tn-fast.mjs";
+import { createRequire } from "module"; import { Worker, isMainThread, parentPort, workerData } from "worker_threads"; import { fileURLToPath } from "url"; import { openStore } from "./r2-store.mjs"; import { openSeasons } from "./season-store.mjs"; import { MARKETS, LATER_FROM, actual } from "./backtest-core.mjs"; import { RATING, prepare, through } from "./ratings-core.mjs"; import { table, chance, mean, AT } from "./tn-fast.mjs";
 const FROM = Date.UTC(2023, 3, 1) / 1000, MIX = { 3: [{ fmt: "bo3-tb7", w: 1 }], 5: [{ fmt: "bo5-tb10", w: 1 }] };
 const low = (p) => -Math.log(Math.max(1e-9, p));
 /* the ways to take the level: k = how much of the players' own level counts, u = whether its uncertainty counts, t = what a single day adds (variance) */
 export const WAYS = [[1, 0, 0], [0.85, 0, 0], [0.7, 0, 0], [0.5, 0, 0], [1, 1, 0], [1, 1, 0.03], [1, 1, 0.08], [0.85, 1, 0.03], [0.7, 1, 0.03], [0.7, 1, 0.08]];
-/* the formula keeps the level between these */
-export const keep = (c) => Math.max(-1, Math.min(3, c));
+const keep = createRequire(import.meta.url)("../shared/tn-formula.js").level;
 export function wide(c, d, s, mix, sc) { c = keep(c); if (!(sc > 0)) return table(c, d, s, mix); const a = table(c - sc, d, s, mix), b = table(c + sc, d, s, mix); for (let i = 0; i < a.length; i++) a[i] = (a[i] + b[i]) / 2; return a; }
 /* least squares of y on [1, a, b] from sums */
 export function solve(S) { const A = [[S[0], S[1], S[2], S[6]], [S[1], S[3], S[4], S[7]], [S[2], S[4], S[5], S[8]]]; for (let i = 0; i < 3; i++) { const p = A[i][i]; if (Math.abs(p) < 1e-9) return null; for (let j = i; j < 4; j++) A[i][j] /= p; for (let r = 0; r < 3; r++) if (r !== i) { const f = A[r][i]; for (let j = i; j < 4; j++) A[r][j] -= f * A[i][j]; } } return [A[0][3], A[1][3], A[2][3]]; }

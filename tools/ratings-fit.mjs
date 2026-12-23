@@ -1,5 +1,5 @@
 /* Design: Looks for the numbers of the ratings (tools/ratings-core.mjs) that come nearest to the results. They are chosen on the matches before July 2025 only; what
-   they are worth on the matches since is printed beside it, never used. Reads only. CF_TOKEN=... R2_BUCKET=... node tools/ratings-fit.mjs [--minutes=20] */
+   they are worth on the matches since is printed beside it, never used. Reads only. CF_TOKEN=... R2_BUCKET=... node tools/ratings-fit.mjs [--minutes=20] [--start='{"luck":0.2}'] */
 import { Worker, isMainThread, parentPort, workerData } from "worker_threads"; import { fileURLToPath } from "url"; import { openStore } from "./r2-store.mjs"; import { openSeasons } from "./season-store.mjs"; import { MARKETS, LATER_FROM, actual, DAY } from "./backtest-core.mjs"; import { RATING, prepare, through } from "./ratings-core.mjs"; import { table, chance } from "./tn-fast.mjs"; import { start } from "./backtest-core.mjs";
 const FROM = Date.UTC(2023, 3, 1) / 1000, low = (p) => -Math.log(Math.max(1e-9, p)), MIX = { 3: [{ fmt: "bo3-tb7", w: 1 }], 5: [{ fmt: "bo5-tb10", w: 1 }] };
 /* the loss of every market, before and since; matches the app would have had, both players with seven earlier ones */
@@ -13,7 +13,7 @@ else if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const arg = (n, d) => { const a = process.argv.find((x) => x.startsWith("--" + n + "=")); return a ? a.slice(n.length + 3) : d; }, late = Date.now() + Number(arg("minutes", 20)) * 60e3, N = 4, W = Array.from({ length: N }, () => new Worker(fileURLToPath(import.meta.url))), wait = new Map(), free = [], jobs = []; let id = 0;
   const next = () => { while (free.length && jobs.length) free.pop().postMessage(jobs.shift()); }, run = (cfg) => new Promise((ok) => { const k = ++id; wait.set(k, ok); jobs.push({ id: k, cfg }); next(); });
   W.forEach((w) => { w.on("error", (e) => { console.log("::error::" + e.stack); process.exit(1); }); w.on("message", (m) => { if (m.ready) console.log("matches: " + m.ready); else { wait.get(m.id)(m.r); wait.delete(m.id); } free.push(w); next(); }); });
-  let best = Object.assign({}, RATING), t0 = Date.now(), r0 = await run(best), r = r0, step = 0.6; const say = (x) => "before " + x.before.map((y) => y.toFixed(4)).join(" ") + " | since " + x.since.map((y) => y.toFixed(4)).join(" ");
+  let best = Object.assign({}, RATING, JSON.parse(arg("start", "") || "{}")), t0 = Date.now(), r0 = await run(best), r = r0, step = 0.6; const say = (x) => "before " + x.before.map((y) => y.toFixed(4)).join(" ") + " | since " + x.since.map((y) => y.toFixed(4)).join(" ");
   console.log("one try takes " + Math.round((Date.now() - t0) / 1000) + " s; matches " + r0.n.join(" and ") + "\n" + MARKETS.join(" ") + " all\nstart: " + say(r0));
   const plus = { debut: 0.08, win: 0.08 };
   for (let round = 0; Date.now() < late && step > 0.04; round++) {

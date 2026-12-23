@@ -17,7 +17,7 @@ on:
         required: false
         default: "40"
       other:
-        description: "look: other numbers to stand beside those that play, as JSON"
+        description: "look: other numbers to stand beside those that play; fit: the numbers to start from; as JSON"
         required: false
         default: ""
 
@@ -61,7 +61,9 @@ jobs:
         run: node tools/backtest-job.mjs --shuffle
       - name: Fit the numbers of the ratings (only reads)
         if: ${{ env.WHAT == 'fit' }}
-        run: node tools/ratings-fit.mjs "--minutes=${{ github.event.inputs.minutes || '20' }}"
+        env:
+          OTHER: ${{ github.event.inputs.other }}
+        run: node tools/ratings-fit.mjs "--minutes=${{ github.event.inputs.minutes || '20' }}" "--start=$OTHER"
       - name: Where the ratings are too bold (only reads)
         if: ${{ env.WHAT == 'look' }}
         env:

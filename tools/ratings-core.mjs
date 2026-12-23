@@ -8,6 +8,8 @@ import { createRequire } from "module"; const require = createRequire(import.met
 /* the numbers stand in the formula, so that the app and the replay use the same ones; found by tools/ratings-fit.mjs */
 export const RATING = F.RATING;
 const kind = (g) => F.groundKind({ 1: "hard", 2: "clay", 3: "grass", 4: "carpet" }[g & 7]);
+/* the games of a set we expect: also on the days when one of the two is far better or worse than usual, for those sets are short */
+export function expected(c, x, s) { let m = 0, up = 0; for (const [z, w] of [[-1.7320508, 1 / 6], [0, 2 / 3], [1.7320508, 1 / 6]]) { const g = setGames(c, gapOf(c, x + z * s)); m += w * g.mean; up += w * g.up; } return { mean: m, up }; }
 /* the ratings, moved on match by match */
 export function follow(cfg = RATING) {
   const P = new Map(), tours = new Map(), bases = new Map(), get = (p, m) => {
@@ -21,7 +23,7 @@ export function follow(cfg = RATING) {
   S.learn = (m) => {
     const r = S.before(m), { A, B, a, b, k } = r, long = m.bo === 5 ? 0.62 : 1, luck = cfg.luck * long * (m.retired ? 3 : 1), games = m.gA + m.gB; if (games < 6) return;
     const y = Math.log((m.gA + 0.5) / (m.gB + 0.5)) + cfg.win * (m.sa - m.sb), all = luck + r.v, sd = Math.sqrt(all), e = Math.max(-3 * sd, Math.min(3 * sd, y - r.x));
-    if (!m.retired) { const c = Math.max(-1, Math.min(3, r.c)), g = setGames(c, gapOf(c, r.x)), n = m.sets.length - (m.mtb ? 1 : 0), got = m.sets.slice(0, n).reduce((s, z) => s + z[0] + z[1], 0) / n, luckC = cfg.cLuck * 4.4 / n / (g.up * g.up), allC = luckC + r.cv, eC = (got - g.mean) / g.up, cut = 3 * Math.sqrt(allC), f = Math.max(-cut, Math.min(cut, eC)); A.c += a.cv / allC * f; B.c += b.cv / allC * f; A.cv = a.cv * (1 - a.cv / allC); B.cv = b.cv * (1 - b.cv / allC); for (const z of base(m)) { z.n++; z.c += Math.max(cfg.cBase, 1 / (z.n + 10)) * f * 0.5; } } else { A.cv = a.cv; B.cv = b.cv; }
+    if (!m.retired) { const c = F.level(r.c), g = expected(c, r.x, Math.sqrt(r.v + cfg.tau)), n = m.sets.length - (m.mtb ? 1 : 0), got = m.sets.slice(0, n).reduce((s, z) => s + z[0] + z[1], 0) / n, luckC = cfg.cLuck * 4.4 / n / (g.up * g.up), allC = luckC + r.cv, eC = (got - g.mean) / g.up, cut = 3 * Math.sqrt(allC), gain = (a.cv + b.cv) / allC + Math.max(cfg.cBase, 1 / (base(m)[0].n + 11)) * 0.5, f = Math.max(Math.min(0, (F.LEVEL[0] - r.c) / gain), Math.min(Math.max(0, (F.LEVEL[1] - r.c) / gain), Math.max(-cut, Math.min(cut, eC)))); A.c += a.cv / allC * f; B.c += b.cv / allC * f; A.cv = a.cv * (1 - a.cv / allC); B.cv = b.cv * (1 - b.cv / allC); for (const z of base(m)) { z.n++; z.c += Math.max(cfg.cBase, 1 / (z.n + 10)) * f * 0.5; } } else { A.cv = a.cv; B.cv = b.cv; }
     const kA = a.v / all, kB = b.v / all, jA = a.sv / all, jB = b.sv / all; A.m += kA * e; B.m -= kB * e; A.v = a.v * (1 - kA); B.v = b.v * (1 - kB); A.s[k] += jA * e; B.s[k] -= jB * e; A.sv[k] = a.sv * (1 - jA); B.sv[k] = b.sv * (1 - jB);
     for (const x of [A, B]) { x.at = Math.max(x.at, m.t); x.sat[k] = Math.max(x.sat[k], m.t); x.n++; if (x.n >= 8) { const q = m.gender + m.cat, T = tours.get(q) || { m: 0, n: 0 }; T.n++; T.m += (x.m - T.m) / Math.min(T.n, 400); tours.set(q, T); } }
   };

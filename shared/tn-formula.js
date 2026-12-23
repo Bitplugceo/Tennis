@@ -178,15 +178,18 @@ const RATING = Object.freeze({
   win: -0.048,      /* how much the sets won count beside the games won */
 }), RATED = Object.freeze({ minN: 7, maxAgeDays: 4 }), YEAR = 86400 * 365;
 /* the version of the ratings: the app takes no ratings that were made with other numbers */
-const RATING_ID = (function () { let h = 2166136261, i; const s = JSON.stringify(RATING); for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return "r1." + (h >>> 0).toString(36); })();
+const RATING_ID = (function () { let h = 2166136261, i; const s = JSON.stringify([RATING, 2]); for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return "r2." + (h >>> 0).toString(36); })();
 /* 0 hard ground and carpet, 1 clay, 2 grass, 3 not known */
 const groundKind = (key) => ({ hard: 0, carpet: 0, clay: 1, grass: 2 }[key] ?? 3);
 /* a player's uncertainty grows while they do not play. player: { m strength, v its variance, at (s), n matches, c level, cv, s: extra per ground, sv, sat } */
 function aged(x, t, k, C) { const R = C || RATING, y = Math.max(0, t - x.at) / YEAR, z = Math.max(0, t - x.sat[k]) / YEAR; return { v: x.v + R.grow * y, sv: x.sv[k] + R.surfGrow * z, cv: x.cv + R.cGrow * y }; }
 /* two players before their match: c level, x gap in the logarithm of games won, v how unsure x is. base: the level of this kind of tournament and ground */
 function meet(A, B, base, k, t, C) { const a = aged(A, t, k, C), b = aged(B, t, k, C); return { c: base + A.c + B.c, x: A.m + A.s[k] - B.m - B.s[k], v: a.v + a.sv + b.v + b.sv, cv: a.cv + b.cv, nA: A.n, nB: B.n, a, b }; }
+/* Design: a level of 0 means that serving gives nothing: there a set has the fewest games. Below it the number of games would rise again, so a level that fell
+   lower ran away and never came back. It stays between these two. */
+const LEVEL = Object.freeze([0, 3]), level = (c) => Math.max(LEVEL[0], Math.min(LEVEL[1], c));
 /* the same as the numbers every market is worked out from: c level, d gap, s how unsure d is */
-function rate(r, C) { const c = Math.max(-1, Math.min(3, r.c)), d = Eng.gapForShareLogit(c, r.x); return { c, d, s: Math.sqrt(r.v + (C || RATING).tau) / Math.max(0.2, Eng.shareSlope(c, d)), nA: r.nA, nB: r.nB, x: r.x, v: r.v }; }
+function rate(r, C) { const c = level(r.c), d = Eng.gapForShareLogit(c, r.x); return { c, d, s: Math.sqrt(r.v + (C || RATING).tau) / Math.max(0.2, Eng.shareSlope(c, d)), nA: r.nA, nB: r.nB, x: r.x, v: r.v }; }
 const r4 = (x) => Math.round(x * 1e4) / 1e4, r5 = (x) => Math.round(x * 1e5) / 1e5;
 /* a player as a short list, and back */
 const packPlayer = (x) => [r4(x.m), r5(x.v), Math.round(x.at), x.n, r4(x.c), r5(x.cv), ...x.s.map(r4), ...x.sv.map(r5), ...x.sat.map(Math.round)];
@@ -202,7 +205,7 @@ function rated(X, C) {
 
 /* the version of the formula: any change of a setting or a rule gives another id */
 /* 1: the last ten matches; 2: 23 Dec 2026, the player ratings */
-const MARK = "2", ID = (function () { let h = 2166136261, i; const s = JSON.stringify([MARK, CFG, RATING, RATED]); for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return MARK + "." + (h >>> 0).toString(36); })();
+const MARK = "2", ID = (function () { let h = 2166136261, i; const s = JSON.stringify([MARK, CFG, RATING, RATED, LEVEL]); for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return MARK + "." + (h >>> 0).toString(36); })();
 /* Design: The honest win chance (tools/honest-core.mjs on the server). H: the state of its test and the trust learnt from finished games. While it is still
    being tested nothing changes and this gives null. Once it is live it gives the honest chance for the first side (over, home, player A): the main line is
    an even bet, and only the proven share of our own difference moves it. main: our chance at the main line, here: our chance at the line that is played */
@@ -212,6 +215,6 @@ function honest(H, id, k, lg, main, here) {
   var T = H.par.trust || {}, t = T[k + "|" + lg] !== undefined ? T[k + "|" + lg] : T[k] !== undefined ? T[k] : T["*"] || 0, L = function (p) { var q = Math.min(0.95, Math.max(0.05, p)); return Math.log(q / (1 - q)); };
   return 1 / (1 + Math.exp(-(t * (L(main) - ((H.par.lean || {})[k] || 0)) + L(here) - L(main))));
 }
-return { honest, HONEST_FROM, ID, RATING_ID, RATING, RATED, groundKind, aged, meet, rate, packPlayer, openPlayer, baseKeys, rated, CFG, category, calibrate, format, par, share, strength, serveSide, serveModel, holdSide, holdModel, eloModel, gapForWin, surfaceElo, load, fatigueModel, candidates, plays, distribution, surfaceKey };
+return { honest, HONEST_FROM, ID, RATING_ID, RATING, RATED, groundKind, aged, meet, LEVEL, level, rate, packPlayer, openPlayer, baseKeys, rated, CFG, category, calibrate, format, par, share, strength, serveSide, serveModel, holdSide, holdModel, eloModel, gapForWin, surfaceElo, load, fatigueModel, candidates, plays, distribution, surfaceKey };
 });
 /* === TN-FORMULA END === */
