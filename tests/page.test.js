@@ -115,6 +115,8 @@ process.env.TZ = "Africa/Lagos"; /* the app counts its days on Lagos time, so th
   /* a typed line is a "Manual" source: a pick can be made, tracked and then settled from a validated final */
   const r2 = await page.evaluate(() => {
     const put = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); };
+    /* the pick made first stays, so the one of the run above is taken away before another line is tried */
+    g_tracker.picks = g_tracker.picks.filter((p) => p.marketKey !== "gh");
     put("ghMarket", "-1.5");
     const ghBook = () => (window.__lastRunFinalPicks || []).find((p) => p.marketKey === "gh");
     const src = document.getElementById("ghSrc").textContent;

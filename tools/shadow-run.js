@@ -10,6 +10,8 @@ const http = require("http"), fs = require("fs"), path = require("path");
 const { chromium } = require("playwright");
 const ROOT = path.join(__dirname, ".."), MAX = Number(process.env.SHADOW_MAX) || 120, DRY = !!process.env.SHADOW_DRY;
 const HORIZON_H = Number(process.env.SHADOW_HORIZON_H) || 48, RESAVE_MS = (Number(process.env.SHADOW_RESAVE_MIN) || 120) * 60e3;
+/* today and tomorrow, not the day after: the end is midnight in Lagos (one hour ahead of UTC, all year) */
+const untilOf = (now) => Math.min(now + HORIZON_H * 3600e3, (Math.floor((now + 36e5) / 864e5) + 2) * 864e5 - 36e5);
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png" };
 
 function serve() {
@@ -39,20 +41,20 @@ function serve() {
   const out = [], slates = []; let left = MAX;
   for (const day of [0, 1]) {
     if (left <= 0) break;
-    const slate = await page.evaluate(async ({ day, max, horizonH, resaveMs }) => {
+    const slate = await page.evaluate(async ({ day, max, until, resaveMs }) => {
       if (!window.__shadowStart) window.__shadowStart = Date.now();
       await refreshLeagues(); const ls = document.getElementById("leagueSelect"); if (ls) ls.value = "";
       const r = await loadFixtures(day);
       let saved = {}; try { saved = (await (await fetch(TN_WORKER_URL + "/tn/fast")).json()).rows || {}; } catch (_e) {}
-      const now = Date.now(), all = (AppState.fixtures || []).filter((f) => Number(f.start) > now + 30 * 60e3 && Number(f.start) < now + horizonH * 3600e3);
+      const now = Date.now(), all = (AppState.fixtures || []).filter((f) => Number(f.start) > now + 30 * 60e3 && Number(f.start) < until);
       await tnPullSaved(true);
       const good = (f) => { const lg = TN_LEAGUES[f.lkey], x = tnSavedMap()[f.eventId]; if (x && lg) return !!tnSavedRows(f.ev, lg) && now - Number(x.at) < 4 * 3600e3; return !!(saved[f.eventId] && now - Number(saved[f.eventId].at) < resaveMs); };
       const fresh = all.filter((f) => !good(f));
       const list = fresh.sort((a, b) => a.start - b.start).slice(0, max);
       return { day, status: r || "", n: (AppState.fixtures || []).length, due: all.length, alreadySaved: all.length - fresh.length, list: list.map((f) => ({ eventId: f.eventId, home: f.home, away: f.away, start: f.start })) };
-    }, { day, max: left, horizonH: HORIZON_H, resaveMs: RESAVE_MS });
+    }, { day, max: left, until: untilOf(Date.now()), resaveMs: RESAVE_MS });
     slates.push(slate); left -= slate.list.length;
-    console.log(`${day ? "tomorrow" : "today"}: fixtures listed: ${slate.n}; starting within ${HORIZON_H} h: ${slate.due}; already predicted: ${slate.alreadySaved}; running ${slate.list.length}`);
+    console.log(`${day ? "tomorrow" : "today"}: fixtures listed: ${slate.n}; starting by the end of tomorrow: ${slate.due}; already predicted: ${slate.alreadySaved}; running ${slate.list.length}`);
     for (const f of slate.list) {
       const r = await page.evaluate(async (id) => {
         const sel = document.getElementById("fixtureSelect"); sel.value = id; await onFixtureSelect();
