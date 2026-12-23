@@ -116,7 +116,7 @@ globalThis.caches = { default: { match: async (r) => cstore.get(r.url) ? cstore.
 const objs = new Map(); let etagN = 0;
 const BUCKET = {
   async get(k) { const o = objs.get(k); return o ? { etag: o.etag, text: async () => o.body } : null; },
-  async put(k, body, opts) { const cur = objs.get(k); if (opts && opts.onlyIf && opts.onlyIf.etagMatches && (!cur || cur.etag !== opts.onlyIf.etagMatches)) return null; const o = { body: body instanceof ArrayBuffer ? new TextDecoder().decode(body) : String(body), etag: "e" + (++etagN) }; objs.set(k, o); return { etag: o.etag }; },
+  async put(k, body, opts) { const cur = objs.get(k); if (opts && opts.onlyIf && opts.onlyIf.etagDoesNotMatch === "*" && cur) return null; if (opts && opts.onlyIf && opts.onlyIf.etagMatches && (!cur || cur.etag !== opts.onlyIf.etagMatches)) return null; const o = { body: body instanceof ArrayBuffer ? new TextDecoder().decode(body) : String(body), etag: "e" + (++etagN) }; objs.set(k, o); return { etag: o.etag }; },
   async list(o) { return { objects: [...objs.keys()].filter((k) => k.startsWith(o.prefix)).map((key) => ({ key })), truncated: false }; },
   async delete(ks) { [].concat(ks).forEach((k) => objs.delete(k)); },
 };

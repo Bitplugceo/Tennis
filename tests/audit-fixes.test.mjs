@@ -85,7 +85,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fakeEnv = () => { let seq = 0; const store = new Map(); return { store, BRAIN_BUCKET: {
   async get(k) { await sleep(5); const o = store.get(k); return o ? { etag: o.etag, text: async () => o.body, json: async () => JSON.parse(o.body) } : null; },
   async put(k, body, opts) { await sleep(5); const cur = store.get(k), want = opts && opts.onlyIf && opts.onlyIf.etagMatches;
-    if (want !== undefined && want !== null && (!cur || cur.etag !== want)) return null; const o = { etag: "e" + (++seq), body: typeof body === "string" ? body : JSON.stringify(body) }; store.set(k, o); return o; },
+    if (cur && opts && opts.onlyIf && opts.onlyIf.etagDoesNotMatch === "*") return null; if (want !== undefined && want !== null && (!cur || cur.etag !== want)) return null; const o = { etag: "e" + (++seq), body: typeof body === "string" ? body : JSON.stringify(body) }; store.set(k, o); return o; },
   async list({ prefix }) { return { objects: [...store.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }; },
   async delete() {} } }; };
 
@@ -103,6 +103,9 @@ const fakeEnv = () => { let seq = 0; const store = new Map(); return { store, BR
   await post("seed|tg"); const [a, b] = await Promise.all([post("devA|tg"), sleep(1).then(() => post("devB|tg"))]);
   ok("two overlapping pick uploads each report one added row: " + JSON.stringify([a, b]), a.added === 1 && b.added === 1 && a.updated === 0 && b.updated === 0);
 }
+
+/* the very first write of a file too: two at once must both stay */
+{ const { update, getJson } = await import("../worker/store.js"), env = fakeEnv(); await Promise.all(["a", "b", "c"].map((x) => update(env, "new.json", { n: [] }, (v) => { v.n.push(x); }))); const v = (await getJson(env, "new.json", null)).value; ok("three first writes at once: none is lost " + JSON.stringify(v), v.n.slice().sort().join("") === "abc"); }
 
 /* Issue 47: one ratings answer never mixes the pool fit with the finals fit */
 {
