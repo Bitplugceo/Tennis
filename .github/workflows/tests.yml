@@ -43,7 +43,7 @@ jobs:
           node tests/buffer-line.test.js
           node tests/instant-page.test.mjs
           node tests/results-view.test.mjs
-          node tests/early-settle-page.test.mjs && node tests/one-pick-page.test.mjs && node tests/form-page.test.mjs
+          node tests/early-settle-page.test.mjs && node tests/one-pick-page.test.mjs && node tests/lock-ended-page.test.mjs && node tests/form-page.test.mjs
           node tests/audit3.test.js
           node tests/lock-rank-page.test.mjs
           node tests/edge-learn-page.test.mjs
