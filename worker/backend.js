@@ -135,7 +135,7 @@ async function picksRoute(request, url, env, json) {
   if (!hasStore(env)) return json({ ok: false, error: "no_store", message: "R2 binding BRAIN_BUCKET is not configured" }, 503);
   if (request.method === "GET") {
     const since = sinceOf(url, PICKS_KEEP_DAYS), after = afterOf(url), dead = Date.now() - STALE_PENDING_MS;
-    const rows = dedupeSameBet((await readRange(env, PK.kind, since, Date.now() + 7 * DAY, PK.key, PK.at)).filter((x) => Number(x.p && x.p.eventDate) >= since && keptPick(x) && !(x.status === "pending" && Number(x.p.eventDate) < dead)))
+    const rows = dedupeSameBet((await readRange(env, PK.kind, since, Date.now() + 7 * DAY, PK.key, PK.at)).filter((x) => Number(x.p && x.p.eventDate) >= since && keptPick(x) && !(x.p.nowOff === true && x.status === "pending" && Number(x.p.eventDate) <= Date.now()) && !(x.status === "pending" && Number(x.p.eventDate) < dead)))
       .filter((x) => !after || Math.max(Number(x.settled) || 0, Number(x.at) || 0) > after).map((x) => Object.assign({}, x, { p: dropPrices(x.p) }));
     return json({ ok: true, n: rows.length, rows });
   }
@@ -149,6 +149,8 @@ async function picksRoute(request, url, env, json) {
   const incoming = picks.filter((p) => Number(p.eventDate) >= cut && !REMOVED_MARKETS.has(p.marketKey)).map((p) => { const clean = dropPrices(JSON.parse(JSON.stringify(p))); delete clean.synced; delete clean.syncFail; return { sig: p.signature, p: clean }; });
   await writeRows(env, PK.kind, incoming, PK.key, PK.time, (ex, r) => {
     if (!ex) { outcome.set(r.sig, "added"); return { sig: r.sig, status: "pending", actual: null, settled: 0, p: r.p, at: Date.now() }; }
+    /* Design: a pick moves with the bookmaker's line until the match starts, or is NO PLAY. The newest move counts, and only one made before the start; an older copy changes nothing */
+    const was = Number(ex.p && ex.p.movedAt) || 0, now = Number(r.p.movedAt) || 0; if (was > now || now > was && !(now < Number(ex.p.eventDate) && ex.status === "pending")) { outcome.set(r.sig, "updated"); return undefined; }
     if (!sameBet(ex.p, r.p)) { ex.status = "pending"; ex.actual = null; ex.settled = 0; ex.note = "re-run changed the bet"; }
     ex.p = r.p; ex.at = Date.now(); outcome.set(r.sig, "updated"); return ex;
   });
@@ -249,7 +251,7 @@ export function settleTurn(due, checks, now, max) {
 }
 export async function settleStored(env) {
   const memo = new Map(); const now = Date.now(); const settled = new Map(), resultIds = new Set();
-  const pending = (await readRange(env, PK.kind, now - (SETTLE_LOOKBACK_DAYS + 1) * DAY, now, PK.key, PK.at)).filter((x) => x.status === "pending" && keptPick(x) && Number(x.p && x.p.eventDate) < now - 30 * 60e3 && Number(x.p.eventDate) > now - SETTLE_LOOKBACK_DAYS * DAY);
+  const pending = (await readRange(env, PK.kind, now - (SETTLE_LOOKBACK_DAYS + 1) * DAY, now, PK.key, PK.at)).filter((x) => x.status === "pending" && keptPick(x) && x.p.nowOff !== true && Number(x.p && x.p.eventDate) < now - 30 * 60e3 && Number(x.p.eventDate) > now - SETTLE_LOOKBACK_DAYS * DAY);
   const verdicts = new Map();
   let srUsed = 0; const srRows = new Map();
   const open = (await readRange(env, LG.kind, now - 7 * DAY, now, LG.key, LG.at)).filter((x) => !x.result && Number(x.start) < now - 45 * 60e3 && Number(x.start) > now - 7 * DAY);

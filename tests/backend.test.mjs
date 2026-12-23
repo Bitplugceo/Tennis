@@ -439,5 +439,12 @@ r = await call("/tn/picks", { method: "GET" }, { CLOUDBET_API_KEY: "TESTKEY" });
   ok("settle: every match has had its turn after 3 passes", [...due.keys()].every((x) => t1.has(x) || t2.has(x) || t3.has(x)), String(t3.size));
   checks = {}; due.forEach((_t, id) => { checks[id] = now; }); const t4 = B3.settleTurn(due, checks, now + 10 * 60e3, 15);
   ok("settle: a match over a day old is asked again every 6 hours, a new one every pass", t4.size === 5 && [...t4].every((x) => x.startsWith("new")), [...t4].join()); }
+/* a pick moves with the bookmaker's line until the start, or is NO PLAY (owner's order of 23 Dec 2026) */
+{ const T = Date.now() + 2 * 3600e3, one = async (p) => { await post("/tn/picks", { picks: [p] }); return (await call("/tn/picks")).body.rows.find((x) => x.sig === p.signature); }, base = { signature: "auto|sr:match:777|tg", eventId: "sr:match:777", eventDate: T, marketKey: "tg", side: "OVER", line: 22.5, pick: "OVER 22.5", createdAt: T - 9e6, auto: true };
+  await one(base); let x = await one(Object.assign({}, base, { line: 23.5, pick: "OVER 23.5", openLine: 22.5, movedAt: T - 5e6 })); ok("the pick stands on the new line and keeps its first one", x.p.line === 23.5 && x.p.openLine === 22.5 && x.status === "pending");
+  x = await one(base); ok("an older copy from another phone does not take it back", x.p.line === 23.5);
+  x = await one(Object.assign({}, base, { line: 23.5, openLine: 22.5, movedAt: T - 4e6, nowOff: true, nowLine: 26.5 })); ok("NO PLAY at 26.5", x.p.nowOff === true && x.p.nowLine === 26.5);
+  x = await one(Object.assign({}, base, { line: 20.5, movedAt: T + 1 })); ok("no move after the start", x.p.nowOff === true && x.p.line === 23.5);
+  x = await one(Object.assign({}, base, { signature: "auto|sr:match:778|tg", eventId: "sr:match:778", eventDate: Date.now() - 3600e3, movedAt: Date.now() - 2 * 3600e3, nowOff: true, nowLine: 26.5 })); ok("NO PLAY at the start: not handed out any more", !x); }
 console.log(`backend tests: ${pass} passed, ${fail} failed`);
 if (fail) { failures.forEach((x) => console.log("  FAIL " + x)); process.exitCode = 1; }
