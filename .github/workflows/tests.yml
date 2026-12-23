@@ -27,7 +27,7 @@ jobs:
           node tests/lines.test.mjs
           node tests/cb-fallback.test.mjs
           node tests/pool.test.mjs
-          node tests/season-store.test.mjs
+          node tests/season-store.test.mjs && node tests/backtest.test.mjs && node tests/own.test.mjs
           node tests/usage.test.mjs
           node tests/league-trust.test.mjs
           node tests/edge-learn.test.mjs
