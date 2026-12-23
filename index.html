@@ -2,6 +2,53 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+<script id="engine-one-rule-v1">/* === ONE-RULE BEGIN === */
+/* Design: the rule of the engine, the same in all four (shared/one-rule.js, copied into the page as it is), by the owner's orders of 23 Dec 2026.
+   Hard: a pick stays only when the meetings (up to 10) AND the recent form (the last 10 games) stand behind it, on the same market, the same line and the same side, 60% each. One of them against
+   it: no play. Fewer than two meetings that decide: the form decides alone. A market of both teams (total, a half, a period, handicap, winner) asks the last ten of both; a market of one team only
+   that team's own. A game that ended exactly on the line says nothing and is left out. A team with fewer than MIN games that decide is not known well enough, and there is no pick.
+   Normal: both checks are shown, neither stops a pick. The page always starts in Hard, the choice is never saved, and the background run is always Hard.
+   tag(): saved with a prediction, so one made in the other mode or under an older rule is not shown as if it were this one. */
+(function (root) {
+  "use strict";
+  var MEETINGS = 10, FORM = 10, MIN = 5, ID = "meetings-form-1", mode = "hard";
+  function num(v) { if (v && typeof v === "object") v = v.value; return v === null || v === undefined || v === "" || typeof v === "boolean" ? NaN : Number(v); }
+  /* how many of n deciding games must stand behind the pick: 2 of 2, 2 of 3, 3 of 4, 3 of 5, 4 of 6, 5 of 7, 5 of 8, 6 of 9, 6 of 10 */
+  function need(n) { n = Math.floor(Number(n)); return !(n >= 2) ? NaN : n > 5 ? Math.ceil(0.6 * n - 1e-9) : Math.min(Math.max(n - 1, 2), 3); }
+  /* values: newest first. side OVER or UNDER the line; for a handicap or a winner the margins seen from the picked team, OVER minus its handicap */
+  function count(values, line, side, max) {
+    var l = (Array.isArray(values) ? values : []).map(num).filter(isFinite).slice(0, max), hits = 0, pushes = 0;
+    l.forEach(function (v) { if (Math.abs(v - line) < 1e-9) pushes++; else if ((v > line) === (side === "OVER")) hits++; });
+    var decided = l.length - pushes; return { used: l.length, hits: hits, pushes: pushes, decided: decided, required: decided >= 2 ? need(decided) : null };
+  }
+  /* the last ten games. teams: { A: values, B: values }, or only the one team of a team market. PASS when every one of them stands behind the pick, FAIL when one does not, UNAVAILABLE when one
+     has too few games */
+  function form(teams, line, side) {
+    line = num(line); side = String(side || "").toUpperCase(); var keys = Object.keys(teams || {}), out = { status: "UNAVAILABLE", A: null, B: null, text: "no line or side to check" };
+    if (!isFinite(line) || side !== "OVER" && side !== "UNDER" || !keys.length) return out;
+    var few = false, bad = false; keys.forEach(function (k) { var t = out[k] = count(teams[k], line, side, FORM); if (t.decided < MIN) few = true; else if (t.hits < t.required) bad = true; });
+    out.status = few ? "UNAVAILABLE" : bad ? "FAIL" : "PASS";
+    out.text = keys.map(function (k) { var t = out[k]; return "Team " + k + " " + t.hits + "/" + t.decided + (t.decided < MIN ? " (" + MIN + " games needed)" : " (needs " + t.required + ")"); }).join(", ");
+    return out;
+  }
+  /* the two together: "" when nothing stands in the way, else what does. met: the engine's own answer on the meetings { status, decided }; anything but FAIL, or fewer than two that decide, says nothing */
+  function agree(met, frm) { met = met || {}; return String(met.status || "").toUpperCase() === "FAIL" && !(Number(met.decided) < 2) ? "meetings" : frm && frm.status === "PASS" ? "" : "form"; }
+  function hard() { return mode === "hard"; }
+  function paint() {
+    var b = typeof document !== "undefined" && document.getElementById("engineMode"); if (!b) return;
+    b.dataset.mode = mode; b.textContent = hard() ? "Hard" : "Normal"; b.setAttribute("aria-pressed", hard() ? "false" : "true");
+    b.title = hard() ? "Hard: the meetings and the recent form must both back a pick, 60% each. Without meetings the form decides. Tap for Normal." : "Normal: both checks are only shown. Tap for Hard. The page always starts in Hard.";
+    b.setAttribute("aria-label", b.title);
+  }
+  function setMode(m) { m = m === "normal" ? "normal" : "hard"; if (m === mode) return mode; mode = m; paint(); try { document.dispatchEvent(new CustomEvent("engine-mode", { detail: m })); } catch (_e) {} return mode; }
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("click", function (e) { if (e.target && e.target.id === "engineMode") setMode(hard() ? "normal" : "hard"); });
+    document.addEventListener("DOMContentLoaded", paint);
+  }
+  root.engineRule = Object.freeze({ id: ID, MEETINGS: MEETINGS, FORM: FORM, MIN: MIN, need: need, count: count, form: form, agree: agree, hard: hard, mode: function () { return mode; }, setMode: setMode, paint: paint, tag: function () { return hard() ? ID : ID + "-n"; } });
+})(typeof window !== "undefined" ? window : globalThis);
+/* === ONE-RULE END === */
+</script>
 <script>window.PHONE_ROOM_CFG = { name: "TN" };</script>
 <script id="phone-room-v1">
 /* === PHONE-ROOM BEGIN === */
@@ -3807,7 +3854,7 @@ async function loadH2H(f, A, B, HA, HB, targetCtx) {
   const all = pair.filter((m) => { const cat = String(m.tourCat || tnTourCatFromLabel(m.lg || "")); const gender = String(m.gender || tnGenderKeyFromLabel(m.lg || "", cat) || "").toLowerCase(); return !!cat && (!ctx.cat || cat.toLowerCase() === String(ctx.cat).toLowerCase()) && (!ctx.gender || gender === ctx.gender); });
   const sameSurface = ctx.surface ? all.filter((m) => tnSurfaceKey(m.surface || m.ground) === ctx.surface) : [];
   const useSurfaceOnly = !!ctx.surface && sameSurface.length >= 3;
-  const chosen = (useSurfaceOnly ? sameSurface : all).slice(0, 5);
+  const chosen = (useSurfaceOnly ? sameSurface : all).slice(0, 10);
   const result = chosen.map((m) => playerView(m, A));
   result.scope = { meetings: all.length, pairMeetings: pair.length, categoryExcluded: pair.length - all.length, category: ctx.cat || "any-known-tour", gender: ctx.gender || "any", sameSurface: sameSurface.length, used: chosen.length, surface: ctx.surface || "unknown", usedSurfaceOnly: useSurfaceOnly, bestOf: ctx.bo, crossTournament: true };
   return result;
@@ -3857,7 +3904,7 @@ async function fetchStats() {
     fill("a", pa); fill("b", pb);
     const h2 = await loadH2H(f, A, B, HA, HB, historyCtx);
     if (stale()) { engineDebug("H2H for " + A + " v " + B + " discarded (match changed)"); return; }
-    AppState.h2h = h2.slice(0, 5); AppState.h2hScope = h2.scope || null; const tnBefore = (m) => !(f && isFiniteVal(Number(f.start))) || m.t < Number(f.start) - 600000; AppState.hist = { A: HA.list.filter(tnBefore).slice(0, TN_CONFIG.lastN).map((m) => playerView(m, A)), B: HB.list.filter(tnBefore).slice(0, TN_CONFIG.lastN).map((m) => playerView(m, B)) }; AppState.histFull = { A: HA.list.filter(tnBefore).slice(0, 20).map((m) => playerView(m, A)), B: HB.list.filter(tnBefore).slice(0, 20).map((m) => playerView(m, B)) };
+    AppState.h2h = h2.slice(0, 10); AppState.h2hScope = h2.scope || null; const tnBefore = (m) => !(f && isFiniteVal(Number(f.start))) || m.t < Number(f.start) - 600000; AppState.hist = { A: HA.list.filter(tnBefore).slice(0, TN_CONFIG.lastN).map((m) => playerView(m, A)), B: HB.list.filter(tnBefore).slice(0, TN_CONFIG.lastN).map((m) => playerView(m, B)) }; AppState.histFull = { A: HA.list.filter(tnBefore).slice(0, 20).map((m) => playerView(m, A)), B: HB.list.filter(tnBefore).slice(0, 20).map((m) => playerView(m, B)) };
     setVal("aGH2H", h2.map((x) => x.gW).join(",")); setVal("bGH2H", h2.map((x) => x.gL).join(","));
     setVal("aSetH2H", h2.map((x) => x.won).join(",")); setVal("bSetH2H", h2.map((x) => x.lost).join(","));
     setTag("h2hAutoTag", h2.length > 0);
@@ -3868,7 +3915,7 @@ async function fetchStats() {
       `Surface: ${historyCtx.surface ? "restricted to " + historyCtx.surface : "not exposed by the selected fixture; no surface filter was applied"}.`,
       `${A}: ${pa.length}/${TN_CONFIG.lastN} eligible (${HA.eligibleCount || 0} matched from ${HA.rawCount || 0} raw; excluded ${Object.values(HA.excluded || {}).reduce((x,y)=>x+y,0)} by context). Source: ${HA.src.join(", ") || "none"}.`,
       `${B}: ${pb.length}/${TN_CONFIG.lastN} eligible (${HB.eligibleCount || 0} matched from ${HB.rawCount || 0} raw; excluded ${Object.values(HB.excluded || {}).reduce((x,y)=>x+y,0)} by context). Source: ${HB.src.join(", ") || "none"}.`,
-      `H2H: ${h2.length}/5 same-category, same-gender, same-format meeting(s) across tournaments (${AppState.h2hScope && AppState.h2hScope.categoryExcluded || 0} other-category/gender meeting(s) excluded); ${AppState.h2hScope && AppState.h2hScope.usedSurfaceOnly ? "same-surface sample used" : "all same-category surfaces retained (same-surface sample below three or surface unknown)"}.`,
+      `H2H: ${h2.length}/10 same-category, same-gender, same-format meeting(s) across tournaments (${AppState.h2hScope && AppState.h2hScope.categoryExcluded || 0} other-category/gender meeting(s) excluded); ${AppState.h2hScope && AppState.h2hScope.usedSurfaceOnly ? "same-surface sample used" : "all same-category surfaces retained (same-surface sample below three or surface unknown)"}.`,
       `Pick rule (engine v2): a market is picked when its win chance passes the minimum edge over 50% and confidence is not Low or Very low. H2H moves the strength from the first meeting, shrunk by h2hK. There is no 7/10 form gate.`,
       `Only completed singles with valid set scores are admitted. Walkovers, cancellations, retirements and post-kickoff rows are not part of recent form.`
     ];
@@ -4149,7 +4196,7 @@ function trackPicks(list, lg, A, B) {
     if (tnOnePick.firstPick([f.eventId], p.marketKey)) return;
     const sig = (window.TN_SHADOW ? "auto|" : "") + f.eventId + "|" + p.marketKey; const old = g_tracker.picks.find((x) => x.signature === sig);
     if (old) { if (old.resultStatus === "superseded") { old.resultStatus = "pending"; Object.assign(old, { createdAt: Date.now(), synced: false, line: p.line, side: p.side, pick: p.pick, grade: p.grade, isLock: !!p.isLock, lockOld: !!p.lockOld, lockNew: !!p.lockNew, lockRule: p.lockRule || undefined, proj: Math.round(p.proj * 10) / 10, edge: Math.round(p.edge * 10) / 10, prob: isFiniteVal(p.pSide) ? Math.round(p.pSide * 1000) / 1000 : NaNv, pRaw: p.pRaw, pushProbability: isFiniteVal(p.push) ? p.push : 0, updatedAt: Date.now(), lineSrc: (p.meta && p.meta.source) || "", quoteAt: (p.meta && p.meta.at) || null, sportyBook: tnBookSel(p, f) || null }); } return; }
-    g_tracker.picks.unshift({ signature: sig, eventId: f.eventId, leagueKey: lg.key, league: lg.name, cat: lg.cat, bo: AppState.bo, homeTeam: A, awayTeam: B, pairKey: [normName(A), normName(B)].sort().join("|"), eventDate: f.start, createdAt: Date.now(), marketKey: p.marketKey, mv: TN_BUILD, market: p.name, line: p.line, side: p.side, pick: p.pick, grade: p.grade, lean: !!p.lean, isLock: !!p.isLock, lockOld: !!p.lockOld, lockNew: !!p.lockNew, lockRule: p.lockRule || undefined, proj: Math.round(p.proj * 10) / 10, edge: Math.round(p.edge * 10) / 10, prob: isFiniteVal(p.pSide) ? Math.round(p.pSide * 1000) / 1000 : NaNv, resultStatus: "pending", actual: NaNv, pRaw: p.pRaw, pushProbability: isFiniteVal(p.push) ? p.push : 0, build: TN_BUILD, lineSrc: (p.meta && p.meta.source) || "", quoteAt: (p.meta && p.meta.at) || null, sportyBook: tnBookSel(p, f) || null, auto: !!window.TN_SHADOW });
+    g_tracker.picks.unshift({ signature: sig, rule: engineRule.tag(), eventId: f.eventId, leagueKey: lg.key, league: lg.name, cat: lg.cat, bo: AppState.bo, homeTeam: A, awayTeam: B, pairKey: [normName(A), normName(B)].sort().join("|"), eventDate: f.start, createdAt: Date.now(), marketKey: p.marketKey, mv: TN_BUILD, market: p.name, line: p.line, side: p.side, pick: p.pick, grade: p.grade, lean: !!p.lean, isLock: !!p.isLock, lockOld: !!p.lockOld, lockNew: !!p.lockNew, lockRule: p.lockRule || undefined, proj: Math.round(p.proj * 10) / 10, edge: Math.round(p.edge * 10) / 10, prob: isFiniteVal(p.pSide) ? Math.round(p.pSide * 1000) / 1000 : NaNv, resultStatus: "pending", actual: NaNv, pRaw: p.pRaw, pushProbability: isFiniteVal(p.push) ? p.push : 0, build: TN_BUILD, lineSrc: (p.meta && p.meta.source) || "", quoteAt: (p.meta && p.meta.at) || null, sportyBook: tnBookSel(p, f) || null, auto: !!window.TN_SHADOW });
   });
   g_tracker.picks = tnDedupe(g_tracker.picks);
   trackerSave(); renderTracker(); syncPicksToWorker();
@@ -4487,7 +4534,7 @@ const AFDB = (function () {
       if (ctx && !ctx.surface) issue("WARN", "HISTORY", "The fixture did not supply an identifiable court surface; surface matching cannot be enforced for this sample.", { competition: ctx.competition });
     }
     const h2h = Array.isArray(AppState && AppState.h2h) ? AppState.h2h : [];
-    if (h2h.length > 5) issue("ERROR", "H2H", "Head-to-head history exceeds the five-meeting cap.", { count: h2h.length });
+    if (h2h.length > 10) issue("ERROR", "H2H", "Head-to-head history exceeds the ten-meeting cap.", { count: h2h.length });
     const hs = AppState && AppState.h2hScope;
     if (hs && ctx) {
       const categoryMismatch = !!ctx.cat && String(hs.category || "").toLowerCase() !== String(ctx.cat).toLowerCase();
@@ -5539,7 +5586,8 @@ function tnV2Category(lg) {
   return { cat: lg.cat, n: own.n, avgTotal: S.avgTotal, p3: S.p3, mtb: S.mtb, gender, pooled: false, raw: own, notes };
 }
 /* Design: the formula itself is shared/tn-formula.js, the same file the backtest plays past matches with; the app only hands it what it has loaded */
-const tnV2X = () => (typeof AppState !== "undefined" ? AppState : {});
+/* the projection keeps the latest five meetings it was tested with; the rule looks at up to ten */
+const tnV2X = () => (typeof AppState !== "undefined" ? Object.assign({}, AppState, { h2h: Array.isArray(AppState.h2h) ? AppState.h2h.slice(0, 5) : AppState.h2h }) : {});
 /* Design: the player ratings of the day (tools/ratings-job.mjs). The app reads the file when it starts and every three hours; a player is found by the number
    in the source. While the server is locked it refuses, then it is asked again every five seconds, so it is there right after the PIN. */
 const tnForm = (function () {
@@ -5690,17 +5738,17 @@ async function tnPullSaved(force) {
 }
 function tnSavedOf(rows, lg) {
   const n4 = (v) => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? Math.round(Number(v) * 1e4) / 1e4 : null);
-  return { b: TN_V2.build, lg: lg.key, m: tnPredMode(), p: tnLeaguePausedWhy(lg.name) ? 1 : 0, r: rows.filter((x) => x.line !== null && Number.isFinite(Number(x.line))).map((x) => {
+  return { b: TN_V2.build, lg: lg.key, m: engineRule.tag(), p: tnLeaguePausedWhy(lg.name) ? 1 : 0, r: rows.filter((x) => x.line !== null && Number.isFinite(Number(x.line))).map((x) => {
     const play = x.pick !== "NO PLAY", q = x.h2hQ, z = { k: x.marketKey, ln: Number(x.midLine !== undefined ? x.midLine : x.line), pl: Number(x.line), nd: n4(x.minEdge), pr: n4(x.proj), ed: n4(x.edge), d: n4(x.diff), sd: x.side || "", s: n4(x.pSide), pu: n4(x.push), pk: play ? x.pick : "", g: play ? x.grade : "", wy: String(x.reason || "").slice(0, 220) };
     if (x.midLine !== undefined) Object.assign(z, { mp: x.midPick, md: n4(x.midDiff), st: x.bufferSteps });
-    if (q) z.h = { status: q.status, hits: q.hits, decided: q.decided, required: q.required || null };
+    if (q) z.h = { status: q.status, hits: q.hits, decided: q.decided, required: q.required || null, form: q.form ? { status: q.form.status, text: q.form.text } : null };
     if (x.isLock) z.lk = 1;
     return z;
   }) };
 }
 function tnSavedRows(ev, lg) {
   const now = Date.now(); if (!ev || !lg || !(Number(ev.t) > now)) return null;
-  const x = tnSavedMap()[ev.id]; if (!x || x.b !== TN_V2.build || x.lg !== lg.key || x.m !== tnPredMode() || now - Number(x.at) > TN_SAVED_MAX_AGE_MS || !!x.p !== !!tnLeaguePausedWhy(lg.name)) return null;
+  const x = tnSavedMap()[ev.id]; if (!x || x.b !== TN_V2.build || x.lg !== lg.key || x.m !== engineRule.tag() || now - Number(x.at) > TN_SAVED_MAX_AGE_MS || !!x.p !== !!tnLeaguePausedWhy(lg.name)) return null;
   const L = tnSbLines(ev), src = ev.src === "cloudbet" ? "Cloudbet" : "SportyBet", out = [], nA = String(ev.h).split(",")[0], nB = String(ev.a).split(",")[0];
   for (const m of TN_V2_MARKETS) {
     const q = L.main[m.k]; if (!q) continue;
@@ -5720,25 +5768,14 @@ function tnSavedRows(ev, lg) {
 }
 
 let g_tnV2Last = null;
-/* Design: Normal shows the H2H check, Hard requires it when there is enough H2H, Strong is the strictest. One choice
-   serves Run, Auto Parlay and the whole-slate run. */
-const TN_PRED_MODE_KEY = "TN_PRED_MODE_V1";
-function tnPredMode() {
-  try {
-    if (window.TN_SHADOW) return window.__APP_SHADOW_MODE || "hard";
-    const c = document.getElementById("tnPredModeBtn");
-    const m = c && c.dataset.mode ? String(c.dataset.mode).toLowerCase() : String(localStorage.getItem(TN_PRED_MODE_KEY) || "hard").toLowerCase();
-    return m === "normal" || m === "strong" ? m : "hard";
-  } catch (_e) { return "hard"; }
-}
-function tnH2HRequired(d) { const n = Math.floor(Number(d)); if (!(n >= 2)) return NaNv; return n > 5 ? Math.ceil(0.6 * n - 1e-9) : Math.min(Math.max(n - 1, 2), 3); }
+function tnH2HRequired(d) { return engineRule.need(d); }
 function tnH2HFinal(h) {
   if (!h || !h.m || !Array.isArray(h.m.sets)) return null;
   const sets = h.home ? h.m.sets.map((x) => [x[0], x[1]]) : h.m.sets.map((x) => [x[1], x[0]]);
   return { sets, sa: Number(h.won), sb: Number(h.lost), gA: Number(h.own), gB: Number(h.oppG), total: Number(h.total), mtb: !!h.mtb };
 }
 function tnH2HQualify(r) {
-  const list = (Array.isArray(AppState.h2h) ? AppState.h2h : []).slice(0, 5);
+  const list = (Array.isArray(AppState.h2h) ? AppState.h2h : []).slice(0, engineRule.MEETINGS);
   let hits = 0, against = 0, pushes = 0, n = 0;
   list.forEach((h) => { const g = tnV2Grade({ marketKey: r.marketKey, side: r.side, line: Number(r.line) }, tnV2Actual(r.marketKey, tnH2HFinal(h))); if (!g) return; n++; if (g === "win") hits++; else if (g === "loss") against++; else pushes++; });
   const decided = hits + against;
@@ -5748,17 +5785,23 @@ function tnH2HQualify(r) {
   const required = tnH2HRequired(decided);
   return { status: hits >= required ? "PASS" : "FAIL", n, hits, decided, pushes, required };
 }
-/* Design: The rule on the meetings (3 of 5) decides in totals only. In basketball and football it made no handicap better on past bookmaker lines, so there it is only shown. */
-const tnH2HDecides = (mk) => !["gh", "sh", "fh"].includes(String(mk));
+/* the last ten matches on the pick's market, line and side: of both players, or of the one player a player market is about. Each match counts +1 for the pick, -1 against it, 0 on the line;
+   player B's matches are turned round, so B stands on the B side */
+function tnFormCheck(r) {
+  const H = AppState.hist || {}, teams = {}, turn = (g) => g && { sets: g.sets.map((x) => [x[1], x[0]]), sa: g.sb, sb: g.sa, gA: g.gB, gB: g.gA, total: g.total, mtb: g.mtb };
+  (r.marketKey === "pa" ? ["A"] : r.marketKey === "pb" ? ["B"] : ["A", "B"]).forEach((p) => { teams[p] = (H[p] || []).map((h) => { const g = tnH2HFinal(h), x = tnV2Grade({ marketKey: r.marketKey, side: r.side, line: Number(r.line) }, tnV2Actual(r.marketKey, p === "A" ? g : turn(g))); return x === "win" ? 1 : x === "loss" ? -1 : x === "push" ? 0 : null; }); });
+  return engineRule.form(teams, 0, "OVER");
+}
+/* LOCKED NOTE #37: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+/* Design: Hard: a pick, in every market, stays only when the meetings and the last ten matches both back it; without two meetings that decide the form decides alone (shared/one-rule.js).
+   Normal: both are only shown. The page and the background run always start in Hard. */
 function tnApplyPredMode(rows) {
-  const mode = tnPredMode();
   (rows || []).forEach((r) => {
     if (!r || r.pick === "NO PLAY") return;
-    const q = tnH2HQualify(r); r.h2hQ = q;
-    const txt = q.status === "UNAVAILABLE" ? "H2H unavailable (" + q.why + "): not applied" : "H2H " + q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needs " + q.required + ")" : "") + (q.status === "PASS" ? ": passed" : ": failed");
-    if (mode !== "normal" && q.status === "FAIL" && tnH2HDecides(r.marketKey)) { r.blockedPick = r.pick; r.pick = "NO PLAY"; r.grade = ""; r.reason = "H2H QUALIFICATION: " + txt + ". " + (r.reason || ""); return; }
-    if (mode === "strong" && r.grade !== "A") { const g0 = r.grade; r.blockedPick = r.pick; r.strongModeBlocked = true; r.pick = "NO PLAY"; r.grade = ""; r.reason = "STRONG MODE: only Grade A picks are played; this one is Grade " + (g0 || "NaN") + ". " + (r.reason || ""); return; }
-    r.reason = (r.reason || "") + " " + txt + (q.status !== "FAIL" ? "" : !tnH2HDecides(r.marketKey) ? " (handicap: only shown)" : " (Normal mode: not applied)") + ".";
+    const q = tnH2HQualify(r); r.h2hQ = q; q.form = tnFormCheck(r); const no = engineRule.agree(q, q.form);
+    const txt = q.status === "UNAVAILABLE" ? "H2H unavailable (" + q.why + "): not applied" : "H2H " + q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needs " + q.required + ")" : "") + (q.status === "PASS" ? ": passed" : ": failed"), form = "last ten matches: " + q.form.text.replace(/Team /g, "Player ");
+    if (no && engineRule.hard()) { r.blockedPick = r.pick; r.pick = "NO PLAY"; r.grade = ""; r.reason = (no === "meetings" ? "H2H QUALIFICATION: " + txt : "RECENT FORM: the last ten matches do not back this pick: " + q.form.text.replace(/Team /g, "Player ")) + ". " + (r.reason || ""); return; }
+    r.reason = (r.reason || "") + " " + txt + "; " + form + (no ? " (Normal mode: not applied)" : "") + ".";
   });
   return rows;
 }
@@ -5833,27 +5876,6 @@ function tnV2ApplyRules(rows, rowsMain, lg) {
   [rows, own].forEach((list) => { tnApplyPredMode(list); tnLeaguePauseRows(list, lg); });
   return rows;
 }
-function tnSetPredMode(c, mode, persist) {
-  mode = mode === "normal" || mode === "strong" ? mode : "hard";
-  if (c) {
-    c.dataset.mode = mode; c.textContent = mode === "normal" ? "Normal" : mode === "strong" ? "Strong" : "Hard";
-    c.setAttribute("aria-pressed", mode === "hard" ? "false" : "true");
-    c.title = mode === "normal" ? "Normal: standard predictions; the same-market H2H verdict is shown but never vetoes. Tap to switch to Hard." : mode === "strong" ? "Strong: Hard rules plus only Grade A picks are played. Tap to switch to Normal." : "Hard: a total needs same-market H2H support (for a handicap it is only shown) when the players have met (2 of 2, 2 of 3, 3 of 4, 3 of 5). Tap to switch to Strong.";
-    c.setAttribute("aria-label", c.textContent + " prediction mode. " + c.title);
-  }
-  if (persist) { try { localStorage.setItem(TN_PRED_MODE_KEY, mode); } catch (_e) {} }
-}
-function tnInitPredMode() {
-  const row = document.getElementById("apStatusRow"); if (!row || document.getElementById("tnPredModeBtn")) return;
-  const wrap = document.createElement("div"); wrap.id = "tnPredModeControl";
-  const c = document.createElement("button"); c.type = "button"; c.id = "tnPredModeBtn"; wrap.appendChild(c);
-  const sort = document.getElementById("apSortTime"); row.insertBefore(wrap, sort || null);
-  let m = "hard"; try { m = localStorage.getItem(TN_PRED_MODE_KEY) || "hard"; } catch (_e) {}
-  tnSetPredMode(c, m, false);
-  c.addEventListener("click", () => { const cur = tnPredMode(); tnSetPredMode(c, cur === "normal" ? "hard" : cur === "hard" ? "strong" : "normal", true); });
-}
-if (typeof document !== "undefined") { if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", tnInitPredMode); else setTimeout(tnInitPredMode, 0); }
-
 function tnV2RunEngine() {
   setEngineAlert(false);
   const table = tnV2El("results"); const lg = curLeague();
@@ -5975,7 +5997,8 @@ function tnV2Explain(p, m) {
   if (p.isLock && p.lockWhy && !isNo) facts.push(p.lockWhy);
   facts.push("Grade: " + (isNo ? "NO PLAY" + (why1 ? " — " + why1.replace(/\.$/, "") : "") : (/^[ABC]$/.test(String(p.grade)) ? p.grade : "—")));
   const q = p.h2hQ;
-  facts.push("H2H check: " + (!q ? "not checked" : q.status === "UNAVAILABLE" ? "no qualifying meetings" : q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needed " + q.required + ")" : "") + " — " + (q.status === "PASS" ? "passed" : "failed") + (tnH2HDecides(p.marketKey) ? "" : ", only shown for a handicap")));
+  facts.push("H2H check: " + (!q ? "not checked" : q.status === "UNAVAILABLE" ? "no meetings to check, the form decides alone" : q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needed " + q.required + ")" : "") + " — " + (q.status === "PASS" ? "passed" : "failed")));
+  if (q && q.form && q.form.text) facts.push("Form check: last ten matches, " + q.form.text.replace(/Team /g, "Player ") + " — " + (q.form.status === "PASS" ? "passed" : "failed"));
   const pr = Number(p.eval && p.eval.projection), ed = Number(p.edge), ab = p.marketKey === "gh" || p.marketKey === "sh" || p.marketKey === "fh", ln = Number(p.line);
   if (Number.isFinite(pr)) facts.push(ab ? "Projected margin " + (AppState.nameA || "Player A") + " " + (pr > 0 ? "+" : "") + pr.toFixed(1) + (p.line !== null && Number.isFinite(ln) ? " vs line " + (ln > 0 ? "+" : "") + ln : "") + (Number.isFinite(ed) ? " · edge " + (ed > 0 ? "+" : "") + ed.toFixed(1) + " games" : "")
     : "Projection " + pr.toFixed(1) + (p.line !== null && Number.isFinite(ln) ? " vs line " + ln : "") + (Number.isFinite(ed) ? " · edge " + (ed > 0 ? "+" : "") + ed.toFixed(1) + " games" : ""));
@@ -6300,7 +6323,7 @@ function tnPastRows() {
   if (P) { out.push(["Past matches played again", `${P.games.toLocaleString()} matches, ${date(P.from)} to ${date(P.to)}; the numbers below are for the matches since ${date(P.since)}`], ["Other settings that did better", P.near ? P.near + " (being looked at)" : "none"]); TN_V2_MARKETS.forEach((m) => { const x = P.markets[m.k]; if (x) out.push([TN_V2_LABEL[m.k], `misses by ${x[1].toFixed(2)} (the last ten matches alone: ${x[2].toFixed(2)}); ${x[3].toLocaleString()} calls of 58% or more were called ${per(x[4])} and won ${per(x[5])}`]); }); }
   else out.push(["Past matches", "they are being played again with this version"]);
   if (O) out.push(["Own matches at the bookmaker's main line, played", tl(O.play)], ["Played and not played together", tl(O.all) + (O.games < 300 ? `. Too few matches to believe it yet (${O.games} of 300)` : "")], ["Profit at the prices really offered", (function (m) { return m && m.n ? "100 on each of " + m.n + " played picks with a recorded price (average " + Number(m.odds).toFixed(2) + ") brought back " + Number(m.back).toFixed(1) + " ±" + Number(m.se).toFixed(1) + (m.games < 300 ? ". Too few games to believe it yet (" + m.games + " of 300)." : ".") : "no played pick with a recorded price yet"; })(O.money)]);
-  const R = F.real; if (R) { const w = (x) => ["Normal", "Hard", "Strong"].map((n) => n + ": " + tl(x && x[n])).join("; "); out.push(["Every match with recorded lines, worked out again", `${R.games.toLocaleString()} matches in ${R.days} days` + (R.games < 300 ? `. Too few to believe it yet (${R.games} of 300)` : "")]); if (R.first) out.push(["At the bookmaker's first line", w(R.first)]); if (R.last) out.push(["At the bookmaker's last line", w(R.last)]); }
+  const R = F.real; if (R) { const w = (x) => ["Normal", "Hard"].map((n) => n + ": " + tl(x && x[n])).join("; "); out.push(["Every match with recorded lines, worked out again", `${R.games.toLocaleString()} matches in ${R.days} days` + (R.games < 300 ? `. Too few to believe it yet (${R.games} of 300)` : "")]); if (R.first) out.push(["At the bookmaker's first line", w(R.first)]); if (R.last) out.push(["At the bookmaker's last line", w(R.last)]); }
   if (H) out.push(["Honest win chance", H.state === "LIVE" ? `LIVE since ${date(H.live)}: the shown chances and grades are the honest ones` : `TESTING itself: ${(H.needs || []).join("; ")}. It goes live by itself when it passes; until then the shown chance is the model's own`]);
   return out;
 }
@@ -6624,11 +6647,10 @@ if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeo
   border-radius:8px;border:1px solid #3a3f4b;background:#2b2f3a;color:#fff;font-size:15px;line-height:1;cursor:pointer}
 #apSortTime.on{background:#2563eb;border-color:#2563eb}
 #apStatusRow #apStatus{padding-right:118px}
-#tnPredModeControl{position:absolute;right:48px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center}
-#tnPredModeBtn{display:inline-flex;align-items:center;justify-content:center;min-width:52px;height:27px;margin:0;padding:0 9px;
+#engineMode{position:absolute;right:48px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;justify-content:center;min-width:52px;height:27px;margin:0;padding:0 9px;
   border:1px solid #73777d;border-radius:6px;background:#5b6066;color:#fff;font-size:10px;font-weight:900;line-height:1;
   cursor:pointer;white-space:nowrap;box-shadow:none;-webkit-appearance:none;appearance:none}
-#tnPredModeBtn:active{background:#484d53}
+#engineMode:active{background:#484d53}
 #apBar i{
   display:block;height:100%;width:0%;
   background:linear-gradient(90deg,#1f9d55,#2ecc71);
@@ -6831,7 +6853,8 @@ html.dark-mode #apAllTbl td{
     <button type="button" class="apTool" id="apSettingsBtn">⚙ Settings</button>
   </div>
 
-  <div id="apStatusRow"><div id="apStatus">Choose leagues and tap Predict.</div><button type="button" id="apSortTime" title="Sort by kickoff time" aria-label="Sort tables by kickoff time" aria-pressed="false">⏰</button></div>
+  <div id="apStatusRow"><div id="apStatus">Choose leagues and tap Predict.</div><button type="button" id="engineMode">Hard</button>
+    <button type="button" id="apSortTime" title="Sort by kickoff time" aria-label="Sort tables by kickoff time" aria-pressed="false">⏰</button></div>
   <div id="apBar"><i></i></div>
 
   <div id="apSettings">
@@ -6955,6 +6978,7 @@ html.dark-mode #apAllTbl td{
       s.finalEligibilityVersion = 2;
     }
     if (!s.games || typeof s.games !== "object" || Array.isArray(s.games)) s.games = {};
+    forMode(s);
     s.run = Object.assign({ active: false, discovered: {}, info: {}, available: {} }, s.run && typeof s.run === "object" ? s.run : {});
     s.run.active = false;
     if (!s.run.discovered || typeof s.run.discovered !== "object") s.run.discovered = {};
@@ -6967,6 +6991,13 @@ html.dark-mode #apAllTbl td{
     Object.keys(s.run.discovered).forEach(function (k) { if (String(k).split("|").pop() < cutoff) delete s.run.discovered[k]; });
     return s;
   }
+  /* Design: games filled in the other mode, or before this rule, are filled again: what the table shows always belongs to the mode on the button. Started games stay. */
+  function forMode(s) {
+    if (s.rule === engineRule.tag()) return false;
+    Object.keys(s.games).forEach(function (k) { var g = s.games[k]; if (!g || ["play", "noplay", "projection"].indexOf(g.status) < 0 || hasStarted(g)) return; g.status = "pending"; g.err = ""; g.best = null; g.alts = []; g.nPlays = 0; });
+    s.rule = engineRule.tag(); return true;
+  }
+  document.addEventListener("engine-mode", function () { try { if (S && S.games && forMode(S)) save(); if ($("apModal")) { render(); fillSoon(); } } catch (_m) {} });
   function save() { try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) { ctx.lastErr = "Could not save memory (storage full?)"; } }
 
   var GRADE_RANK = { "A+": 9, "A": 8, "A-": 7, "B+": 6, "B": 5, "B-": 4, "C+": 3, "C": 2, "C-": 1, "D": 1 };
@@ -7357,6 +7388,7 @@ html.dark-mode #apAllTbl td{
     var ko = startMs(g), h = tn(g.home), a = tn(g.away), byMk = {};
     rows.forEach(function (p) {
       if (!p || p.lean || String(p.resultStatus || "pending").toLowerCase() !== "pending") return;
+      if (engineRule.hard() && (p.rule ? p.rule !== engineRule.tag() : p.autoPick === true || p.src === "shadow")) return; /* made in Normal, or by the background run before this rule */
       var same = ids.indexOf(String(p.eventId || "")) >= 0;
       if (!same && h && a) { var t = Number(p.eventDate) || Date.parse(String(p.eventDate || "")); same = tn(p.homeTeam) === h && tn(p.awayTeam) === a && isFinite(ko) && isFinite(t) && Math.abs(t - ko) < 6 * 3600e3; }
       if (!same) return;
@@ -8988,34 +9020,6 @@ html.v4-flow #v4TopStrip{display:block}
     };
   }
   window.appNotifyPanel = panel;
-  /* Design: Every engine, the whole-slate run included, predicts in the chosen mode (Normal, Hard or Strong). */
-  function curMode() {
-    try {
-      var m = P === "tn" && typeof tnPredMode === "function" ? tnPredMode() : P === "tt" && typeof window.ttPredMode === "function" ? window.ttPredMode()
-        : P === "ih" && typeof ihPredMode === "function" ? ihPredMode() : P === "bb" && typeof bbStrictModeFromStorage === "function" ? bbStrictModeFromStorage() : "";
-      m = String(m || "").toLowerCase(); return m === "normal" || m === "hard" || m === "strong" ? m : "";
-    } catch (_e) { return ""; }
-  }
-  var MODEKEY = P.toUpperCase() + "_MODE_SAVED_V1";
-  async function pushMode() {
-    try {
-      if (window.TN_SHADOW || window.TT_SHADOW || window.IH_SHADOW || window.BB_SHADOW || window.__BB_SHADOW__ || navigator.webdriver) return;
-      var m = curMode(); if (!m || localStorage.getItem(MODEKEY) === m) return;
-      var r = await fetch(W + "/app-settings-v1", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ mode: m }), cache: "no-store" });
-      var j = null; try { j = await r.json(); } catch (_e) {}
-      if (j && j.ok) localStorage.setItem(MODEKEY, m);
-    } catch (_e) {}
-  }
-  async function loadForShadow() {
-    var r = await fetch(W + "/app-settings-v1", { cache: "no-store" }), j = await r.json();
-    var m = j && j.ok ? String(j.mode || "").toLowerCase() : "";
-    if (m !== "normal" && m !== "hard" && m !== "strong") return { ok: false, mode: "hard", error: (j && j.error) || "no_mode" };
-    window.__APP_SHADOW_MODE = m;
-    if (P === "bb") { try { var c = document.getElementById("bbDisableStrictQualification"); if (typeof bbSetStrictQualificationMode === "function") bbSetStrictQualificationMode(c, m, true); } catch (_e) {} }
-    return { ok: true, mode: m, at: j.at };
-  }
-  window.appSettings = { mode: curMode, push: pushMode, loadForShadow: loadForShadow };
-  setTimeout(pushMode, 4000); setInterval(pushMode, 20000);
 })();
 </script>
 <style id="app-fullbleed-v1">html.app-ov-open,html.app-ov-open body{background:var(--app-ov-bg)!important;background-image:none!important}</style>

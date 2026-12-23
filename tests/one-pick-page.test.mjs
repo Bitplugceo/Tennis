@@ -6,7 +6,7 @@ import * as L from "../worker/sb-lines.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 let pass = 0, fail = 0; const ok = (n, c, x) => { if (c) pass++; else { fail++; console.log("  FAIL " + n + (x === undefined ? "" : " — " + JSON.stringify(x).slice(0, 900))); } };
 const raw = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "sb-event-77651972.json"), "utf8")), ev = raw.data || raw;
-const d = new Date(), endToday = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+const endToday = (Math.floor((Date.now() + 36e5) / 864e5) + 1) * 864e5 - 36e5; /* the end of the app's day, Nigerian time */
 const today = Object.assign({}, ev, { estimateStartTime: Date.now() + Math.min(3 * 3600e3, (endToday - Date.now()) / 2) });
 const SNAP = L.buildSnapshot([{ bizCode: 10000, data: { totalNum: 1, tournaments: [{ events: [today] }] } }], { pages: 1, totalNum: 1 });
 let calls = [], snapDelay = 0;
@@ -24,14 +24,14 @@ await page.route("**/*", async (r) => {
 });
 await page.goto("file://" + path.join(__dirname, "..", "index.html"));
 await page.waitForFunction(() => window.BBAutoParlay && window.tnRequestRun && AppState.fixtures && AppState.fixtures.length, { timeout: 40000 }).catch(() => {}); await page.waitForTimeout(2500);
-await page.evaluate(async () => { localStorage.setItem(TN_PRED_MODE_KEY, "normal"); const mb = document.getElementById("tnPredModeBtn"); if (mb) mb.dataset.mode = "normal"; await loadFixtures(0); const s = document.getElementById("fixtureSelect"); s.value = AppState.fixtures[0].eventId; onFixtureSelect(); await new Promise((r) => setTimeout(r, 600));
+await page.evaluate(async () => { engineRule.setMode("normal"); await loadFixtures(0); const s = document.getElementById("fixtureSelect"); s.value = AppState.fixtures[0].eventId; onFixtureSelect(); await new Promise((r) => setTimeout(r, 600));
   /* the match list with another main line, and the background run's answer for it */
   window.T = {
     f: () => AppState.fixtures[0],
     lines: () => tnSbLines(__tnSbSnap.events.find((e) => e.id === T.f().eventId)).all.filter((x) => x.tnKey === "tg").map((x) => Number(x.line)).filter((v, k, a) => a.indexOf(v) === k).sort((a, b) => a - b),
     book: (line, minAgo) => { const S = JSON.parse(JSON.stringify(__tnSbSnap)), e = S.events.find((x) => x.id === T.f().eventId), all = tnSbLines(e).all; e.M.tg = [all.findIndex((x) => x.tnKey === "tg" && Number(x.line) === line), (e.M.tg || [0, "t"])[1]]; e.la = Date.now() - minAgo * 6e4; window.__tnSbSnap = S; },
     save: (line, side, play, chance, minAgo) => { const f = T.f(), e = tnSbEvent(__tnSbSnap, f.eventId), main = tnSbLines(e).main, lg = TN_LEAGUES[f.lkey]; g_tnSaved = {};
-      g_tnSaved[f.eventId] = { id: f.eventId, t: f.start, at: Date.now() - minAgo * 6e4, b: TN_V2.build, lg: lg.key, m: tnPredMode(), p: tnLeaguePausedWhy(lg.name) ? 1 : 0, r: Object.keys(main).map((k) => { const tg = k === "tg", ln = tg ? line : Number(main[k].line); return { k, ln, pl: ln, nd: tnMinEdgeFor(lg.name, k), pr: ln + 1, ed: 1, d: 0.01, sd: tg ? side : TN_V2_AB.has(k) ? "A" : "OVER", s: tg ? chance : 0.51, pu: 0, pk: tg && play ? side + " " + ln : "", g: tg && play ? "B" : "", wy: "test" }; }) }; },
+      g_tnSaved[f.eventId] = { id: f.eventId, t: f.start, at: Date.now() - minAgo * 6e4, b: TN_V2.build, lg: lg.key, m: engineRule.tag(), p: tnLeaguePausedWhy(lg.name) ? 1 : 0, r: Object.keys(main).map((k) => { const tg = k === "tg", ln = tg ? line : Number(main[k].line); return { k, ln, pl: ln, nd: tnMinEdgeFor(lg.name, k), pr: ln + 1, ed: 1, d: 0.01, sd: tg ? side : TN_V2_AB.has(k) ? "A" : "OVER", s: tg ? chance : 0.51, pu: 0, pk: tg && play ? side + " " + ln : "", g: tg && play ? "B" : "", wy: "test" }; }) }; },
     pick: (side, line, hAgo, auto) => { window.TN_SHADOW = auto === true; const real = Date.now; Date.now = () => real() - hAgo * 36e5; try { trackPicks([{ marketKey: "tg", name: "Total match games", side, line, pick: side + " " + line, grade: "B", pSide: 0.62, push: 0, proj: line + 2, edge: 2, meta: {} }], TN_LEAGUES[T.f().lkey], T.f().home, T.f().away); } finally { Date.now = real; window.TN_SHADOW = false; } },
     seen: async () => { await BBAutoParlay.fillReady(); renderTracker(); await new Promise((r) => setTimeout(r, 1000)); return { table: document.getElementById("apAllWrap").textContent.replace(/\s+/g, " "), rows: g_tracker.picks.filter((p) => p.marketKey === "tg" && p.resultStatus !== "superseded").map((p) => (p.nowOff ? "NO PLAY " + p.nowLine : p.pick)), row: [...document.querySelectorAll("#trackedPicksBody tr")].map((x) => x.textContent.replace(/\s+/g, " ")).join("//"), notes: [...document.querySelectorAll(".line-note")].filter((x) => !x.closest("#apModal")).map((x) => x.textContent), status: Object.values(BBAutoParlay._t.state().games).map((g) => [g.status, g.src]) }; }
   }; g_tracker.picks = []; });

@@ -8,7 +8,7 @@ import * as L from "../worker/sb-lines.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 let pass = 0, fail = 0; const ok = (n, c, x) => { if (c) pass++; else { fail++; console.log("  FAIL " + n + (x === undefined ? "" : " — " + JSON.stringify(x).slice(0, 900))); } };
 const raw = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "sb-event-77651972.json"), "utf8")), ev = raw.data || raw;
-const d = new Date(), endToday = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+const endToday = (Math.floor((Date.now() + 36e5) / 864e5) + 1) * 864e5 - 36e5; /* the end of the app's day, Nigerian time */
 const today = Object.assign({}, ev, { estimateStartTime: Date.now() + Math.min(3 * 3600e3, (endToday - Date.now()) / 2) });
 const SNAP = L.buildSnapshot([{ bizCode: 10000, data: { totalNum: 1, tournaments: [{ events: [today] }] } }], { pages: 1, totalNum: 1 });
 let calls = [], snapDelay = 0;
@@ -30,7 +30,7 @@ const firstPulls = calls.filter((x) => /^\/tn\/(picks|ledger)\?/.test(x));
 
 /* 1. lines at once, stats still loading, Run queued */
 const A = await page.evaluate(async () => {
-  localStorage.setItem(TN_PRED_MODE_KEY, "normal"); const mb = document.getElementById("tnPredModeBtn"); if (mb) mb.dataset.mode = "normal";
+  engineRule.setMode("normal");
   const mk = (w, l, i) => ({ gW: w, gL: l, t: Date.now() - (i + 1) * 5 * 864e5, home: true, m: { id: "h" + i } });
   window.__stats = 0; window.__slow = 2000;
   fetchStats = async function () { window.__stats++; const f = AppState.fixture, lg = curLeague(); await new Promise((r) => setTimeout(r, window.__slow)); if (AppState.fixture !== f) return;
@@ -75,7 +75,7 @@ const used = (prep) => page.evaluate(({ restore, prep }) => { (0, eval)(restore)
 const all = (s) => "Object.values(g_tnSaved).forEach((x) => { " + s + " })";
 ok("unchanged: used", await used() === true);
 ok("main line moved: not used", await used(all("x.r.find((z) => z.k === 'tg').ln = 23.5")) === false);
-ok("other mode: not used", await used(all("x.m = 'strong'")) === false);
+ok("other mode: not used", await used(all("x.m = 'meetings-form-1'")) === false);
 ok("other model build: not used", await used(all("x.b = 'old'")) === false);
 ok("minimum edge changed: not used", await used(all("x.r.forEach((z) => { z.nd += 0.005; })")) === false);
 ok("league pause changed: not used", await used(all("x.p = 1")) === false);

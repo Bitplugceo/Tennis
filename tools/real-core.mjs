@@ -1,10 +1,10 @@
 /* Design: The backtest at real lines. The line recorder keeps what both bookmakers showed for every match, from the first line to the last. Here each of these matches is
    worked out again, twice: as it stood at the moment of the first line and at the moment of the last one, only from matches that were over by then. So the backtest does not wait
-   for the engine's own predictions, and every rule of the engine is judged on the same matches: its three modes, the meetings, each market, early and late.
+   for the engine's own predictions, and every rule of the engine is judged on the same matches: its two modes, the meetings, the last ten matches, each market, early and late.
    SportyBet's line counts, Cloudbet's where SportyBet had none. A stake that comes back (a whole number hit exactly) counts for nothing. */
 import { createRequire } from "module"; import { look } from "./lines-core.mjs"; import { RATING, follow } from "./ratings-core.mjs"; import { knownAt, actual, MARKETS } from "./backtest-core.mjs"; import { table, over, WIN, ALL } from "./tn-fast.mjs"; import { AB, tally } from "./own-core.mjs";
-const F = createRequire(import.meta.url)("../shared/tn-formula.js");
-export const NUMBER = { tg: "189", gh: "187", pa: "190", pb: "191", sh: "188", ft: "204.1", fh: "203.1" }, WHEN = ["first", "last"], EDGE = F.CFG.minEdge, STRONG = 0.65, FEW = 300, BREAK_EVEN = 0.524;
+const need = createRequire(import.meta.url), F = need("../shared/tn-formula.js"); need("../shared/one-rule.js"); const RULE = globalThis.engineRule;
+export const NUMBER = { tg: "189", gh: "187", pa: "190", pb: "191", sh: "188", ft: "204.1", fh: "203.1" }, WHEN = ["first", "last"], EDGE = F.CFG.minEdge, FEW = 300, BREAK_EVEN = 0.524;
 /* one match of the recorder: { first: { market: { at, line, q, prices, book } }, last: {...} }; q: the bookmaker's own chance for the first side */
 export function linesOf(g) {
   const out = { first: {}, last: {} }; for (const [k, id] of [...Object.entries(NUMBER), ["win", "186"]]) for (const [w, f] of [["first", "o"], ["last", "c"]]) for (const src of ["sb", "cb"]) {
@@ -13,25 +13,27 @@ export function linesOf(g) {
 }
 /* did the first side (over, first player) win at this line; null: the stake came back */
 export const wonAt = (k, line, act) => { const x = AB.has(k) ? act + line : act - line; return Math.abs(x) < 1e-9 ? null : x > 0 ? 1 : 0; };
-/* the rule on the meetings, as the app has it: 2 of 2, 2 of 3, 3 of 4, 3 of 5; true when it is met, false when not, null with fewer than two that decide */
-export function meetings(list, k, line, first) { let hits = 0, n = 0; for (const x of list) { const w = wonAt(k, line, x[MARKETS.indexOf(k)]); if (w === null) continue; n++; if ((w === 1) === first) hits++; } return n < 2 ? null : hits >= Math.min(Math.max(n - 1, 2), 3); }
+/* the rule on the meetings, as the app has it (up to 10, 60%, shared/one-rule.js); true when it is met, false when not, null with fewer than two that decide */
+export function meetings(list, k, line, first) { let hits = 0, n = 0; for (const x of list) { const w = wonAt(k, line, x[MARKETS.indexOf(k)]); if (w === null) continue; n++; if ((w === 1) === first) hits++; } return n < 2 ? null : hits >= RULE.need(n); }
+/* the rule on the last ten matches: of both players, or of the one a player market is about. A, B: their matches seen from the first and from the second player of this one */
+export function formOf(A, B, k, line, first) { const v = (l) => l.map((x) => { const w = wonAt(k, line, x[MARKETS.indexOf(k)]); return w === null ? 0 : (w === 1) === first ? 1 : -1; }); return RULE.form(k === "pa" ? { A: v(A) } : k === "pb" ? { B: v(B) } : { A: v(A), B: v(B) }, 0, "OVER").status === "PASS"; }
 const turned = (a) => [a[0], -a[1], a[3], a[2], -a[4], a[5], -a[6]], MIX = { 3: [{ fmt: "bo3-tb7", w: 1 }], 5: [{ fmt: "bo5-tb10", w: 1 }] };
 /* all: every stored match in plain numbers, in order of time; games: { "<match>": what the recorder has } */
 export function replayLines(all, games, cfg = RATING) {
   const S = follow(cfg), out = { bets: [], wins: [], seen: Object.keys(games).length, matched: 0, turned: 0, stopped: 0, bare: 0, unrated: 0, games: 0, small: 0 }, todo = [], late = all.map((m) => [knownAt(m.row, m.bo) * 1000, m]).sort((x, y) => x[0] - y[0]), pairs = new Map(), pair = (m) => Math.min(m.h, m.a) + "," + Math.max(m.h, m.a);
   for (const m of all) { const g = games[m.id]; if (!g) continue; out.matched++; if (m.retired || g.void) { out.stopped++; continue; } if (g.hi && Number(g.hi) !== m.h) { out.turned++; continue; } const L = linesOf(Object.assign({}, g, { t: Math.min(g.t || Infinity, m.t % 86400 ? m.t * 1000 : Infinity) })); if (!WHEN.some((w) => Object.keys(L[w]).length)) { out.bare++; continue; }
     for (const w of WHEN) { const by = new Map(); for (const [k, x] of Object.entries(L[w])) { if (!by.has(x.at)) by.set(x.at, []); by.get(x.at).push([k, x]); } for (const [at, list] of by) todo.push({ at, w, m, list }); } }
-  todo.sort((x, y) => x.at - y.at); let n = 0; const learn = (m) => { S.learn(m); if (!m.retired) { const p = pair(m), l = pairs.get(p) || (pairs.set(p, []), pairs.get(p)); l.unshift(m); if (l.length > 12) l.length = 12; } }, judged = new Set(), none = new Set();
+  todo.sort((x, y) => x.at - y.at); let n = 0; const learn = (m) => { S.learn(m); if (!m.retired) { const p = pair(m), l = pairs.get(p) || (pairs.set(p, []), pairs.get(p)); l.unshift(m); if (l.length > 20) l.length = 20; for (const [id, home] of [[m.h, 1], [m.a, 0]]) { const o = own.get(id) || (own.set(id, []), own.get(id)); o.unshift([m, home]); if (o.length > 40) o.length = 40; } } }, own = new Map(), judged = new Set(), none = new Set();
   for (const { at, w, m, list } of todo) {
     while (n < late.length && late[n][0] <= at) learn(late[n++][1]); const r = S.rate(m); if (!(r.nA >= 7 && r.nB >= 7)) { none.add(m.id); continue; }
-    const D = table(r.c, r.d, r.s, MIX[m.bo]), act = actual(m), met = (pairs.get(pair(m)) || []).filter((v) => v.bo === m.bo && v.cat === m.cat).slice(0, 5).map((v) => (v.h === m.h ? actual(v) : turned(actual(v)))); judged.add(m.id); if (!m.app) out.small++;
+    const D = table(r.c, r.d, r.s, MIX[m.bo]), act = actual(m), met = (pairs.get(pair(m)) || []).filter((v) => v.bo === m.bo && v.cat === m.cat).slice(0, RULE.MEETINGS).map((v) => (v.h === m.h ? actual(v) : turned(actual(v)))), ten = (id, side) => (own.get(id) || []).filter(([v]) => v.bo === m.bo && v.cat === m.cat).slice(0, RULE.FORM).map(([v, home]) => (home === side ? actual(v) : turned(actual(v)))), fA = ten(m.h, 1), fB = ten(m.a, 0); judged.add(m.id); if (!m.app) out.small++;
     for (const [k, x] of list) { const base = { match: m.id, w, k, t: m.t, app: m.app, tour: m.cat, at: x.at, line: x.line, q: x.q }; if (k === "win") { out.wins.push(Object.assign(base, { p: D[WIN] / D[ALL], won: m.sa > m.sb ? 1 : 0 })); continue; }
-      const p = over(D, k, AB.has(k) ? -x.line : x.line), y = wonAt(k, x.line, act[MARKETS.indexOf(k)]); if (!(p > 0 && p < 1)) continue; const first = p >= 0.5; out.bets.push(Object.assign(base, { p: first ? p : 1 - p, first, won: y === null ? null : (y === 1) === first ? 1 : 0, price: x.prices ? x.prices[first ? 0 : 1] : null, met: meetings(met, k, x.line, first) })); } }
+      const p = over(D, k, AB.has(k) ? -x.line : x.line), y = wonAt(k, x.line, act[MARKETS.indexOf(k)]); if (!(p > 0 && p < 1)) continue; const first = p >= 0.5; out.bets.push(Object.assign(base, { p: first ? p : 1 - p, first, won: y === null ? null : (y === 1) === first ? 1 : 0, price: x.prices ? x.prices[first ? 0 : 1] : null, met: meetings(met, k, x.line, first), form: formOf(fA, fB, k, x.line, first) })); } }
   out.games = judged.size; for (const id of judged) none.delete(id); out.unrated = none.size; return out;
 }
 /* the ways of the engine: which bets it would have made */
-const plays = (b) => b.p >= 0.5 + EDGE, total = (b) => !AB.has(b.k);
-export const WAYS = [["every market, no rule", () => true], ["Normal", plays], ["Hard (the meetings decide in totals)", (b) => plays(b) && !(total(b) && b.met === false)], ["Hard, meetings in handicaps too", (b) => plays(b) && b.met !== false], ["Strong", (b) => b.p >= STRONG && !(total(b) && b.met === false)],
+const plays = (b) => b.p >= 0.5 + EDGE;
+export const WAYS = [["every market, no rule", () => true], ["Normal", plays], ["Hard (meetings and form)", (b) => plays(b) && b.met !== false && b.form], ["the meetings alone", (b) => plays(b) && b.met !== false], ["both, players who met twice or more", (b) => plays(b) && b.met === true && b.form], ["form, players who met less", (b) => plays(b) && b.met === null && b.form],
   ["from 55%", (b) => b.p >= 0.55], ["from 58%", (b) => b.p >= 0.58], ["from 61%", (b) => b.p >= 0.61], ["meetings met", (b) => plays(b) && b.met === true], ["meetings not met", (b) => plays(b) && b.met === false]];
 /* a way is proven when it wins clearly more than the price asks, before and since: 300 matches, and twice its uncertainty above in both parts */
 export function verdict(bets, cut) { const parts = [bets.filter((b) => b.t < cut), bets.filter((b) => b.t >= cut)].map(tally), all = tally(bets); if (all.matches < FEW) return { state: "too few", all, parts }; return { state: parts.every((t) => t.n && t.share - 2 * t.se > 0.5) && all.share - 2 * all.se > BREAK_EVEN ? "PROVEN" : all.share + 2 * all.se < 0.5 ? "worse than a coin toss" : "not proven", all, parts }; }

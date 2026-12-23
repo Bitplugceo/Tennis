@@ -22,8 +22,8 @@ process.env.TZ = "Africa/Lagos"; /* the app counts its days on Lagos time, so th
   /* the snapshot the worker would serve: built by the worker's own code from the real event reply */
   const L = await import(path.join(__dirname, "..", "worker", "sb-lines.js"));
   const raw = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "sb-event-77651972.json"), "utf8")); const ev = raw.data || raw;
-  const d = new Date(), endToday = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
-  const today = Object.assign({}, ev, { estimateStartTime: Date.now() + Math.min(3 * 3600e3, (endToday - Date.now()) / 2) }); /* stays today late in the evening */ const tomorrowNoon = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12).getTime();
+  const endToday = (Math.floor((Date.now() + 36e5) / 864e5) + 1) * 864e5 - 36e5; /* the end of the app's day, Nigerian time */
+  const today = Object.assign({}, ev, { estimateStartTime: Date.now() + Math.min(3 * 3600e3, (endToday - Date.now()) / 2) }); /* stays today late in the evening */ const tomorrowNoon = endToday + 12 * 36e5;
   const tomorrow = Object.assign(JSON.parse(JSON.stringify(ev)), { eventId: "sr:match:500", estimateStartTime: tomorrowNoon, homeTeamName: "Gamma, Gus", awayTeamName: "Delta, Dan" });
   tomorrow.sport.category = { id: "sr:category:3", name: "ATP", tournament: { id: "sr:tournament:3085", name: "ATP Shanghai, China Men Singles" } };
   const SNAP = L.buildSnapshot([{ bizCode: 10000, data: { totalNum: 2, tournaments: [{ events: [today, tomorrow] }] } }], { pages: 1, totalNum: 2 });
@@ -117,10 +117,10 @@ process.env.TZ = "Africa/Lagos"; /* the app counts its days on Lagos time, so th
     const put = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); };
     /* the pick made first stays, so the one of the run above is taken away before another line is tried */
     g_tracker.picks = g_tracker.picks.filter((p) => p.marketKey !== "gh");
-    put("ghMarket", "-1.5");
+    engineRule.setMode("normal"); put("ghMarket", "-1.5");
     const ghBook = () => (window.__lastRunFinalPicks || []).find((p) => p.marketKey === "gh");
     const src = document.getElementById("ghSrc").textContent;
-    runEngine();
+    runEngine(); engineRule.setMode("hard");
     const picks = window.__lastRunFinalPicks.filter((p) => p.pick !== "NO PLAY" && p.marketKey === "gh");
     const tracked = g_tracker.picks.filter((p) => p.eventId === "sr:match:77651972" && p.lineSrc === "Manual");
     const r = finishMatch({ sets: [[6, 3], [4, 6], [6, 4]] }); /* A wins 2-1, games 16-13 */

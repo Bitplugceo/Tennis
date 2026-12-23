@@ -47,14 +47,19 @@ const ok = (name, c, extra) => { if (c) pass++; else { fail++; console.log("  FA
     /* Hard mode with an H2H that refuses the pick: the buffered row AND the ledger's main-line row are NO PLAY */
     inputs.tg.line = main; window.__bbSportyRaw = { eventId: ev, sbAll: [L(main), L(main + 1)] };
     const meet = { m: { sets: [[6, 4], [4, 6], [7, 6]] }, home: true, won: 2, lost: 1, own: 17, oppG: 16, total: 33, mtb: false };
-    const keepH = AppState.h2h, keepMode = localStorage.getItem("TN_PRED_MODE_V1"); AppState.h2h = [meet, meet]; localStorage.setItem("TN_PRED_MODE_V1", "hard");
+    const keepH = AppState.h2h, keepHist = AppState.hist; AppState.h2h = [meet, meet];
     try { const rows = tnV2Evaluate(M, inputs, conf), rowsMain = rows.slice(); tnV2HalfRows(rows, M, inputs, conf);
       const shown = rows.find((r) => r.marketKey === "tg"), mainRow = rowsMain.find((r) => r.marketKey === "tg"), moved = shown !== mainRow;
       if (typeof tnV2ApplyRules === "function") tnV2ApplyRules(rows, rowsMain, { name: "Test League" }); else { tnApplyPredMode(rows); tnLeaguePauseRows(rows, { name: "Test League" }); }
       out.f = { moved, shown: shown.pick, ledger: mainRow.pick };
-      /* the meetings decide in totals only: the same two against a handicap are shown and stop nothing */
-      const two = tnApplyPredMode([{ marketKey: "tg", side: "OVER", line: 90.5, pick: "OVER 90.5", grade: "A" }, { marketKey: "gh", side: "A", line: -90.5, pick: "A -90.5", grade: "A" }]); out.h = two.map((r) => [r.pick, r.h2hQ.status, r.reason]);
-    } finally { AppState.h2h = keepH; if (keepMode === null) localStorage.removeItem("TN_PRED_MODE_V1"); else localStorage.setItem("TN_PRED_MODE_V1", keepMode); }
+      /* the rule, in every market: the meetings (up to ten) and the last ten matches of both players, or of the one player a player market is about */
+      const game = (a, b) => { const won = a > b; return { m: { sets: won ? [[6, b - 4], [6, 4]] : [[a - 4, 6], [4, 6]] }, home: true, won: won ? 2 : 0, lost: won ? 0 : 2, own: a, oppG: b, total: a + b, mtb: false }; }, n = (k, x, y) => Array.from({ length: 10 }, (_, i) => (i < k ? game(...x) : game(...y))), LONG = [12, 10], SHORT = [12, 5], W = [12, 5], X = [5, 12];
+      const P = (k, side, line) => ({ marketKey: k, side, line, pick: side + " " + line, grade: "A" }), rule = (p, A, B, met) => { AppState.hist = { A, B }; AppState.h2h = met; const x = tnApplyPredMode([p])[0]; return [x.pick !== "NO PLAY", x.h2hQ.status, x.h2hQ.form.status, x.reason]; }, tg = () => P("tg", "OVER", 20.5), gh = () => P("gh", "A", -3.5);
+      out.rule = { both: rule(tg(), n(6, LONG, SHORT), n(7, LONG, SHORT), n(6, LONG, SHORT)), met5: rule(tg(), n(6, LONG, SHORT), n(7, LONG, SHORT), n(5, LONG, SHORT)), form: rule(tg(), n(6, LONG, SHORT), n(5, LONG, SHORT), n(6, LONG, SHORT)), never: rule(tg(), n(6, LONG, SHORT), n(6, LONG, SHORT), []), once: rule(tg(), n(6, LONG, SHORT), n(6, LONG, SHORT), [game(...SHORT)]), neverNo: rule(tg(), n(5, LONG, SHORT), n(6, LONG, SHORT), []), few: rule(tg(), n(6, LONG, SHORT).slice(0, 4), n(6, LONG, SHORT), []),
+        one: rule(P("pa", "OVER", 10.5), n(6, W, X), n(0, W, X), []), oneNo: rule(P("pb", "OVER", 10.5), n(10, W, X), n(5, W, X), []), hcp: rule(gh(), n(6, W, X), n(6, X, W), [game(...W), game(...W)]), hcpForm: rule(gh(), n(6, W, X), n(5, X, W), [game(...W), game(...W)]), hcpMet: rule(gh(), n(6, W, X), n(6, X, W), [game(...X), game(...W)]), hcpB: rule(P("gh", "B", 3.5), n(6, X, W), n(6, W, X), []), set: rule(P("ft", "OVER", 9.5), n(6, LONG, SHORT), n(6, LONG, SHORT), []) };
+      const b = document.getElementById("engineMode"); out.mode = [b.textContent]; b.click(); out.mode.push(b.textContent, engineRule.tag(), rule(tg(), n(5, LONG, SHORT), n(5, LONG, SHORT), n(5, LONG, SHORT))[0]); b.click(); out.mode.push(b.textContent, engineRule.tag());
+      AppState.h2h = n(10, LONG, SHORT); out.five = [tnV2X().h2h.length, AppState.h2h.length];
+    } finally { AppState.h2h = keepH; AppState.hist = keepHist; }
     return out;
   });
   ok("main pick is an Under play", /^UNDER /.test(R.a.before.pick), JSON.stringify(R.a.before));
@@ -67,7 +72,12 @@ const ok = (name, c, extra) => { if (c) pass++; else { fail++; console.log("  FA
   ok("a .5 main line stays, whatever else is listed", R.w3[1].startsWith("UNDER " + R.w3[0] + " -"), JSON.stringify(R.w3));
   ok("a typed whole number follows the same rule", R.w4[1] === "UNDER " + (R.w4[0] + 0.5) && R.w4[2] === R.w4[0] + 0.5, JSON.stringify(R.w4));
   ok("a whole-number handicap: half a game more for the side that is picked", Object.values(R.gh).every(([b4, s, ln, pk]) => { const [side, was] = b4.split(" "); return side === s && ln === Number(was) + (s === "A" ? 0.5 : -0.5) && /\.5$/.test(pk); }) && new Set(Object.values(R.gh).map((x) => x[1])).size === 2, JSON.stringify(R.gh));
-  ok("the meetings stop a total and are only shown for a handicap", R.h[0][0] === "NO PLAY" && R.h[0][1] === "FAIL" && R.h[1][0] === "A -90.5" && R.h[1][1] === "FAIL" && /only shown/.test(R.h[1][2]), JSON.stringify(R.h));
+  { const Q = R.rule, on = (k) => Q[k][0] === true, off = (k) => Q[k][0] === false;
+    ok("the meetings and both players' last ten agree: it plays; 5 of 10 meetings are not enough", on("both") && off("met5") && Q.met5[1] === "FAIL" && off("form") && Q.form[1] === "PASS" && /RECENT FORM/.test(Q.form[3]), JSON.stringify([Q.both, Q.met5, Q.form]));
+    ok("never met, or once: the form decides alone; fewer than five matches: no play", on("never") && on("once") && off("neverNo") && off("few"), JSON.stringify([Q.never, Q.once, Q.neverNo, Q.few]));
+    ok("a player's own games ask that player only; handicap and first set follow the same rule", on("one") && off("oneNo") && on("hcp") && off("hcpForm") && off("hcpMet") && on("hcpB") && on("set"), JSON.stringify([Q.one, Q.oneNo, Q.hcp, Q.hcpForm, Q.hcpMet, Q.hcpB, Q.set])); }
+  ok("the page starts in Hard; Normal stops nothing", R.mode.join() === "Hard,Normal,meetings-form-1-n,true,Hard,meetings-form-1", R.mode.join());
+  ok("the projection keeps the five meetings it was tested with", R.five.join() === "5,10", R.five.join());
   ok("Hard mode H2H veto reaches the ledger's main-line row too", R.f && R.f.shown === "NO PLAY" && R.f.ledger === "NO PLAY", JSON.stringify(R.f));
   ok("no page errors", errors.length === 0, errors.join(" | "));
   await browser.close();

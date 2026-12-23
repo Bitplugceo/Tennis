@@ -65,7 +65,8 @@ function tnV2Category(lg) {
   return { cat: lg.cat, n: own.n, avgTotal: S.avgTotal, p3: S.p3, mtb: S.mtb, gender, pooled: false, raw: own, notes };
 }
 /* Design: the formula itself is shared/tn-formula.js, the same file the backtest plays past matches with; the app only hands it what it has loaded */
-const tnV2X = () => (typeof AppState !== "undefined" ? AppState : {});
+/* the projection keeps the latest five meetings it was tested with; the rule looks at up to ten */
+const tnV2X = () => (typeof AppState !== "undefined" ? Object.assign({}, AppState, { h2h: Array.isArray(AppState.h2h) ? AppState.h2h.slice(0, 5) : AppState.h2h }) : {});
 /* Design: the player ratings of the day (tools/ratings-job.mjs). The app reads the file when it starts and every three hours; a player is found by the number
    in the source. While the server is locked it refuses, then it is asked again every five seconds, so it is there right after the PIN. */
 const tnForm = (function () {
@@ -216,17 +217,17 @@ async function tnPullSaved(force) {
 }
 function tnSavedOf(rows, lg) {
   const n4 = (v) => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? Math.round(Number(v) * 1e4) / 1e4 : null);
-  return { b: TN_V2.build, lg: lg.key, m: tnPredMode(), p: tnLeaguePausedWhy(lg.name) ? 1 : 0, r: rows.filter((x) => x.line !== null && Number.isFinite(Number(x.line))).map((x) => {
+  return { b: TN_V2.build, lg: lg.key, m: engineRule.tag(), p: tnLeaguePausedWhy(lg.name) ? 1 : 0, r: rows.filter((x) => x.line !== null && Number.isFinite(Number(x.line))).map((x) => {
     const play = x.pick !== "NO PLAY", q = x.h2hQ, z = { k: x.marketKey, ln: Number(x.midLine !== undefined ? x.midLine : x.line), pl: Number(x.line), nd: n4(x.minEdge), pr: n4(x.proj), ed: n4(x.edge), d: n4(x.diff), sd: x.side || "", s: n4(x.pSide), pu: n4(x.push), pk: play ? x.pick : "", g: play ? x.grade : "", wy: String(x.reason || "").slice(0, 220) };
     if (x.midLine !== undefined) Object.assign(z, { mp: x.midPick, md: n4(x.midDiff), st: x.bufferSteps });
-    if (q) z.h = { status: q.status, hits: q.hits, decided: q.decided, required: q.required || null };
+    if (q) z.h = { status: q.status, hits: q.hits, decided: q.decided, required: q.required || null, form: q.form ? { status: q.form.status, text: q.form.text } : null };
     if (x.isLock) z.lk = 1;
     return z;
   }) };
 }
 function tnSavedRows(ev, lg) {
   const now = Date.now(); if (!ev || !lg || !(Number(ev.t) > now)) return null;
-  const x = tnSavedMap()[ev.id]; if (!x || x.b !== TN_V2.build || x.lg !== lg.key || x.m !== tnPredMode() || now - Number(x.at) > TN_SAVED_MAX_AGE_MS || !!x.p !== !!tnLeaguePausedWhy(lg.name)) return null;
+  const x = tnSavedMap()[ev.id]; if (!x || x.b !== TN_V2.build || x.lg !== lg.key || x.m !== engineRule.tag() || now - Number(x.at) > TN_SAVED_MAX_AGE_MS || !!x.p !== !!tnLeaguePausedWhy(lg.name)) return null;
   const L = tnSbLines(ev), src = ev.src === "cloudbet" ? "Cloudbet" : "SportyBet", out = [], nA = String(ev.h).split(",")[0], nB = String(ev.a).split(",")[0];
   for (const m of TN_V2_MARKETS) {
     const q = L.main[m.k]; if (!q) continue;
@@ -246,25 +247,14 @@ function tnSavedRows(ev, lg) {
 }
 
 let g_tnV2Last = null;
-/* Design: Normal shows the H2H check, Hard requires it when there is enough H2H, Strong is the strictest. One choice
-   serves Run, Auto Parlay and the whole-slate run. */
-const TN_PRED_MODE_KEY = "TN_PRED_MODE_V1";
-function tnPredMode() {
-  try {
-    if (window.TN_SHADOW) return window.__APP_SHADOW_MODE || "hard";
-    const c = document.getElementById("tnPredModeBtn");
-    const m = c && c.dataset.mode ? String(c.dataset.mode).toLowerCase() : String(localStorage.getItem(TN_PRED_MODE_KEY) || "hard").toLowerCase();
-    return m === "normal" || m === "strong" ? m : "hard";
-  } catch (_e) { return "hard"; }
-}
-function tnH2HRequired(d) { const n = Math.floor(Number(d)); if (!(n >= 2)) return NaNv; return n > 5 ? Math.ceil(0.6 * n - 1e-9) : Math.min(Math.max(n - 1, 2), 3); }
+function tnH2HRequired(d) { return engineRule.need(d); }
 function tnH2HFinal(h) {
   if (!h || !h.m || !Array.isArray(h.m.sets)) return null;
   const sets = h.home ? h.m.sets.map((x) => [x[0], x[1]]) : h.m.sets.map((x) => [x[1], x[0]]);
   return { sets, sa: Number(h.won), sb: Number(h.lost), gA: Number(h.own), gB: Number(h.oppG), total: Number(h.total), mtb: !!h.mtb };
 }
 function tnH2HQualify(r) {
-  const list = (Array.isArray(AppState.h2h) ? AppState.h2h : []).slice(0, 5);
+  const list = (Array.isArray(AppState.h2h) ? AppState.h2h : []).slice(0, engineRule.MEETINGS);
   let hits = 0, against = 0, pushes = 0, n = 0;
   list.forEach((h) => { const g = tnV2Grade({ marketKey: r.marketKey, side: r.side, line: Number(r.line) }, tnV2Actual(r.marketKey, tnH2HFinal(h))); if (!g) return; n++; if (g === "win") hits++; else if (g === "loss") against++; else pushes++; });
   const decided = hits + against;
@@ -274,17 +264,23 @@ function tnH2HQualify(r) {
   const required = tnH2HRequired(decided);
   return { status: hits >= required ? "PASS" : "FAIL", n, hits, decided, pushes, required };
 }
-/* Design: The rule on the meetings (3 of 5) decides in totals only. In basketball and football it made no handicap better on past bookmaker lines, so there it is only shown. */
-const tnH2HDecides = (mk) => !["gh", "sh", "fh"].includes(String(mk));
+/* the last ten matches on the pick's market, line and side: of both players, or of the one player a player market is about. Each match counts +1 for the pick, -1 against it, 0 on the line;
+   player B's matches are turned round, so B stands on the B side */
+function tnFormCheck(r) {
+  const H = AppState.hist || {}, teams = {}, turn = (g) => g && { sets: g.sets.map((x) => [x[1], x[0]]), sa: g.sb, sb: g.sa, gA: g.gB, gB: g.gA, total: g.total, mtb: g.mtb };
+  (r.marketKey === "pa" ? ["A"] : r.marketKey === "pb" ? ["B"] : ["A", "B"]).forEach((p) => { teams[p] = (H[p] || []).map((h) => { const g = tnH2HFinal(h), x = tnV2Grade({ marketKey: r.marketKey, side: r.side, line: Number(r.line) }, tnV2Actual(r.marketKey, p === "A" ? g : turn(g))); return x === "win" ? 1 : x === "loss" ? -1 : x === "push" ? 0 : null; }); });
+  return engineRule.form(teams, 0, "OVER");
+}
+/* LOCKED NOTE #37: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+/* Design: Hard: a pick, in every market, stays only when the meetings and the last ten matches both back it; without two meetings that decide the form decides alone (shared/one-rule.js).
+   Normal: both are only shown. The page and the background run always start in Hard. */
 function tnApplyPredMode(rows) {
-  const mode = tnPredMode();
   (rows || []).forEach((r) => {
     if (!r || r.pick === "NO PLAY") return;
-    const q = tnH2HQualify(r); r.h2hQ = q;
-    const txt = q.status === "UNAVAILABLE" ? "H2H unavailable (" + q.why + "): not applied" : "H2H " + q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needs " + q.required + ")" : "") + (q.status === "PASS" ? ": passed" : ": failed");
-    if (mode !== "normal" && q.status === "FAIL" && tnH2HDecides(r.marketKey)) { r.blockedPick = r.pick; r.pick = "NO PLAY"; r.grade = ""; r.reason = "H2H QUALIFICATION: " + txt + ". " + (r.reason || ""); return; }
-    if (mode === "strong" && r.grade !== "A") { const g0 = r.grade; r.blockedPick = r.pick; r.strongModeBlocked = true; r.pick = "NO PLAY"; r.grade = ""; r.reason = "STRONG MODE: only Grade A picks are played; this one is Grade " + (g0 || "NaN") + ". " + (r.reason || ""); return; }
-    r.reason = (r.reason || "") + " " + txt + (q.status !== "FAIL" ? "" : !tnH2HDecides(r.marketKey) ? " (handicap: only shown)" : " (Normal mode: not applied)") + ".";
+    const q = tnH2HQualify(r); r.h2hQ = q; q.form = tnFormCheck(r); const no = engineRule.agree(q, q.form);
+    const txt = q.status === "UNAVAILABLE" ? "H2H unavailable (" + q.why + "): not applied" : "H2H " + q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needs " + q.required + ")" : "") + (q.status === "PASS" ? ": passed" : ": failed"), form = "last ten matches: " + q.form.text.replace(/Team /g, "Player ");
+    if (no && engineRule.hard()) { r.blockedPick = r.pick; r.pick = "NO PLAY"; r.grade = ""; r.reason = (no === "meetings" ? "H2H QUALIFICATION: " + txt : "RECENT FORM: the last ten matches do not back this pick: " + q.form.text.replace(/Team /g, "Player ")) + ". " + (r.reason || ""); return; }
+    r.reason = (r.reason || "") + " " + txt + "; " + form + (no ? " (Normal mode: not applied)" : "") + ".";
   });
   return rows;
 }
@@ -359,27 +355,6 @@ function tnV2ApplyRules(rows, rowsMain, lg) {
   [rows, own].forEach((list) => { tnApplyPredMode(list); tnLeaguePauseRows(list, lg); });
   return rows;
 }
-function tnSetPredMode(c, mode, persist) {
-  mode = mode === "normal" || mode === "strong" ? mode : "hard";
-  if (c) {
-    c.dataset.mode = mode; c.textContent = mode === "normal" ? "Normal" : mode === "strong" ? "Strong" : "Hard";
-    c.setAttribute("aria-pressed", mode === "hard" ? "false" : "true");
-    c.title = mode === "normal" ? "Normal: standard predictions; the same-market H2H verdict is shown but never vetoes. Tap to switch to Hard." : mode === "strong" ? "Strong: Hard rules plus only Grade A picks are played. Tap to switch to Normal." : "Hard: a total needs same-market H2H support (for a handicap it is only shown) when the players have met (2 of 2, 2 of 3, 3 of 4, 3 of 5). Tap to switch to Strong.";
-    c.setAttribute("aria-label", c.textContent + " prediction mode. " + c.title);
-  }
-  if (persist) { try { localStorage.setItem(TN_PRED_MODE_KEY, mode); } catch (_e) {} }
-}
-function tnInitPredMode() {
-  const row = document.getElementById("apStatusRow"); if (!row || document.getElementById("tnPredModeBtn")) return;
-  const wrap = document.createElement("div"); wrap.id = "tnPredModeControl";
-  const c = document.createElement("button"); c.type = "button"; c.id = "tnPredModeBtn"; wrap.appendChild(c);
-  const sort = document.getElementById("apSortTime"); row.insertBefore(wrap, sort || null);
-  let m = "hard"; try { m = localStorage.getItem(TN_PRED_MODE_KEY) || "hard"; } catch (_e) {}
-  tnSetPredMode(c, m, false);
-  c.addEventListener("click", () => { const cur = tnPredMode(); tnSetPredMode(c, cur === "normal" ? "hard" : cur === "hard" ? "strong" : "normal", true); });
-}
-if (typeof document !== "undefined") { if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", tnInitPredMode); else setTimeout(tnInitPredMode, 0); }
-
 function tnV2RunEngine() {
   setEngineAlert(false);
   const table = tnV2El("results"); const lg = curLeague();
@@ -501,7 +476,8 @@ function tnV2Explain(p, m) {
   if (p.isLock && p.lockWhy && !isNo) facts.push(p.lockWhy);
   facts.push("Grade: " + (isNo ? "NO PLAY" + (why1 ? " — " + why1.replace(/\.$/, "") : "") : (/^[ABC]$/.test(String(p.grade)) ? p.grade : "—")));
   const q = p.h2hQ;
-  facts.push("H2H check: " + (!q ? "not checked" : q.status === "UNAVAILABLE" ? "no qualifying meetings" : q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needed " + q.required + ")" : "") + " — " + (q.status === "PASS" ? "passed" : "failed") + (tnH2HDecides(p.marketKey) ? "" : ", only shown for a handicap")));
+  facts.push("H2H check: " + (!q ? "not checked" : q.status === "UNAVAILABLE" ? "no meetings to check, the form decides alone" : q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needed " + q.required + ")" : "") + " — " + (q.status === "PASS" ? "passed" : "failed")));
+  if (q && q.form && q.form.text) facts.push("Form check: last ten matches, " + q.form.text.replace(/Team /g, "Player ") + " — " + (q.form.status === "PASS" ? "passed" : "failed"));
   const pr = Number(p.eval && p.eval.projection), ed = Number(p.edge), ab = p.marketKey === "gh" || p.marketKey === "sh" || p.marketKey === "fh", ln = Number(p.line);
   if (Number.isFinite(pr)) facts.push(ab ? "Projected margin " + (AppState.nameA || "Player A") + " " + (pr > 0 ? "+" : "") + pr.toFixed(1) + (p.line !== null && Number.isFinite(ln) ? " vs line " + (ln > 0 ? "+" : "") + ln : "") + (Number.isFinite(ed) ? " · edge " + (ed > 0 ? "+" : "") + ed.toFixed(1) + " games" : "")
     : "Projection " + pr.toFixed(1) + (p.line !== null && Number.isFinite(ln) ? " vs line " + ln : "") + (Number.isFinite(ed) ? " · edge " + (ed > 0 ? "+" : "") + ed.toFixed(1) + " games" : ""));
@@ -826,7 +802,7 @@ function tnPastRows() {
   if (P) { out.push(["Past matches played again", `${P.games.toLocaleString()} matches, ${date(P.from)} to ${date(P.to)}; the numbers below are for the matches since ${date(P.since)}`], ["Other settings that did better", P.near ? P.near + " (being looked at)" : "none"]); TN_V2_MARKETS.forEach((m) => { const x = P.markets[m.k]; if (x) out.push([TN_V2_LABEL[m.k], `misses by ${x[1].toFixed(2)} (the last ten matches alone: ${x[2].toFixed(2)}); ${x[3].toLocaleString()} calls of 58% or more were called ${per(x[4])} and won ${per(x[5])}`]); }); }
   else out.push(["Past matches", "they are being played again with this version"]);
   if (O) out.push(["Own matches at the bookmaker's main line, played", tl(O.play)], ["Played and not played together", tl(O.all) + (O.games < 300 ? `. Too few matches to believe it yet (${O.games} of 300)` : "")], ["Profit at the prices really offered", (function (m) { return m && m.n ? "100 on each of " + m.n + " played picks with a recorded price (average " + Number(m.odds).toFixed(2) + ") brought back " + Number(m.back).toFixed(1) + " ±" + Number(m.se).toFixed(1) + (m.games < 300 ? ". Too few games to believe it yet (" + m.games + " of 300)." : ".") : "no played pick with a recorded price yet"; })(O.money)]);
-  const R = F.real; if (R) { const w = (x) => ["Normal", "Hard", "Strong"].map((n) => n + ": " + tl(x && x[n])).join("; "); out.push(["Every match with recorded lines, worked out again", `${R.games.toLocaleString()} matches in ${R.days} days` + (R.games < 300 ? `. Too few to believe it yet (${R.games} of 300)` : "")]); if (R.first) out.push(["At the bookmaker's first line", w(R.first)]); if (R.last) out.push(["At the bookmaker's last line", w(R.last)]); }
+  const R = F.real; if (R) { const w = (x) => ["Normal", "Hard"].map((n) => n + ": " + tl(x && x[n])).join("; "); out.push(["Every match with recorded lines, worked out again", `${R.games.toLocaleString()} matches in ${R.days} days` + (R.games < 300 ? `. Too few to believe it yet (${R.games} of 300)` : "")]); if (R.first) out.push(["At the bookmaker's first line", w(R.first)]); if (R.last) out.push(["At the bookmaker's last line", w(R.last)]); }
   if (H) out.push(["Honest win chance", H.state === "LIVE" ? `LIVE since ${date(H.live)}: the shown chances and grades are the honest ones` : `TESTING itself: ${(H.needs || []).join("; ")}. It goes live by itself when it passes; until then the shown chance is the model's own`]);
   return out;
 }

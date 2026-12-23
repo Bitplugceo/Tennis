@@ -154,3 +154,8 @@ Where: `index.html`
 Before: Each match waited for the one before it, up to 20 pages of results each.  
 Now: Six matches are settled at the same time.  
 Where: `index.html`
+
+**#37 Three modes, and none of them asks the recent form**  
+Before: The buttons gave three different answers for one game. The last ten matches of both players were shown but never decided. The meetings decided in totals only.  
+Now: Two modes only. Every page load and the background run start in Hard. Hard: 60% of the meetings (up to ten, inside the accepted seasons) AND 60% of the last ten matches must back the pick, on the same market, line and side; one of them against it means no play. Fewer than two meetings that decide: the last ten matches decide alone. A market of both players asks both players, a market of one player only that player. A match exactly on the line is left out; a player with fewer than five matches that decide gives no pick. Normal only shows both checks, and the choice is never saved.  
+Where: `index.html`
