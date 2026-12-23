@@ -5273,14 +5273,14 @@ function distribution(cal, d, sigR, format) {
    and tools/ratings-job.mjs hands them to the app. On 60,855 past matches they came nearer to the results than the last ten matches in all seven markets,
    before July 2025 and since, for men and women, on hard ground, clay and grass. The numbers were found on the matches of April 2023 to June 2025. */
 const RATING = Object.freeze({
-  luck: 0.0713,     /* how much one best-of-three match differs by luck alone (variance) */
-  first: 2.01,      /* how unsure a new player's strength is */
-  grow: 0.00744,    /* how fast a strength becomes unsure again, per year */
-  surf: 0.00181, surfGrow: 0.000661,   /* the same for the extra of a kind of ground */
-  debut: -0.456,    /* a new player against the average of that kind of tournament */
-  cLuck: 1, cFirst: 0.05, cGrow: 0.01, cBase: 0.0441, /* the same for the level; cBase: how fast the level of a tour moves */
-  tau: 0.10, tauW: 0.10, /* spread of a single day beside what the ratings do not know (variance), men and women */
-  win: -0.048,      /* how much the sets won count beside the games won */
+  luck: 0.159,     /* how much one best-of-three match differs by luck alone (variance) */
+  first: 24.1,      /* how unsure a new player's strength is */
+  grow: 0.0145,    /* how fast a strength becomes unsure again, per year */
+  surf: 0.00405, surfGrow: 0.00138,   /* the same for the extra of a kind of ground */
+  debut: -1.18,    /* a new player against the average of that kind of tournament */
+  cLuck: 0.414, cFirst: 0.0204, cGrow: 0.00736, cBase: 0.0252, /* the same for the level; cBase: how fast the level of a tour moves */
+  tau: 0.078, tauW: 0.144, /* spread of a single day beside what the ratings do not know (variance), men and women */
+  win: -0.078,      /* how much the sets won count beside the games won */
 }), RATED = Object.freeze({ minN: 7, maxAgeDays: 4 }), YEAR = 86400 * 365;
 /* the version of the ratings: the app takes no ratings that were made with other numbers */
 const RATING_ID = (function () { let h = 2166136261, i; const s = JSON.stringify([RATING, 2]); for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return "r2." + (h >>> 0).toString(36); })();
