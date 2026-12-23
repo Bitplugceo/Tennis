@@ -66,7 +66,7 @@ export function replay(rows, tours, ways = WAYS, part = 0, parts = 1, opt = {}) 
     if (i++ % parts !== part) continue; const block = m.t >= LATER_FROM ? 1 : 0, act = actual(m); X.base = st(X); X.more = x.all; X.m = m; X.rate = opt.rates ? opt.rates.get(m.id) : null;
     for (let w = 0; w < W; w++) { const y = ways[w].make(X), D = table(y.c, y.d, y.s, y.mix || X.format.mix); for (let k = 0; k < K; k++) { const name = MARKETS[k]; loss[k * W + w] = low(chance(D, name, act[k])); miss[k * W + w] = Math.abs(act[k] - mean(D, name)); if (w < 2) { for (const l of lines(k, X)) { const o = overAt(D, name, l), over = o >= 0.5; call(out.calls[block][w][k], over ? o : 1 - o, act[k] > l === over); } } } }
     board.add(Math.floor(m.t / (7 * DAY)), block, loss, miss); out.judged++; if (X.ratings && X.ratings.A[1] >= 5 && X.ratings.B[1] >= 5) out.rated++; out.first = out.first || m.t; out.last = m.t;
-    const b = (out.by[m.cat] = out.by[m.cat] || { n: 0, d: new Float64Array(W), dd: new Float64Array(W) }); b.n++; for (let w = 1; w < W; w++) { let s = 0; for (let k = 0; k < K; k++) s += loss[k * W + w] - loss[k * W]; b.d[w] += s; b.dd[w] += s * s; }
+    for (const part of [m.cat, m.gender === 2 ? "women" : "men", ["", "hard", "clay", "grass", "carpet"][m.surface & 7] || "ground not known"]) { const b = (out.by[part] = out.by[part] || { n: 0, d: new Float64Array(W), dd: new Float64Array(W) }); b.n++; for (let w = 1; w < W; w++) { let s = 0; for (let k = 0; k < K; k++) s += loss[k * W + w] - loss[k * W]; b.d[w] += s; b.dd[w] += s * s; } }
   }
   board.done(); out.cells = board.cells; return out;
 }

@@ -4,15 +4,16 @@
    A new player starts where the players of that kind of tournament stand. The level of a tour and surface is learnt from its own matches. Nothing is taken
    from a match before it has ended. */
 import { table, mean, gapOf, slopeOf, setGames } from "./tn-fast.mjs"; import { plain, knownAt, DAY } from "./backtest-core.mjs";
+/* found by tools/ratings-fit.mjs on the matches of April 2023 to June 2025 (23 Dec 2026) */
 export const RATING = {
-  luck: 0.13,       /* how much one best-of-three match differs by luck alone (variance) */
-  first: 0.10,      /* how unsure a new player's strength is */
-  grow: 0.045,      /* how fast a strength becomes unsure again, per year */
-  surf: 0.02, surfGrow: 0.004,   /* the same for the extra of a surface */
-  debut: -0.12,     /* a new player against the average of that kind of tournament */
-  cLuck: 1, cFirst: 0.05, cGrow: 0.01, cBase: 0.004, /* the same for the level; cBase: how fast the level of a tour moves */
+  luck: 0.0713,     /* how much one best-of-three match differs by luck alone (variance) */
+  first: 2.01,      /* how unsure a new player's strength is */
+  grow: 0.00744,    /* how fast a strength becomes unsure again, per year */
+  surf: 0.00181, surfGrow: 0.000661,   /* the same for the extra of a surface */
+  debut: -0.456,    /* a new player against the average of that kind of tournament */
+  cLuck: 1, cFirst: 0.05, cGrow: 0.01, cBase: 0.0441, /* the same for the level; cBase: how fast the level of a tour moves */
   tau: 0.10,        /* spread of a single day beside what the ratings do not know (variance) */
-  win: 0,           /* how much the sets won count beside the games won */
+  win: -0.048,      /* how much the sets won count beside the games won */
 };
 const kind = (g) => ({ 1: 0, 2: 1, 3: 2, 4: 0 }[g & 7] ?? 3);
 /* the ratings, moved on match by match */
