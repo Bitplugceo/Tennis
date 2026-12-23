@@ -540,7 +540,10 @@ export async function backendRoute(request, url, env, ctx, json) {
   }
   if (p === "/tn/form") {
     /* Design: the player ratings of the day (tools/ratings-job.mjs), handed on as they are stored: packed, so it costs the server nothing */
-    if (request.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405); const o = hasStore(env) ? await env.BRAIN_BUCKET.get(PREFIX + "form.json.gz") : null; if (!o) return json({ ok: false, error: "no_ratings_yet" }, 404);
+    if (request.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
+    /* ?brain=1: how far the private brain is with its own test, totals only */
+    if (url.searchParams.get("brain") === "1") { const b = hasStore(env) ? await env.BRAIN_BUCKET.get("brain/v1/tennis/status.json") : null; return b ? new Response(b.body, { headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json", "Cache-Control": "private, max-age=300" } }) : json({ ok: false, error: "no_status_yet" }, 404); }
+    const o = hasStore(env) ? await env.BRAIN_BUCKET.get(PREFIX + "form.json.gz") : null; if (!o) return json({ ok: false, error: "no_ratings_yet" }, 404);
     const plain = url.searchParams.get("plain") === "1"; return new Response(plain ? o.body.pipeThrough(new DecompressionStream("gzip")) : o.body, { headers: { "Access-Control-Allow-Origin": "*", "Content-Type": plain ? "application/json" : "application/gzip", "Cache-Control": "private, max-age=3600" } });
   }
   if (p === "/tn/ratings") {
