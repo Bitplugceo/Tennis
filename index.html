@@ -4660,7 +4660,8 @@ function tnSortTracked(picks) {
     }).map((e) => e.pick);
 }
 function tnPickVisible(p, now) {
-  const st = tnStatus(p); if (st === "superseded") return false;
+  /* Design (owner's order of 23 Dec 2026): a pick that turned to NO PLAY leaves the table at once. It stays saved until its game starts, so it is back when its line is playable again. */
+  const st = tnStatus(p); if (st === "superseded" || p.nowOff === true) return false;
   if (st === "pending") return true;
   const gameTs = tnStartMs(p) || Number(p.createdAt) || 0; if (!gameTs) return false;
   if ((now - gameTs) / 86400000 > 7) return false;
@@ -9288,7 +9289,7 @@ html.v4-flow #v4TopStrip{display:block}
     var list = (typeof g_tracker !== "undefined" && g_tracker && Array.isArray(g_tracker.picks)) ? g_tracker.picks : [];
     return list.filter(function (p) {
       var st = String((p && p.resultStatus) || "pending").toLowerCase();
-      return p && !p.lean && st !== "superseded" && st.indexOf("lean") !== 0 && !/^\s*(NO PLAY|NAN)?\s*$/i.test(String(p.pick || ""));
+      return p && p.nowOff !== true && !p.lean && st !== "superseded" && st.indexOf("lean") !== 0 && !/^\s*(NO PLAY|NAN)?\s*$/i.test(String(p.pick || ""));
     }).map(function (p) {
       var A = p.homeTeam || "Player A", B = p.awayTeam || "Player B";
       var st = String(p.resultStatus || "pending").toLowerCase();
