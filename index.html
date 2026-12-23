@@ -1845,12 +1845,6 @@ body.dark-mode.engine-alert .section {
   margin: 0;
   padding-bottom: 0;
 }
-/* LOCKED NOTE #34: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-/* the raid message hangs below the header, so the header lies over the line of counts under it */
-.tracker-head,
-.tracker-head.v4-stick {
-  z-index: 21 !important;
-}
 .tracker-head {
   position: relative;
   display: flex;
@@ -2986,10 +2980,6 @@ body.dark-mode .tracker-analytics-section-head {
         style="
           position: absolute;
           left: 50%;
-          top: 100%;
-          z-index: 2;
-          padding: 2px 8px;
-          background: var(--tracker-head-bg);
           transform: translateX(-50%);
           font-size: 12px;
           font-weight: 900;
@@ -4249,10 +4239,11 @@ async function autoSettle(force) {
   try { const r = await fetch(TN_WORKER_URL + "/tn/picks?since=" + (Date.now() - 8 * 86400000)); const j = await r.json(); const m = new Map(((j && j.rows) || []).map((x) => [x.sig, x]));
     pend.forEach((p) => { const x = m.get(p.signature); if (x && p.awaitFinal && x.status && x.status !== "pending" && isFiniteVal(x.actual)) { finalizeEarly(p, x.actual, "worker"); changed = true; return; } if (p.awaitFinal) return; if (tnApplyWorkerRow(p, x)) changed = true; });
   } catch (e) { reportSoftFailure("worker-settle", e); }
-  for (const p of pend.filter((x) => x.resultStatus === "pending" || x.awaitFinal)) {
+  /* LOCKED NOTE #36: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  await window.engineRaid.each(pend.filter((x) => x.resultStatus === "pending" || x.awaitFinal), 6, async (p) => {
     try { let found = false;
-      try { const f = await srFinal(p.eventId); if (f && applyFinal(p, f)) { changed = true; continue; } } catch (e) { engineDebug("srFinal miss " + p.eventId, { e: e.message }); }
-      if (!force && Date.now() - (g_tnResultListAt.get(p.eventId) || 0) < 30 * 60000) continue;
+      try { const f = await srFinal(p.eventId); if (f && applyFinal(p, f)) { changed = true; return; } } catch (e) { engineDebug("srFinal miss " + p.eventId, { e: e.message }); }
+      if (Date.now() - (g_tnResultListAt.get(p.eventId) || 0) < (force ? 5 : 30) * 60000) return;
       g_tnResultListAt.set(p.eventId, Date.now());
       for (let page = 1; page <= 20 && !found; page++) {
         const day = await sportyTN("results?start=" + (p.eventDate - 60 * 60000) + "&end=" + (p.eventDate + 24 * 3600000) + "&page=" + page, 120000);
@@ -4264,7 +4255,7 @@ async function autoSettle(force) {
         if (page * 100 >= (day.totalNum || 0)) break;
       }
     } catch (e) { engineDebug("auto-settle miss " + p.eventId, { e: e.message }); }
-  }
+  });
   if (changed) { trackerDebug("automatic settlement pass updated picks", { changed: true, pendingChecked: pend.length }); trackerSave(); renderTracker(); }
 }
 const g_liveGameStatus = new Map();
@@ -4277,7 +4268,10 @@ function _tickLiveClocks() {
 function startLiveClockTicker() { stopLiveClockTicker(); if (g_liveGameStatus.size === 0) return; _liveTickTimer = setInterval(_tickLiveClocks, 1000); }
 function stopLiveClockTicker() { if (_liveTickTimer) { clearInterval(_liveTickTimer); _liveTickTimer = null; } }
 function scheduleLiveClockPoll(delayMs) { clearTimeout(_liveClockPollTimer); _liveClockPollTimer = setTimeout(() => { _liveClockPollTimer = null; pollLiveGameClocks(); }, Number.isFinite(delayMs) ? Math.max(0, delayMs) : 28000); }
-function pollLiveGameClocks() { if (_liveClockPollPromise) return _liveClockPollPromise; _liveClockPollPromise = _pollLiveGameClocksImpl().finally(() => { _liveClockPollPromise = null; }); return _liveClockPollPromise; }
+function pollLiveGameClocks() { if (_liveClockPollPromise) return _liveClockPollPromise; const mine = _liveClockPollPromise = _pollLiveGameClocksImpl().finally(() => { if (_liveClockPollPromise === mine) _liveClockPollPromise = null; }); return mine; }
+/* LOCKED NOTE #35: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+/* Design: the raid never waits for a check of the live games that was already running (it may hang or be old): that one is put aside and a new one starts */
+function freshLiveGameClocks() { _liveClockPollPromise = null; _liveClockPollInFlight = false; return pollLiveGameClocks(); }
 function tnParseLive(e) {
   const gs = (e.gameScore || []).map((x) => String(x).split(":").map(Number)).filter((x) => x.length === 2 && x.every(Number.isFinite));
   const ss = String(e.setScore || "").split(":").map(Number); const st = String(e.matchStatus || ""); const m = st.match(/(\d+)/);
@@ -4347,9 +4341,6 @@ function tnLiveBlockHtml(p) {
   return `<div style="color:${stopped ? "#d97706" : "var(--muted)"};font-size:8px;font-weight:900;line-height:1.0;letter-spacing:0.3px;margin-bottom:1px;">${head}</div><div style="font-size:12px;font-weight:900;line-height:1.2;margin-bottom:2px;color:var(--tracker-strong);">${has ? info.sets[0] + " : " + info.sets[1] : ""}</div><div style="font-size:6px;font-weight:800;line-height:1.1;margin-bottom:1px;color:var(--muted);white-space:nowrap;"><span style="font-size:5px;">⏰</span><span data-live-clk="${escapeHtml(p.eventId)}"> ${escapeHtml(tnLiveClockText(info))}</span></div>${rows}`;
 }
 
-let g_militaryRaidInFlight = false;
-const MILITARY_RAID_STAGE_TIMEOUT_MS = 15000;
-function withRaidTimeout(promise, ms, label) { return new Promise((resolve, reject) => { const t = setTimeout(() => reject(new Error(`"${label}" timed out after ${ms}ms`)), ms); Promise.resolve(promise).then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); }); }); }
 function raidLog(event, data) {
   const payload = Object.assign({ event, ts: Date.now() }, data || {});
   const level = /fatal|error|timeout|missing|failed/i.test(event) ? "ERROR" : /complete|verdict|passed/i.test(event) ? "VERDICT" : "INFO";
@@ -4364,46 +4355,25 @@ function tnPurgeZombieKeys() {
   return purged;
 }
 /* LOCKED NOTE #34: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-/* Design: the raid says what came out: how many picks were settled, and how many games that are over still wait for a score. */
-function raidResult(settled, picks, startOf) {
-  const now = Date.now(), waiting = picks.filter((p) => { const t = p ? Number(startOf(p)) : 0; return t > 0 && now - t > 4 * 36e5 && String(p.resultStatus || "pending").toLowerCase() === "pending"; }).length;
-  if (waiting && typeof navigator !== "undefined" && navigator.onLine === false) return "NO INTERNET ⚠️ try again";
-  return "RAID COMPLETE ⚡️ " + (settled ? settled + " settled" + (waiting ? ", " : "") : waiting ? "" : "all settled") + (waiting ? waiting + " waiting for a score" : "");
-}
+/* Design: one tap repairs all that can be repaired (shared/raid.js runs the steps, most of them at the same time) */
 async function triggerTrackerMilitaryRaid() {
-  if (g_militaryRaidInFlight) { raidLog("duplicate_tap_ignored", {}); return null; }
-  g_militaryRaidInFlight = true;
-  const statusEl = document.getElementById("trackerStatusLabel");
-  const setStatus = (text, color) => { if (!statusEl) return; statusEl.textContent = text; statusEl.style.color = color || ""; };
-  const clearStatusLater = () => { const said = statusEl && statusEl.textContent; setTimeout(() => { if (statusEl && statusEl.textContent === said) setStatus("", ""); }, 6000); };
-  try {
-    setStatus("RAID IN PROGRESS ⚡️", "#ffcf73"); raidLog("raid_start", {});
-    const countPending = () => g_tracker.picks.filter((p) => String(p.resultStatus || "pending").toLowerCase() === "pending").length;
-    const before = { active: g_tracker.picks.length, archived: 0, pending: countPending() };
-    const report = { missingDependencies: [], zombieKeysPurged: 0, bucketsReconciled: false, duplicatesReconciled: 0, settledThisPass: 0, archivedThisPass: 0, liveGamesSynced: 0, desyncsRepaired: [], errors: [] };
-    const required = ["tnReconcileBuckets", "tnPurgeZombieKeys", "pullWorkerPicks", "autoSettle", "pollLiveGameClocks", "trackerSave", "syncPicksToWorker", "tnVerifyDisk", "renderTracker"];
-    report.missingDependencies = required.filter((name) => typeof window[name] !== "function");
-    if (report.missingDependencies.length) raidLog("preflight_missing_dependencies", { missing: report.missingDependencies });
-    const runStage = async (label, fn, ms) => { try { await withRaidTimeout(fn(), ms || MILITARY_RAID_STAGE_TIMEOUT_MS, label); } catch (err) { const m = err && err.message || String(err); report.errors.push({ stage: label, error: m }); raidLog("stage_failed", { stage: label, error: m }); } };
-    await runStage("reconcile buckets", () => { report.duplicatesReconciled = tnReconcileBuckets(); report.bucketsReconciled = true; });
-    await Promise.all([
-      runStage("purge zombie storage", async () => { report.zombieKeysPurged = tnPurgeZombieKeys(); }),
-      runStage("force-settle + live sync", async () => { const pb = countPending(); await pullWorkerPicks(); await Promise.all([autoSettle(true), pollLiveGameClocks()]); report.settledThisPass = Math.max(0, pb - countPending()); report.liveGamesSynced = g_liveGameStatus.size; }, 60000),
-    ]);
-    await runStage("archive sweep", () => { report.archivedThisPass = 0; });
-    await runStage("force save (local + server)", async () => { trackerSave(); await syncPicksToWorker(); const v = tnVerifyDisk(); if (!v.ok && !(await tnVerifyIdb())) throw new Error("no durable copy holds the current picks (" + JSON.stringify(v) + ")"); }, 120000);
-    await runStage("re-hydrate from server", async () => { if (!TN_TEST_MODE) { trackerLoad(); await tnIdbHydrate(); } });
-    await runStage("count consistency check", () => { const r = _rec(g_tracker.picks); const sumEl = document.getElementById("trackerSummaryCounts"); const shown = sumEl ? (sumEl.textContent.match(/(\d+) wins/) || [])[1] : null; if (shown != null && Number(shown) !== r.wins) report.desyncsRepaired.push({ before: { wins: Number(shown) }, after: { wins: r.wins } }); });
-    await runStage("re-render", () => { renderTracker(); });
-    await runStage("diagnostic sweep", async () => { if (typeof AFDB !== "undefined" && typeof AFDB.runTestFetch === "function") Promise.resolve().then(() => AFDB.runTestFetch()).catch((e) => raidLog("diagnostic_failed", { error: e && e.message || String(e) })); });
-    const after = { active: g_tracker.picks.length, archived: 0, pending: countPending() };
-    const summaryMsg = `Military Raid complete — ${report.zombieKeysPurged} zombie key(s) purged, ${report.settledThisPass} pick(s) force-settled, ${report.archivedThisPass} archived, ${report.liveGamesSynced} live game(s) synced` + (report.desyncsRepaired.length ? `, ${report.desyncsRepaired.length} count desync(s) repaired` : "") + (report.errors.length ? `, ${report.errors.length} stage(s) hit errors (see data)` : "") + ".";
-    raidLog("raid_complete", Object.assign({ summary: summaryMsg, before, after }, report));
-    setStatus(raidResult(report.settledThisPass, g_tracker.picks, tnStartMs), report.errors.length ? "#ffcf73" : "#4ade80");
-    clearStatusLater();
-    return report;
-  } catch (fatalErr) { raidLog("raid_fatal", { error: fatalErr && fatalErr.message || String(fatalErr) }); setStatus("RAID FAILED ⚠️", "#ff6b6b"); clearStatusLater(); return null; }
-  finally { g_militaryRaidInFlight = false; }
+  return window.engineRaid.run({
+    log: raidLog,
+    open: () => g_tracker.picks.filter((p) => String(p.resultStatus || "pending").toLowerCase() === "pending").map((p) => String(p.signature)),
+    first: [["double picks", () => tnReconcileBuckets()], ["old storage keys", () => tnPurgeZombieKeys()]],
+    jobs: [
+      ["results", () => autoSettle(true)],
+      ["live games", () => freshLiveGameClocks()],
+      ["picks saved on the server", async () => { const n = await pullWorkerPicks(); if (n) { await Promise.resolve(_liveClockPollPromise).catch(() => {}); await Promise.all([autoSettle(true), pollLiveGameClocks()]); } return n; }],
+      ["newest predictions", () => tnPullSaved(true)],
+      ["learned settings", () => Promise.all([tnLoadLeagueTrust(true), tnLoadMinEdge(true)])],
+    ],
+    last: [
+      ["redraw", () => renderTracker()],
+      ["save", async () => { trackerSave(); await syncPicksToWorker(); const v = tnVerifyDisk(); if (!v.ok && !(await tnVerifyIdb())) throw new Error("no durable copy holds the current picks (" + JSON.stringify(v) + ")"); }],
+    ],
+    after: [["results for the learner", async () => { await tnV2LedgerSettle(); await tnV2LedgerSync(); }], ["check of the sources", () => typeof AFDB !== "undefined" && typeof AFDB.runTestFetch === "function" && AFDB.runTestFetch()]],
+  });
 }
 
 async function pullWorkerPicks() {
@@ -9267,6 +9237,72 @@ html.v4-flow #v4TopStrip{display:block}
   }
   window.installResultsView({ storageKey: "tn_results_leagues_v1", rows: rows });
 })();
+</script>
+<script id="engine-raid-v1">/* === RAID BEGIN === */
+/* Design: the Military Raid (the siren in Tracked Picks), the same in all four engines: shared/raid.js, copied into the page as it is. One tap frees what is stuck, reads everything new,
+   settles what is over, shows what is live, repairs the counts and saves. All that waits for the network runs at the same time, and nobody waits longer than LIMIT for it: a slow source goes
+   on by itself and the table is drawn and saved once more when it is done.
+   The owner's order of 23 Dec 2026: the message stands inside the header and says only RAID IN PROGRESS, then RAID COMPLETE, as it always did. What was done stands in the log (two taps).
+   window.engineRaid.run({ log(event, data), open() -> the keys of all open picks,
+     first: [[name, fn], ...]   quick repairs on the phone, one after the other
+     jobs:  [[name, fn], ...]   all at the same time
+     last:  [[name, fn], ...]   one after the other, when the jobs are done; again when a late job ends
+     after: [[name, fn], ...] } not waited for */
+(function () {
+  "use strict";
+  var LIMIT = 6000, SAVE_LIMIT = 4000, SHOW = 2400, busy = false, real = null, net = null, clear = 0;
+  /* whether the network answered at all, so that a raid without internet never says COMPLETE */
+  function watch() {
+    if (real || typeof window.fetch !== "function") return; real = window.fetch;
+    window.fetch = function () {
+      var n = net, p = real.apply(this, arguments);
+      if (n && p && typeof p.then === "function") p.then(function (r) { if (r && r.status < 500) n.ok++; else n.bad++; }, function () { n.bad++; });
+      return p;
+    };
+  }
+  function say(text, color) {
+    var el = document.getElementById("trackerStatusLabel"), title = document.getElementById("trackerHeadTitle"); if (!el) return; clearTimeout(clear);
+    el.textContent = text; el.style.color = color || ""; el.style.left = "50%"; if (title) title.style.visibility = "";
+    if (!text || !el.getBoundingClientRect || !el.parentNode) return;
+    /* the message never lies over the title or a button: with little room it takes the title's place while it is shown */
+    var head = el.parentNode.getBoundingClientRect(), acts = el.parentNode.querySelector(".tracker-head-actions"), me = el.getBoundingClientRect(); if (!me.width || !acts) return;
+    var from = title ? title.getBoundingClientRect().right + 4 : head.left + 4, to = acts.getBoundingClientRect().left - 4;
+    if (me.left >= from && me.right <= to) return;
+    if (to - from < me.width) { from = head.left + 8; if (title) title.style.visibility = "hidden"; }
+    el.style.left = Math.max(from + me.width / 2, Math.min((from + to) / 2, to - me.width / 2)) - head.left + "px";
+  }
+  function wait(ms) { return new Promise(function (f) { setTimeout(f, ms); }); }
+  async function run(cfg) {
+    if (busy) { cfg.log("duplicate_tap_ignored", {}); return null; }
+    busy = true; watch(); var n = net = { ok: 0, bad: 0 }, t0 = Date.now(), rep = { settled: 0, late: [], errors: [], ms: {}, did: {} };
+    var step = async function (one) {
+      var at = Date.now();
+      try { var got = await one[1](); if (got !== undefined && got !== null && typeof got !== "object") rep.did[one[0]] = got; }
+      catch (e) { var why = String(e && e.message || e); rep.errors.push({ stage: one[0], error: why }); cfg.log("stage_failed", { stage: one[0], error: why }); }
+      rep.ms[one[0]] = Date.now() - at;
+    };
+    var finish = async function () { for (var i = 0; i < cfg.last.length; i++) { var open = true, one = cfg.last[i]; await Promise.race([step(one).then(function () { open = false; }), wait(SAVE_LIMIT)]); if (open && rep.late.indexOf(one[0]) < 0) rep.late.push(one[0]); } };
+    try {
+      say("RAID IN PROGRESS ⚡️", "#ffcf73"); cfg.log("raid_start", {}); await wait(20);
+      var before = cfg.open(), open = cfg.jobs.map(function (j) { return j[0]; });
+      for (var i = 0; i < cfg.first.length; i++) await step(cfg.first[i]);
+      var all = Promise.all(cfg.jobs.map(function (j) { return step(j).then(function () { open = open.filter(function (x) { return x !== j[0]; }); }); }));
+      await Promise.race([all, wait(LIMIT)]); rep.late = open.slice(); var late = rep.late.length > 0; if (late) cfg.log("stage_timeout", { stages: rep.late.slice() });
+      var done = finish(); if (late) { all.then(function () { return done; }).then(finish).then(function () { cfg.log("late_stages_done", { stages: rep.late, ms: Date.now() - t0 }); }, function () {}); }
+      await done; var now = new Set(cfg.open()); rep.settled = before.filter(function (k) { return !now.has(k); }).length; rep.open = now.size; rep.net = { ok: n.ok, bad: n.bad }; rep.took = Date.now() - t0;
+      var dead = navigator.onLine === false || !n.ok && (n.bad > 0 || rep.late.length > 0);
+      cfg.log(dead ? "raid_failed" : "raid_complete", Object.assign({ summary: (dead ? "Military Raid failed: the network did not answer" : "Military Raid complete") + ". " + rep.settled + " pick(s) settled, " + rep.open + " still open, " + rep.took + " ms" + (rep.late.length ? ", still running: " + rep.late.join(", ") : "") + "." }, rep));
+      if (dead) say("RAID FAILED ⚠️", "#ff6b6b"); else if (rep.errors.length || rep.late.length) say("RAID DONE (warnings) ⚡️", "#ffcf73"); else say("RAID COMPLETE ⚡️", "#4ade80");
+      (cfg.after || []).forEach(function (a) { step(a); });
+      return rep;
+    } catch (fatal) { cfg.log("raid_fatal", { error: String(fatal && fatal.message || fatal) }); say("RAID FAILED ⚠️", "#ff6b6b"); return null; }
+    finally { busy = false; net = null; clear = setTimeout(function () { say("", ""); }, SHOW); }
+  }
+  /* fn for every item, at most `max` at the same time */
+  async function each(list, max, fn) { var i = 0, rows = Array.from(list), out = []; await Promise.all(Array.from({ length: Math.min(max, rows.length) }, async function () { while (i < rows.length) { var k = i++; out[k] = await fn(rows[k], k); } })); return out; }
+  window.engineRaid = { run: run, each: each, say: say, limit: LIMIT };
+})();
+/* === RAID END === */
 </script>
 <script id="brain-watch-v1">window.BRAIN_WATCH_CFG = { base: function () { return TN_WORKER_URL; }, path: "/tn/form" };
 /* === BRAIN-WATCH BEGIN === */

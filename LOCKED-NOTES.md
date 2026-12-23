@@ -140,7 +140,17 @@ Where: `index.html`
 Now: The menu names every choice and what daily really does.  
 Where: `.github/workflows/backtest.yml`
 
-**#34 The siren (Military Raid) seems to do nothing**  
-Before: The message had room for a few words only, stood beside the buttons and said complete without telling what came out.  
-Now: The message stands in plain sight below the header for six seconds and tells the result: how many picks were settled and how many finished games still wait for a score, or that there is no internet.  
+**#34 The siren (Military Raid) is weak, slow and shows its message in the wrong place**  
+Before: It did one thing after the other, could wait up to 20 seconds for one step, did not ask again for a result asked for a few minutes before, and its message hung below the header.  
+Now: One tap frees what is stuck, settles every game that is over, shows every game that is on, fetches the picks saved on the server, takes in the newest predictions and settings, archives, redraws and saves. The steps run at the same time; none is waited for longer than 6 seconds, and what comes later is still taken in by itself. The message stands in the middle of the header again, as it always did, and never says complete without a network.  
+Where: `index.html`
+
+**#35 The raid waits for an old check of the live games**  
+Before: When Tracked Picks had just been opened, the raid joined the check already running, which may hang or have begun without a network. Live games then stayed away for up to a minute.  
+Now: The raid puts a running check aside and starts a new one.  
+Where: `index.html`
+
+**#36 Finished matches are settled one by one**  
+Before: Each match waited for the one before it, up to 20 pages of results each.  
+Now: Six matches are settled at the same time.  
 Where: `index.html`
