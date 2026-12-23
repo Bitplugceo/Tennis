@@ -26,7 +26,7 @@ permissions:
 
 concurrency:
   # runs that only read may stand beside each other, runs that store wait for each other
-  group: backtest-${{ (github.event.inputs.mode == 'dry' || contains(fromJSON('["settings","fit","look","duel","shuffle","own","real","room","seen","second","rate"]'), github.event.inputs.what)) && github.run_id || 'store' }}
+  group: backtest-${{ (github.event.inputs.mode == 'dry' || contains(fromJSON('["settings","fit","look","duel","shuffle","own","real","body","room","seen","second","rate"]'), github.event.inputs.what)) && github.run_id || 'store' }}
   cancel-in-progress: false
 
 jobs:
@@ -56,6 +56,9 @@ jobs:
       - name: Every match with recorded lines, worked out again at its first and its last line
         if: ${{ !cancelled() && contains(fromJSON('["real","daily"]'), env.WHAT) }}
         run: node tools/real-job.mjs $W
+      - name: Rest, load and retirements of the players (storage only)
+        if: ${{ !cancelled() && contains(fromJSON('["body","daily"]'), env.WHAT) }}
+        run: node --max-old-space-size=6000 tools/body-job.mjs $W
       - name: The same with shuffled results (only reads)
         if: ${{ !cancelled() && contains(fromJSON('["real","shuffle"]'), env.WHAT) }}
         run: node tools/real-job.mjs --shuffle
