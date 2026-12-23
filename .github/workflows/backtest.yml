@@ -1,34 +1,25 @@
-name: Tennis strength backtest
+name: Backtest on past seasons
+run-name: "Backtest: ${{ github.event.inputs.what || 'daily' }}"
+
 on:
-  schedule:
-    - cron: "41 3 * * 1"
   workflow_dispatch:
+    inputs:
+      what:
+        description: "probe (what the source still gives of old days, only reads)"
+        required: false
+        default: "probe"
+
 permissions:
-  contents: write
+  contents: read
+
 jobs:
-  backtest:
+  run:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-      - name: Unlock the worker for this run
-        env:
-          PIN: ${{ secrets.TN_ENGINE_PIN || secrets.ENGINE_PIN || secrets.BB_ENGINE_PIN || secrets.PIN || secrets.ENGINE_LOCK_PIN || secrets.LOCK_PIN || secrets.APP_PIN }}
-          URL: https://thebetceo-tennis.dianatiaseca6.workers.dev
-        run: |
-          P="$(printf '%s' "$PIN" | tr -d '[:space:]')"
-          if [ -z "$P" ]; then echo "no PIN secret: nothing to unlock"; exit 0; fi
-          J="$(printf '{"pin":"%s"}' "$P" | curl -s -X POST -H 'Content-Type: text/plain' --data-binary @- "$URL/lock/v1/unlock")"
-          T="$(printf '%s' "$J" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("token",""))' 2>/dev/null || true)"
-          if [ -n "$T" ]; then echo "::add-mask::$T"; echo "ENGINE_LOCK_TOKEN=$T" >> "$GITHUB_ENV"; echo "unlocked for this run"; else echo "::warning::could not unlock the worker: $(printf '%s' "$J" | head -c 160)"; fi
-      - name: Backtest
-        run: BACKTEST_APPLY=1 BACKTEST_OUT=docs/BACKTEST.md node tools/backtest.mjs
-      - name: Save the report
-        run: |
-          git config user.name "tennis-backtest"
-          git config user.email "actions@users.noreply.github.com"
-          git add docs/BACKTEST.md
-          git diff --cached --quiet || (git commit -m "Weekly strength backtest report" && git push origin HEAD:main)
+          node-version: 22
+      - name: What the source still gives of old days
+        run: node tools/season-probe.mjs
