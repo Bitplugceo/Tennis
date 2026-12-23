@@ -306,11 +306,11 @@ process.env.TZ = "Africa/Lagos"; /* the app counts its days on Lagos time, so th
     AppState.hist = { A: [1, 2, 3, 4].map((i) => row(i, true)), B: [5, 6, 7].map((i) => row(i, false)).concat([{ m: { id: "sr:match:8" } }]) };
     const st = { h: [49, 78, 52, 108, 53, 78, 37, 53, 12, 25, 9, 12], a: [56, 108, 29, 78, 58, 108, 39, 58, 17, 50, 7, 13] };
     AppState.serve = { rows: Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((i) => [String(i), st])), ground: { g: "Hardcourt outdoor", main: "Hardcourt" } };
-    const cal = { c: 1.2 }; const m = tnV2ServeModel(cal);
-    const h = tnV2HoldModel(cal);
-    AppState.serve = { rows: { 1: st, 2: st, 5: st } }; const few = tnV2ServeModel(cal), hFew = tnV2HoldModel(cal);
-    const keepE = AppState.elo; AppState.elo = { A: [1600, 30], B: [1500, 25] }; const e = tnV2EloModel(cal, 0.45, "bo3-tb7"); const eWin = e && TNEngine.matchWinFromGap(1.2, e.d, 0.45, "bo3-tb7");
-    AppState.elo = { A: [1600, 30], B: [1500, 4] }; const eFew = tnV2EloModel(cal, 0.45, "bo3-tb7"); AppState.elo = keepE;
+    const cal = { c: 1.2 }; const m = TNFormula.serveModel(AppState, cal);
+    const h = TNFormula.holdModel(AppState, cal);
+    AppState.serve = { rows: { 1: st, 2: st, 5: st } }; const few = TNFormula.serveModel(AppState, cal), hFew = TNFormula.holdModel(AppState, cal);
+    const keepE = AppState.elo; AppState.elo = { A: [1600, 30], B: [1500, 25] }; const e = TNFormula.eloModel(AppState, cal, 0.45, "bo3-tb7"); const eWin = e && TNEngine.matchWinFromGap(1.2, e.d, 0.45, "bo3-tb7");
+    AppState.elo = { A: [1600, 30], B: [1500, 4] }; const eFew = TNFormula.eloModel(AppState, cal, 0.45, "bo3-tb7"); AppState.elo = keepE;
     AppState.hist = keepH; AppState.serve = keepS; return { m, few, h, hFew, e, eWin, eFew }; });
   /* A (home side) won 49/78 on serve and 52/108 on return in each of 4 matches; B (away side) 56/108 and 29/78 in each of 3, so A is stronger; the untagged 4th row is skipped */
   ok(sv.m && sv.m.n[0] === 4 && sv.m.n[1] === 3 && sv.m.pA > sv.m.pB && sv.m.rates.sA > sv.m.rates.sB && sv.m.rates.rA > sv.m.rates.rB && Number.isFinite(sv.m.c) && sv.m.d > 0, "serve & return model reads each player's own side of the stored statistics: " + JSON.stringify(sv.m));
@@ -324,13 +324,13 @@ process.env.TZ = "Africa/Lagos"; /* the app counts its days on Lagos time, so th
   const up = await page.evaluate(() => { const keep = { elo: AppState.elo, eloS: AppState.eloS, serve: AppState.serve, fatigue: AppState.fatigue, params: AppState.params, histFull: AppState.histFull, fixture: AppState.fixture };
     const cal = { c: 1.2 }, out = {};
     AppState.elo = { A: [1500, 30], B: [1500, 30] }; AppState.eloS = { A: [1500, 10, 1600, 12, 1350, 0], B: [1500, 10, 1400, 12, 1350, 0] };
-    AppState.serve = { ground: { g: "Clay", main: "Clay" } }; out.u = tnV2SurfaceEloModel(cal, 0.45, "bo3-tb7");
-    AppState.serve = { ground: { g: "Grass", main: "Grass" } }; out.uGrass = tnV2SurfaceEloModel(cal, 0.45, "bo3-tb7");
+    AppState.serve = { ground: { g: "Clay", main: "Clay" } }; out.u = TNFormula.surfaceElo(AppState, cal, 0.45, "bo3-tb7");
+    AppState.serve = { ground: { g: "Grass", main: "Grass" } }; out.uGrass = TNFormula.surfaceElo(AppState, cal, 0.45, "bo3-tb7");
     AppState.serve = { ground: { g: "Clay", main: "Clay" } };
     const t = Date.now() + 3600e3; AppState.fixture = { start: t };
     AppState.histFull = { A: [{ t: t - 1 * 864e5, gW: 12, gL: 10 }, { t: t - 2 * 864e5, gW: 13, gL: 11 }, { t: t - 10 * 864e5, gW: 12, gL: 3 }], B: [{ t: t - 9 * 864e5, gW: 12, gL: 10 }] };
-    AppState.fatigue = { n: 400, g: { b: -0.2, se: 0.05, use: false }, m: { b: 0.1, se: 0.2, use: false } }; out.kOff = tnV2FatigueModel(cal, 0.45, "bo3-tb7");
-    AppState.fatigue = { n: 400, g: { b: -0.2, se: 0.05, use: true }, m: { b: 0.1, se: 0.2, use: false } }; out.k = tnV2FatigueModel(cal, 0.45, "bo3-tb7");
+    AppState.fatigue = { n: 400, g: { b: -0.2, se: 0.05, use: false }, m: { b: 0.1, se: 0.2, use: false } }; out.kOff = TNFormula.fatigueModel(AppState, cal, 0.45, "bo3-tb7");
+    AppState.fatigue = { n: 400, g: { b: -0.2, se: 0.05, use: true }, m: { b: 0.1, se: 0.2, use: false } }; out.k = TNFormula.fatigueModel(AppState, cal, 0.45, "bo3-tb7");
     AppState.params = { tau: 0.5, n0: 99, h2hK: 16 }; out.P = [tnV2P("tau"), tnV2P("n0"), tnV2P("h2hK")]; AppState.params = null; out.P0 = [tnV2P("tau"), tnV2P("n0"), tnV2P("h2hK")];
     const D = TNEngine.gapDistribution(1.2, 0.2, 0.45, "bo3-tb7", null), M = TNEngine.marginals(D), r0 = TNEngine.evaluateMarket("tg", M, 22.5), r1 = tnV2ApplyCalib(TNEngine.evaluateMarket("tg", M, 22.5), { a: 0.3, b: 0.8, n: 250 });
     const q = TNEngine.util.sigm(0.3 + 0.8 * logit(r0.modelNoPush.s1)), nv = 1 - r0.model.push;

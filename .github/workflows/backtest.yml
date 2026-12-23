@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "fill (read the past matches) or daily"
+        description: "fill (read the past matches), replay (play them again), shuffle (the same with shuffled results: then nothing may win), fit (the numbers of the ratings, only reads) or daily"
         required: false
         default: "daily"
       mode:
@@ -21,7 +21,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: backtest-store
+  # runs that only read may stand beside each other, runs that store wait for each other
+  group: backtest-${{ contains(fromJSON('["fit","shuffle","own"]'), github.event.inputs.what) && github.run_id || 'store' }}
   cancel-in-progress: false
 
 jobs:
@@ -42,3 +43,12 @@ jobs:
       - name: Read and store the past matches (source and storage only, none of the Worker's daily requests)
         if: contains(fromJSON('["fill","daily"]'), env.WHAT)
         run: node tools/season-fill.mjs $W "--minutes=${{ github.event.inputs.minutes || '40' }}"
+      - name: Play every past match again as the app would have seen it that day
+        if: ${{ !cancelled() && contains(fromJSON('["replay","daily"]'), env.WHAT) }}
+        run: node tools/backtest-job.mjs $W
+      - name: The same with shuffled results (only reads)
+        if: ${{ !cancelled() && env.WHAT == 'shuffle' }}
+        run: node tools/backtest-job.mjs --shuffle
+      - name: Fit the numbers of the ratings (only reads)
+        if: ${{ env.WHAT == 'fit' }}
+        run: node tools/ratings-fit.mjs "--minutes=${{ github.event.inputs.minutes || '20' }}"

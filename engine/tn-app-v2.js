@@ -59,151 +59,15 @@ function tnV2Category(lg) {
   const notes = [];
   if (/simulated/i.test(lg.cat)) notes.push("Simulated Reality events are computer-simulated, not real matches.");
   if (!own) { notes.push(`${lg.cat}: no category results in the data window; using the ${gender || "all-tour"} pool (${pool.n} matches).`); return { cat: lg.cat, n: 0, avgTotal: pool.avgTotal, p3: pool.p3, mtb: 0, gender, pooled: true, notes }; }
-  const w = own.n / (own.n + TN_V2.priorN);
+  const S = TNFormula.category(own, pool, TN_V2.priorN), w = S.w;
   if (w < 0.75) notes.push(`${lg.cat}: ${own.n} matches in the data window, shrunk ${Math.round((1 - w) * 100)}% toward the ${gender || "all-tour"} pool.`);
-  return { cat: lg.cat, n: own.n, avgTotal: w * own.avgTotal + (1 - w) * pool.avgTotal, p3: w * own.p3 + (1 - w) * pool.p3, mtb: Number(own.mtb) || 0, gender, pooled: false, raw: own, notes };
+  return { cat: lg.cat, n: own.n, avgTotal: S.avgTotal, p3: S.p3, mtb: S.mtb, gender, pooled: false, raw: own, notes };
 }
-const g_tnV2Cal = new Map();
-function tnV2Calibrate(C) {
-  const key = C.cat + "|" + C.avgTotal.toFixed(3) + "|" + C.p3.toFixed(4);
-  if (!g_tnV2Cal.has(key)) g_tnV2Cal.set(key, TNEngine.calibrateCategory(C.avgTotal, C.p3, "bo3-tb7"));
-  return g_tnV2Cal.get(key);
-}
+/* Design: the formula itself is shared/tn-formula.js, the same file the backtest plays past matches with; the app only hands it what it has loaded */
+const tnV2X = () => (typeof AppState !== "undefined" ? AppState : {});
+const tnV2Calibrate = (C) => TNFormula.calibrate(C), tnV2Format = (lg, bo, C) => TNFormula.format(lg && lg.name, bo, C, mtbRateOf(lg) === 1), tnV2P = (k) => TNFormula.par(tnV2X(), k);
+const tnV2Strength = (win, cal, wf) => TNFormula.strength(tnV2X(), win, cal, wf), tnV2Candidates = (cal, format) => TNFormula.candidates(tnV2X(), cal, format), tnV2Distribution = TNFormula.distribution;
 
-function tnV2Format(lg, bo, C) {
-  const name = String(lg && lg.name || "");
-  const slam = /(australian open|french open|roland garros|us open|wimbledon)/i.test(name) && !/qualif/i.test(name);
-  if (bo === 5) return { mix: [{ fmt: slam ? "bo5-tb10" : "bo5-tb7", w: 1 }], label: slam ? "Best of 5, 10-point final-set tiebreak (Grand Slam rule)" : "Best of 5, tiebreak in every set", known: slam };
-  if (mtbRateOf(lg) === 1) return { mix: [{ fmt: "bo3-mtb", w: 1 }], label: "Best of 3, match tiebreak instead of a third set (ITF qualifying rule)", known: true };
-  if (slam) return { mix: [{ fmt: "bo3-tb10", w: 1 }], label: "Best of 3, 10-point final-set tiebreak (Grand Slam rule)", known: true };
-  const r = Math.max(0, Math.min(1, Number(C && C.mtb) || 0));
-  if (r > 0.005) return { mix: [{ fmt: "bo3-tb7", w: 1 - r }, { fmt: "bo3-mtb", w: r }], label: `Best of 3; ${Math.round(r * 100)}% of this category's deciding sets were match tiebreaks, so both formats are weighted`, known: false };
-  return { mix: [{ fmt: "bo3-tb7", w: 1 }], label: "Best of 3, tiebreak in every set (standard; not confirmed by the feed)", known: false };
-}
-
-function tnV2P(k) {
-  const P = typeof AppState !== "undefined" && AppState.params, b = { tau: [0.05, 1], n0: [0, 20], h2hK: [1, 50] }[k], v = P ? Number(P[k]) : NaN;
-  return b && Number.isFinite(v) && v >= b[0] && v <= b[1] ? v : TN_V2[k];
-}
-
-function tnV2Share(hist, win, wf) {
-  const g = (hist || []).slice(0, win); let w = 0, l = 0;
-  g.forEach((m) => { const k = wf ? wf(m) : 1; w += k * m.gW; l += k * m.gL; });
-  const n0 = tnV2P("n0"), s = (w + n0 * 6) / (w + l + n0 * 12);
-  return { s, n: g.length, games: w + l, v: 1 / ((w + l + n0 * 12) * s * (1 - s)) };
-}
-function tnV2Strength(win, cal, wf) {
-  const H = AppState.histFull || AppState.hist || {}, a = tnV2Share(H.A, win, wf), b = tnV2Share(H.B, win, wf);
-  let x = logit(a.s) - logit(b.s), src = `game share, last ${win} (not opponent-adjusted)`;
-  const seX = Math.sqrt(a.v + b.v);
-  const R = AppState.ratings; let rA = null, rB = null;
-  if (R && R.A && R.B && R.A[1] >= TN_V2.ratingMinN && R.B[1] >= TN_V2.ratingMinN) {
-    rA = R.A[0]; rB = R.B[0]; x = rA - rB; src = "opponent-adjusted worker rating gap " + (rA - rB).toFixed(2);
-    if (wf) { const a0 = tnV2Share(H.A, win), b0 = tnV2Share(H.B, win); x += (logit(a.s) - logit(b.s)) - (logit(a0.s) - logit(b0.s)); }
-  }
-  let h2hTerm = 0, h2hN = 0;
-  if (Array.isArray(AppState.h2h) && AppState.h2h.length) {
-    const res = AppState.h2h.map((m) => Math.log((m.gW + 0.5) / (m.gL + 0.5)) - x);
-    h2hN = res.length; h2hTerm = res.reduce((s, y) => s + y, 0) / (res.length + tnV2P("h2hK")); x += h2hTerm;
-  }
-  const c = cal && Number.isFinite(cal.c) ? cal.c : 1.2, d = TNEngine.gapForShareLogit(c, x), seD = seX / Math.max(0.2, TNEngine.shareSlope(c, d));
-  return { d, x, seD, src, a, b, rA, rB, h2hTerm, h2hN };
-}
-
-function tnV2ServeSide(list, S) {
-  let sw = 0, sp = 0, rw = 0, rp = 0, n = 0;
-  (list || []).slice(0, TN_V2.window).forEach((v) => {
-    if (typeof v.home !== "boolean") return; const id = String((v.m && v.m.id) || "").replace(/^sr:match:/, ""), r = S && S.rows && S.rows[id];
-    const x = r && (v.home ? r.h : r.a); if (!x || ![x[0], x[1], x[2], x[3]].every((y) => Number.isFinite(y)) || !(x[1] > 0 && x[3] > 0)) return;
-    sw += x[0]; sp += x[1]; rw += x[2]; rp += x[3]; n++;
-  });
-  return n ? { serveWon: sw, servePlayed: sp, returnWon: rw, returnPlayed: rp, n } : null;
-}
-function tnV2ServeModel(cal) {
-  const H = AppState.hist || {}, S = AppState.serve; if (!S || !S.rows) return null;
-  const a = tnV2ServeSide(H.A, S), b = tnV2ServeSide(H.B, S); if (!a || !b || a.n < TN_V2.serveMinMatches || b.n < TN_V2.serveMinMatches) return null;
-  let sr; try { sr = TNEngine.serveReturnPoints(a, b, TNEngine.pointFromHold(TNEngine.util.sigm(cal.c)), TN_V2.serveK); } catch (_e) { return null; } if (!sr) return null;
-  const lA = logit(TNEngine.holdProb(sr.pA)), lB = logit(TNEngine.holdProb(sr.pB));
-  if (![lA, lB].every(Number.isFinite)) return null;
-  return { c: (lA + lB) / 2, d: (lA - lB) / 2, n: [a.n, b.n], pA: sr.pA, pB: sr.pB, rates: sr.rates };
-}
-
-function tnV2HoldSide(list, S) {
-  let hw = 0, hp = 0, bw = 0, bp = 0, n = 0;
-  (list || []).slice(0, TN_V2.window).forEach((v) => {
-    if (typeof v.home !== "boolean") return; const id = String((v.m && v.m.id) || "").replace(/^sr:match:/, ""), r = S && S.rows && S.rows[id];
-    const x = r && (v.home ? r.h : r.a), o = r && (v.home ? r.a : r.h);
-    if (!x || !o || ![x[10], x[11], o[10], o[11]].every((y) => Number.isFinite(y)) || !(x[11] > 0 && o[11] > 0) || x[10] > x[11] || o[10] > o[11]) return;
-    hw += x[10]; hp += x[11]; bw += o[11] - o[10]; bp += o[11]; n++;
-  });
-  return n ? { hw, hp, bw, bp, n } : null;
-}
-function tnV2HoldModel(cal) {
-  const H = AppState.hist || {}, S = AppState.serve; if (!S || !S.rows || !cal || !Number.isFinite(cal.c)) return null;
-  const a = tnV2HoldSide(H.A, S), b = tnV2HoldSide(H.B, S); if (!a || !b || a.n < TN_V2.serveMinMatches || b.n < TN_V2.serveMinMatches) return null;
-  const h0 = TNEngine.util.sigm(cal.c), k = TN_V2.holdK, sh = (w, p, base) => (w + k * base) / (p + k);
-  const svA = logit(sh(a.hw, a.hp, h0)) - cal.c, svB = logit(sh(b.hw, b.hp, h0)) - cal.c;
-  const rtA = logit(sh(a.bw, a.bp, 1 - h0)) + cal.c, rtB = logit(sh(b.bw, b.bp, 1 - h0)) + cal.c;
-  const lA = cal.c + svA - rtB, lB = cal.c + svB - rtA; if (![lA, lB].every(Number.isFinite)) return null;
-  return { c: (lA + lB) / 2, d: (lA - lB) / 2, n: [a.n, b.n], holdA: TNEngine.util.sigm(lA), holdB: TNEngine.util.sigm(lB), raw: { a, b } };
-}
-function tnV2EloModel(cal, sigR, fmt) {
-  const E = AppState.elo; if (!E || !Array.isArray(E.A) || !Array.isArray(E.B) || !cal || !Number.isFinite(cal.c)) return null;
-  const [rA, nA] = E.A.map(Number), [rB, nB] = E.B.map(Number); if (!(nA >= TN_V2.eloMinN && nB >= TN_V2.eloMinN) || ![rA, rB].every(Number.isFinite)) return null;
-  const p = TNEngine.eloExpected(rA, rB), d = tnV2GapForWin(cal, p, sigR, fmt); if (d === null) return null;
-  return { c: cal.c, d, n: [nA, nB], p, rA, rB };
-}
-function tnV2GapForWin(cal, p, sigR, fmt) {
-  if (!(p > 0.01 && p < 0.99)) return null;
-  let lo = -4, hi = 4; for (let i = 0; i < 22; i++) { const mid = (lo + hi) / 2; if (TNEngine.matchWinFromGap(cal.c, mid, sigR, fmt) < p) lo = mid; else hi = mid; }
-  return (lo + hi) / 2;
-}
-function tnV2SurfaceEloModel(cal, sigR, fmt) {
-  const E = AppState.elo, S = AppState.eloS, g = AppState.serve && AppState.serve.ground;
-  const sk = g && typeof tnSurfaceKey === "function" ? tnSurfaceKey(g.g || g.main) : "", i = { hard: 0, carpet: 0, clay: 2, grass: 4 }[sk];
-  if (i === undefined || !E || !S || ![E.A, E.B, S.A, S.B].every(Array.isArray) || !cal || !Number.isFinite(cal.c)) return null;
-  const [oA, nA] = E.A.map(Number), [oB, nB] = E.B.map(Number), sA = Number(S.A[i]), nsA = Number(S.A[i + 1]), sB = Number(S.B[i]), nsB = Number(S.B[i + 1]);
-  if (!(nA >= TN_V2.eloMinN && nB >= TN_V2.eloMinN && nsA >= TN_V2.surfEloMinN && nsB >= TN_V2.surfEloMinN) || ![oA, oB, sA, sB].every(Number.isFinite)) return null;
-  const rA = (oA + sA) / 2, rB = (oB + sB) / 2, p = TNEngine.eloExpected(rA, rB), d = tnV2GapForWin(cal, p, sigR, fmt); if (d === null) return null;
-  return { c: cal.c, d, n: [nsA, nsB], p, rA, rB, surface: sk === "carpet" ? "hard" : sk };
-}
-function tnV2Load(list, t) { let g7 = 0, m3 = 0; (list || []).forEach((v) => { const x = Number(v.t); if (!(x < t)) return; if (t - x <= 7 * 864e5) g7 += (Number(v.gW) || 0) + (Number(v.gL) || 0); if (t - x <= 3 * 864e5) m3++; }); return { g7, m3 }; }
-function tnV2FatigueModel(cal, sigR, fmt) {
-  const F = AppState.fatigue, el = tnV2EloModel(cal, sigR, fmt); if (!F || !el) return null;
-  const useG = F.g && F.g.use === true && Number.isFinite(F.g.b), useM = F.m && F.m.use === true && Number.isFinite(F.m.b); if (!useG && !useM) return null;
-  const H = AppState.histFull || AppState.hist || {}, t = AppState.fixture && Number(AppState.fixture.start) > 0 ? Number(AppState.fixture.start) : Date.now();
-  const a = tnV2Load(H.A, t), b = tnV2Load(H.B, t), z = logit(el.p) + (useG ? F.g.b * (a.g7 - b.g7) / 10 : 0) + (useM ? F.m.b * (a.m3 - b.m3) : 0);
-  const p = TNEngine.util.sigm(z), d = tnV2GapForWin(cal, p, sigR, fmt); if (d === null) return null;
-  return { c: cal.c, d, n: el.n, p, pElo: el.p, load: { A: a, B: b } };
-}
-
-function tnV2Candidates(cal, format) {
-  const w = TN_V2.window, out = {}, tau = tnV2P("tau"), sig = (st) => Math.sqrt(st.seD * st.seD + tau * tau);
-  const pack = (st, src) => ({ st, c: cal.c, d: st.d, sigR: sig(st), n: [st.a.n, st.b.n], src: src || st.src });
-  out[String(w)] = pack(tnV2Strength(w, cal));
-  const sv = tnV2ServeModel(cal);
-  if (sv) out["s" + w] = { c: sv.c, d: sv.d, sigR: out[String(w)].sigR, n: sv.n, pts: { pA: sv.pA, pB: sv.pB }, serve: sv, src: `serve & return points, last ${w} (${sv.n[0]} / ${sv.n[1]} matches with statistics)` };
-  const g = AppState.serve && AppState.serve.ground, fs = g && typeof tnSurfaceKey === "function" ? tnSurfaceKey(g.g || g.main) : "";
-  if (fs) { const ind = /indoor/i.test(g.g || ""); const wf = (v) => { const m = v.m || {}; return tnSurfaceKey(m.surface || m.ground) === fs && /indoor/i.test(m.ground || "") === ind ? 1 : TN_V2.surfaceOther; };
-    out["f" + w] = pack(tnV2Strength(w, cal, wf), `game share weighted to ${g.g}, last ${w}`); }
-  const now = Date.now(), hl = TN_V2.recencyHalfLifeDays * 864e5;
-  out["r" + w] = pack(tnV2Strength(w, cal, (v) => (Number.isFinite(Number(v.t)) ? Math.pow(0.5, Math.max(0, now - Number(v.t)) / hl) : 1)), `recency-weighted game share (half-life ${TN_V2.recencyHalfLifeDays} days), last ${w}`);
-  const hb = tnV2HoldModel(cal), sigBase = out[String(w)].sigR;
-  if (hb) out["h" + w] = { c: hb.c, d: hb.d, sigR: sigBase, n: hb.n, hold: hb, src: `service games held / broken, last ${w} (${hb.n[0]} / ${hb.n[1]} matches with statistics)` };
-  const fmt = format && format.mix && format.mix.length ? format.mix.slice().sort((x, y) => y.w - x.w)[0].fmt : "bo3-tb7";
-  let el = null; try { el = tnV2EloModel(cal, sigBase, fmt); } catch (_e) { el = null; }
-  if (el) out["e" + w] = { c: el.c, d: el.d, sigR: sigBase, n: el.n, elo: el, src: `pool Elo ${Math.round(el.rA)} v ${Math.round(el.rB)} (${el.n[0]} / ${el.n[1]} rated matches): Player A ${(el.p * 100).toFixed(1)}%` };
-  let su = null; try { su = tnV2SurfaceEloModel(cal, sigBase, fmt); } catch (_e) { su = null; }
-  if (su) out["u" + w] = { c: su.c, d: su.d, sigR: sigBase, n: su.n, elo: su, src: `overall + ${su.surface} Elo ${Math.round(su.rA)} v ${Math.round(su.rB)} (${su.n[0]} / ${su.n[1]} ${su.surface} matches): Player A ${(su.p * 100).toFixed(1)}%` };
-  let fa = null; try { fa = tnV2FatigueModel(cal, sigBase, fmt); } catch (_e) { fa = null; }
-  if (fa) out["k" + w] = { c: fa.c, d: fa.d, sigR: sigBase, n: fa.n, fatigue: fa, src: `pool Elo with recent load (A ${fa.load.A.g7} games / 7 days, B ${fa.load.B.g7}): Player A ${(fa.p * 100).toFixed(1)}% (Elo alone ${(fa.pElo * 100).toFixed(1)}%)` };
-  return out;
-}
-
-function tnV2Distribution(cal, d, sigR, format) {
-  const parts = format.mix.map((x) => ({ d: TNEngine.gapDistribution(cal.c, d, sigR, x.fmt, null), w: x.w }));
-  return parts.length === 1 ? parts[0].d : TNEngine.mixDistributions(parts);
-}
 function tnV2ReadInputs() {
   const out = {};
   TN_V2_MARKETS.forEach((m) => {
