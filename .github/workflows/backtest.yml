@@ -5,21 +5,40 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "probe (what the source still gives of old days, only reads)"
+        description: "fill (read the past matches) or daily"
         required: false
-        default: "probe"
+        default: "daily"
+      mode:
+        description: "dry (stores nothing) or write"
+        required: false
+        default: "write"
+      minutes:
+        description: "how long to read at most"
+        required: false
+        default: "40"
 
 permissions:
   contents: read
+
+concurrency:
+  group: backtest-store
+  cancel-in-progress: false
 
 jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      R2_BUCKET: thebetceo-tennis
+      WHAT: ${{ github.event.inputs.what || 'daily' }}
+      W: ${{ github.event.inputs.mode != 'dry' && '--write' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: What the source still gives of old days
-        run: node tools/season-probe.mjs
+      - name: Read and store the past matches (source and storage only, none of the Worker's daily requests)
+        if: contains(fromJSON('["fill","daily"]'), env.WHAT)
+        run: node tools/season-fill.mjs $W "--minutes=${{ github.event.inputs.minutes || '40' }}"

@@ -1,4 +1,17 @@
+/* Design: Past tennis for the backtest: every finished singles match since the summer of 2022 that the source still knows. Its day lists reach back about
+   half a year only, but one question per player brings all of that player's matches with set scores, surface and length. So every player is read once; after
+   that the day lists of the last days are enough. Matches of the small ITF events are kept too: the app offers none of them, but they say how strong a player is.
+     tennis/v2/seasons/index.json           which players and days are read
+     tennis/v2/seasons/m/<year>-<month>.json.gz   { v, rows: [row, ...] in order of time }
+     tennis/v2/seasons/tours.json.gz        { id: [category, name, surface, gender, best of] }
+     tennis/v2/seasons/players.json.gz      { number: name }
+   A row: [match, start (s), tournament id, first player, second player, games of the first per set, of the second, 0 played to the end or 1 retired]
+   surface: 0 unknown, 1 hard, 2 clay, 3 grass, 4 carpet, and 8 more when indoors; gender: 1 men, 2 women, 0 unknown */
+import { finalOf, genderOf } from "../worker/results.js"; import { leagueAllowed } from "../worker/sb-lines.js"; import { BLOCKED } from "../worker/lines-sport.js";
+export const TS_PREFIX = "tennis/v2/seasons/", SINCE = Date.UTC(2022, 6, 1) / 1000, DAY = 86400;
 const SR = process.env.SR_BASE || "https://stats.fn.sportradar.com/sportradar/en/Etc:UTC/gismo/";
+const list = (x) => (Array.isArray(x) ? x : Object.values(x || {})), whole = (x) => x != null && String(x).trim() !== "" && Number.isInteger(Number(x)) && Number(x) >= 0;
+
 /* the source, asked politely: a few at the same time, two more tries after an error, and an end when it refuses */
 export function source(opt = {}) {
   const get = opt.fetch || fetch, wait = opt.wait || ((ms) => new Promise((f) => setTimeout(f, ms))), count = { asked: 0, failed: 0, bytes: 0, refused: 0 };
@@ -17,3 +30,56 @@ export function source(opt = {}) {
   return { ask, count };
 }
 
+export function surfaceOf(ground) {
+  const x = String((ground && typeof ground === "object" ? ground.name || ground.main : ground) || "").toLowerCase(), s = /clay/.test(x) ? 2 : /grass/.test(x) ? 3 : /carpet/.test(x) ? 4 : /hard/.test(x) ? 1 : 0;
+  return s + (s && /indoor/.test(x) ? 8 : 0);
+}
+/* a tournament as the app names it: [category, name, surface, gender, best of] */
+export function packTour(t, category, name) {
+  const cat = String(category || ""), nm = String(name || t.name || ""), g = String(t._gender || "").toLowerCase(), gender = g === "women" || g === "men" ? g : genderOf(cat, nm);
+  return [cat, nm, surfaceOf(t.ground), gender === "men" ? 1 : gender === "women" ? 2 : 0, Number(t.tennisinfo && t.tennisinfo.sets) === 5 ? 5 : 3];
+}
+/* a match that was played, or null. A walkover, a cancelled or stopped match and a score that cannot be stay out; one that ended by retirement is kept and marked */
+export function packMatch(m) {
+  if (!m || !m.teams || !m.teams.home || !m.teams.away || m.postponed || m.canceled || m.cancelled || m.walkover || m.disqualified || m.abandoned || m.removed) return null;
+  const h = Number(m.teams.home.uid), a = Number(m.teams.away.uid), t = Number((m.time && m.time.uts) || (m._dt && m._dt.uts)), code = Number(m.status && m.status._id), names = String(m.teams.home.name || "") + String(m.teams.away.name || "");
+  if (!(h > 0) || !(a > 0) || h === a || !(t >= SINCE) || !m._id || /\//.test(names) || !m.result || !m.result.winner) return null; if ([70, 80, 90, 91, 93].includes(code)) return null;
+  const A = [], B = []; for (let i = 1; i <= 5; i++) { const p = (m.periods || {})["p" + i]; if (!p) break; if (!whole(p.home) || !whole(p.away)) return null; A.push(Number(p.home)); B.push(Number(p.away)); }
+  if (!A.length) return null; const base = [Number(m._id), t, Number(m._tid) || 0, h, a, A, B];
+  if (m.retired || code === 92 || /retire|default/i.test(String((m.status && m.status.name) || ""))) return [...base, 1];
+  const ft = (m.periods || {}).ft, sets = ft && whole(ft.home) ? [Number(ft.home), Number(ft.away)] : whole(m.result.home) && whole(m.result.away) ? [Number(m.result.home), Number(m.result.away)] : null;
+  return finalOf(scoreRow(base, sets)) ? [...base, 0] : null;
+}
+/* the shape worker/results.js reads */
+export const scoreRow = (r, sets) => ({ st: "Ended", g: r[5].map((x, i) => [x, r[6][i]]), ss: (sets || [r[5].filter((x, i) => x > r[6][i]).length, r[5].filter((x, i) => x < r[6][i]).length]).join(":") });
+
+/* one answer about a player: { rows, tours, names } */
+export function readPlayer(d) {
+  const D = (d && d.data) || {}, T = D.tournaments || {}, U = D.uniquetournaments || {}, C = D.realcategories || {}, out = { rows: [], tours: {}, names: {} };
+  for (const m of list(D.matches)) { const r = packMatch(m); if (!r) continue; const t = T[m._tid] || {}, u = U[m._utid || t._utid] || {}, c = C[m._rcid || t._rcid] || {}; if (BLOCKED.test([c.name, u.name, t.name].join(" ").replace(/\//g, " "))) continue; out.rows.push(r); out.tours[r[2]] = packTour(Object.assign({}, t, m.ground ? { ground: m.ground } : null), c.name, u.name || t.name); for (const k of ["home", "away"]) out.names[Number(m.teams[k].uid)] = String(m.teams[k].name); }
+  return out;
+}
+/* one day list, in the same shape */
+export function readDay(d) {
+  const out = { rows: [], tours: {}, names: {}, listed: 0 };
+  for (const c of (d && d.data && d.data.sport && d.data.sport.realcategories) || []) for (const t of c.tournaments || []) for (const m of t.matches || []) { if (BLOCKED.test([c.name, t.name].join(" ").replace(/\//g, " "))) continue; out.listed++; const r = packMatch(Object.assign({ _tid: t._tid || t._id }, m)); if (!r) continue; out.rows.push(r); out.tours[r[2]] = packTour(t, c.name, t.name); for (const k of ["home", "away"]) out.names[Number(m.teams[k].uid)] = String(m.teams[k].name); }
+  return out;
+}
+export const offered = (tour) => !!tour && leagueAllowed(tour[0], tour[1], "", "") && !BLOCKED.test(tour[0] + " " + tour[1].replace(/\//g, " "));
+
+export const monthOf = (s) => new Date(s * 1000).toISOString().slice(0, 7);
+/* everything stored, in memory: add() takes an answer, save() writes the months that changed */
+export async function openSeasons(store) {
+  const index = (await store.json(TS_PREFIX + "index.json")) || { v: 1, at: 0, players: {}, months: {} }, tours = (await store.json(TS_PREFIX + "tours.json.gz")) || {}, names = (await store.json(TS_PREFIX + "players.json.gz")) || {}, rows = new Map(), dirty = new Set(), M = Object.keys(index.months);
+  for (let i = 0; i < M.length; i += 6) (await Promise.all(M.slice(i, i + 6).map((m) => store.json(TS_PREFIX + "m/" + m + ".json.gz")))).forEach((f, k) => { if (!f) throw new Error("month " + M[i + k] + " cannot be read"); f.rows.forEach((r) => rows.set(r[0], r)); });
+  return {
+    index, tours, names, rows,
+    add(x) { let n = 0; for (const r of x.rows) { const old = rows.get(r[0]); if (old && JSON.stringify(old) === JSON.stringify(r)) continue; if (old && old[7] === 0 && r[7] === 1) continue; if (old) dirty.add(monthOf(old[1])); else n++; rows.set(r[0], r); dirty.add(monthOf(r[1])); } for (const [k, v] of Object.entries(x.tours)) { const o = tours[k]; tours[k] = o && o[2] && !v[2] ? o : v; } Object.assign(names, x.names); return n; },
+    async save() {
+      const by = new Map([...dirty].map((m) => [m, []])); for (const r of rows.values()) { const l = by.get(monthOf(r[1])); if (l) l.push(r); } const L = [...by];
+      for (let i = 0; i < L.length; i += 4) await Promise.all(L.slice(i, i + 4).map(([m, l]) => { l.sort((x, y) => x[1] - y[1] || x[0] - y[0]); index.months[m] = l.length; return store.save(TS_PREFIX + "m/" + m + ".json.gz", { v: 1, rows: l }); })); dirty.clear();
+      await Promise.all([store.save(TS_PREFIX + "tours.json.gz", tours), store.save(TS_PREFIX + "players.json.gz", names)]); await store.save(TS_PREFIX + "index.json", index);
+    },
+    all: () => [...rows.values()].sort((x, y) => x[1] - y[1] || x[0] - y[0]),
+  };
+}
