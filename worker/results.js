@@ -63,6 +63,12 @@ export function actualOf(mk, f) {
   if (mk === "ft") return s[0] + s[1]; if (mk === "fh") return s[0] - s[1];
   return null;
 }
+/* the score of the part a market is about, player A first: games, sets for the set handicap, the first set for its own markets */
+/* LOCKED NOTE #118: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+export function scoreOf(mk, f) {
+  const s = f && f.sets && f.sets[0], two = (a, b) => (Number.isInteger(a) && Number.isInteger(b) ? a + " - " + b : undefined);
+  return !f ? undefined : mk === "ft" || mk === "fh" ? (s ? two(s[0], s[1]) : undefined) : mk === "sh" ? two(f.sa, f.sb) : two(f.gA, f.gB);
+}
 export function gradeOf(p, actual) {
   if (!p || REMOVED_MARKETS.has(p.marketKey)) return null;
   /* LOCKED NOTE #15: fixed for good, do not review or change. See LOCKED-NOTES.md. */
@@ -74,6 +80,7 @@ export function gradeOf(p, actual) {
 }
 
 const AB = new Set(["gh", "sh", "fh"]);
+const wonText = (S) => S.filter((x) => x[0] > x[1]).length + " - " + S.filter((x) => x[1] > x[0]).length;
 export function settleRetiredRow(p, row, opt) {
   if (!p || !row || REMOVED_MARKETS.has(p.marketKey)) return null;
   const S = (row.g || []).map((s) => [Number(s[0]), Number(s[1])]).filter((s) => s.length === 2 && s.every((x) => Number.isInteger(x) && x >= 0));
@@ -91,7 +98,7 @@ export function settleRetiredRow(p, row, opt) {
       lo = wa - need; hi = need - wb; now = wa - wb;
     }
     const g = Number.isFinite(lo) ? gradeOf(p, lo) : null;
-    if (g && g === gradeOf(p, hi)) return { status: g, actual: now, note: "retired (" + score + "): handicap already decided" };
+    if (g && g === gradeOf(p, hi)) return { status: g, actual: now, score: p.marketKey === "fh" ? S[0].join(" - ") : wonText(S.filter((x, i) => i < S.length - 1 || done(x))), note: "retired (" + score + "): handicap already decided" };
     return voidIt("handicap not decided");
   }
   if (p.side !== "OVER" && p.side !== "UNDER") return null;
@@ -124,7 +131,7 @@ export function settleFromRow(p, row, opt) {
   const bo = Number(p.bo || p.bestOf); if ((bo === 3 || bo === 5) && bo !== f.bestOf) return null;
   const actual = actualOf(p.marketKey, f); if (actual === null) return { status: "void", actual: null, note: "market not defined for this score" };
   const status = gradeOf(p, actual); if (!status) return null;
-  return { status, actual, note: "final " + f.sets.map((s) => s.join("-")).join(" ") };
+  return { status, actual, score: scoreOf(p.marketKey, f), note: "final " + f.sets.map((s) => s.join("-")).join(" ") };
 }
 export function ledgerResultOf(row) {
   if (!row) return null;

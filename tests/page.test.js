@@ -169,7 +169,7 @@ process.env.TZ = "Africa/Lagos"; /* the app counts its days on Lagos time, so th
     const a = mk({ marketKey: "gh", side: "A", line: -1.5 }), b = mk({ marketKey: "gh", side: "A", line: -1.5 }), c = mk({ marketKey: "sh", side: "A", line: -1.5 }), d = mk({ marketKey: "tg", side: "OVER", line: 22.5 });
     const ap = [tnApplyWorkerRow(a, { status: "win", actual: 3 }, 1), tnApplyWorkerRow(b, { status: "loss", actual: 1 }, 1), tnApplyWorkerRow(c, { status: "loss", actual: 1 }, 1), tnApplyWorkerRow(d, { status: "pending", actual: null })];
     const st = [a.resultStatus, a.actual, b.resultStatus, c.resultStatus, d.resultStatus];
-    const txt = [tnV2ActualText(a), tnV2ActualText(Object.assign({}, c, { actual: -2 })), tnV2ActualText({ marketKey: "tg", actual: 21 })];
+    const txt = [tnResultText(a), tnResultText(Object.assign({}, c, { actual: -2 })), tnResultText({ marketKey: "tg", actual: 21, resultStatus: "loss" }), tnResultText(Object.assign({}, a, { score: "13-10" }))];
     AppState.elo = null;
     const auto = mk({ marketKey: "tg", side: "OVER", line: 20.5, auto: true, signature: "auto|sr:match:78|tg", eventDate: Date.now() + 3600e3, eventId: "sr:match:78" });
     g_tracker.picks.unshift(auto);
@@ -197,7 +197,7 @@ process.env.TZ = "Africa/Lagos"; /* the app counts its days on Lagos time, so th
   });
   const posts = globalThis.__ledgerPosts || [];
   ok(JSON.stringify(r6.ap) === "[true,true,true,false]" && JSON.stringify(r6.st) === JSON.stringify(["win", 3, "loss", "loss", "pending"]), "worker rows settle A/B markets with the local line and side: " + JSON.stringify(r6));
-  ok(r6.txt[0] === "+3 games (A)" && r6.txt[1] === "-2 sets (A)" && r6.txt[2] === "21 games", "settled score text: " + JSON.stringify(r6.txt));
+  ok(r6.txt.join("|") === "Alpha, A by 3|Beta, B by 2|21|13 - 10", "settled score text: " + JSON.stringify(r6.txt));
     /* (the Elo cross-check text was removed: Elo is a learner candidate, e10 and u10) */
   ok(r6.autoRows === 1 && r6.badge && !r6.myBadge && r6.allRows >= 1, "All / My picks / Auto filter and AUTO badge: " + JSON.stringify([r6.allRows, r6.autoRows, r6.badge, r6.myBadge]));
   ok(r6.gate && r6.unlocked, "PIN lock (basketball lock): shown when the worker is locked, held requests wait and run after the unlock, typing is never cleared, the token is stored: " + JSON.stringify({ gate: r6.gate, d: r6.lockDbg }));

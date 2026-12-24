@@ -461,19 +461,19 @@ function tnV2RenderRows(table, rows, lg, nameA, nameB, model, showOnly) {
     const e = p.eval, tr = table.insertRow(), isNo = p.pick === "NO PLAY"; p.isLock = p === lock;
     const k = p.marketKey, hcp = k === "gh" || k === "sh" || k === "fh";
     const name = k === "pa" ? sA + " Games" : k === "pb" ? sB + " Games" : TN_V2_SHORT[k] || p.name;
-    const pr = Number(e.projection);
-    const proj = !Number.isFinite(pr) ? "NaN" : hcp ? (pr === 0 ? "Even" : pr > 0 ? sA : sB) : tnV2F1(pr);
-    const ed = Number(p.edge);
-    const edge = !Number.isFinite(ed) ? "NaN" : (ed > 0 ? "+" : "") + ed.toFixed(1);
+    const pr = Number(e.projection), ed = Number(p.edge);
+    /* tennis has no home side: a handicap names the player it is played on */
+    const proj = !Number.isFinite(pr) ? "NaN" : hcp ? (isNo ? (ed ? "(" + (ed > 0 ? sA : sB) + ")" : "NaN") : p.side === "B" ? sB : sA) : TableView.num(pr);
+    const edge = TableView.edge(ed);
     const g = isNo ? "" : String(p.grade || "");
     [name, proj, edge].forEach((t) => { const td = document.createElement("td"); td.textContent = t; tr.appendChild(td); });
     const tdG = document.createElement("td"); tdG.textContent = /^[ABC]$/.test(g) ? g : "NaN"; tdG.className = /^[ABC]$/.test(g) ? "conf-" + g.toLowerCase() : "conf-none"; tr.appendChild(tdG);
     const td = document.createElement("td"); td.style.whiteSpace = "nowrap"; td.style.fontSize = "11px";
-    td.className = isNo ? "pred-noplay" : (p.side === "UNDER" || p.side === "B") ? "pred-under" : "pred-over";
-    const sp = document.createElement("span"); sp.style.cursor = "pointer";
+    td.className = isNo ? "pred-noplay" : p.side === "A" ? "pred-home" : p.side === "B" ? "pred-away" : p.side === "UNDER" ? "pred-under" : "pred-over"; if (isNo) td.style.opacity = "0.85";
+    const wrap = document.createElement("div"); wrap.style.display = "inline-block"; const sp = document.createElement("span");
     sp.textContent = isNo ? "NO PLAY ⓘ" : p.pick; if (p.isLock && !isNo) { sp.appendChild(document.createTextNode(" ")); const l = document.createElement("span"); l.className = "lock"; l.textContent = "🔒"; sp.appendChild(l); }
-    const det = tnV2Explain(p, model); sp.addEventListener("click", (ev) => { ev.stopPropagation(); det.open = !det.open; });
-    td.appendChild(sp); td.appendChild(det); td.title = p.reason; tr.appendChild(td);
+    const det = tnV2Explain(p, model); TableView.toggle(sp, det);
+    wrap.appendChild(sp); wrap.appendChild(det); td.appendChild(wrap); td.title = p.reason; tr.appendChild(td);
     if (!isNo) toTrack.push(p);
   });
   if (showOnly) return;
@@ -484,18 +484,14 @@ function tnV2Explain(p, m) {
   /* Design: "Why this pick" shows only the grade, the H2H check, projection vs edge, and Required. */
   const d = document.createElement("details"); d.className = "why-pick-details"; const s = document.createElement("summary"); s.style.display = "none"; d.appendChild(s);
   const ul = document.createElement("ul"); ul.className = "why-pick-list";
-  const isNo = p.pick === "NO PLAY", facts = [];
-  const why1 = String(p.reason || "").split(/(?<=[.])\s+(?=[A-Z])/)[0].trim();
-  if (p.isLock && p.lockWhy && !isNo) facts.push(p.lockWhy);
-  facts.push("Grade: " + (isNo ? "NO PLAY" + (why1 ? " — " + why1.replace(/\.$/, "") : "") : (/^[ABC]$/.test(String(p.grade)) ? p.grade : "—")));
-  const q = p.h2hQ;
-  facts.push("H2H check: " + (!q ? "not checked" : q.status === "GAP" ? "the list of past meetings did not load, no pick" : q.status === "UNAVAILABLE" ? "no meetings to check, the form decides alone" : q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needed " + q.required + ")" : "") + " — " + (q.status === "PASS" ? "passed" : "failed")));
-  if (q && q.form && q.form.text) facts.push("Form check: last ten matches, " + q.form.text.replace(/Team /g, "Player ") + " — " + (q.form.status === "PASS" ? "passed" : "failed"));
-  const pr = Number(p.eval && p.eval.projection), ed = Number(p.edge), ab = p.marketKey === "gh" || p.marketKey === "sh" || p.marketKey === "fh", ln = Number(p.line);
-  if (Number.isFinite(pr)) facts.push(ab ? "Projected margin " + (AppState.nameA || "Player A") + " " + (pr > 0 ? "+" : "") + pr.toFixed(1) + (p.line !== null && Number.isFinite(ln) ? " vs line " + (ln > 0 ? "+" : "") + ln : "") + (Number.isFinite(ed) ? " · edge " + (ed > 0 ? "+" : "") + ed.toFixed(1) + " games" : "")
-    : "Projection " + pr.toFixed(1) + (p.line !== null && Number.isFinite(ln) ? " vs line " + ln : "") + (Number.isFinite(ed) ? " · edge " + (ed > 0 ? "+" : "") + ed.toFixed(1) + " games" : ""));
-  facts.push("Required: edge " + ((Number.isFinite(Number(p.minEdge)) ? Number(p.minEdge) : TN_V2.minEdge) * 100).toFixed(1) + " pts over 50%" + (Number.isFinite(Number(p.diff)) ? " (this pick " + (Number(p.diff) * 100).toFixed(1) + " pts)" : ""));
-  if (!window.TN_SHADOW && AppState.fixture && AppState.fixture.eventId) { let ln = ""; try { ln = tnOnePick.boxLine(p, [AppState.fixture.eventId]); } catch (_ln) {} if (ln) facts.push(ln); }
+  const isNo = p.pick === "NO PLAY", more = [], q = p.h2hQ, A = AppState.nameA || "Player A", B = AppState.nameB || "Player B";
+  const pr = Number(p.eval && p.eval.projection), ed = Number(p.edge), ab = p.marketKey === "gh" || p.marketKey === "sh" || p.marketKey === "fh", ln = p.line === null || p.line === undefined || p.line === "" ? NaNv : Number(p.line);
+  const need = Number.isFinite(Number(p.minEdge)) ? Number(p.minEdge) : TN_V2.minEdge;
+  if (!window.TN_SHADOW && AppState.fixture && AppState.fixture.eventId) { let l1 = ""; try { l1 = tnOnePick.boxLine(p, [AppState.fixture.eventId]); } catch (_ln) {} if (l1) more.push(l1); }
+  const facts = TableView.why({ lockWhy: p.isLock && !isNo ? p.lockWhy : "", grade: isNo ? "" : p.grade || "—", noPlay: p.reason, chance: p.pSide,
+    h2h: !q ? "OFF" : q.status === "GAP" ? "GAP" : q.status === "UNAVAILABLE" ? "NONE" : { hits: q.hits, used: q.decided, need: q.required, result: q.status === "PASS" ? "passed" : "failed" }, form: q && q.form && q.form.text ? { text: q.form.text.replace(/Team /g, "Player "), status: q.form.status } : null, games: "matches",
+    projection: !Number.isFinite(pr) ? "" : ab ? TableView.margin(pr, A, B) : TableView.num(pr), line: !Number.isFinite(ln) ? "" : ab ? TableView.hcpPick(p.side === "B" || !p.side && ed < 0 ? "away" : "home", A, B, ln) : String(ln), edge: TableView.edge(ed), unit: p.marketKey === "sh" ? " sets" : " games",
+    required: "win chance " + ((0.5 + need) * 100).toFixed(1) + "%" + (Number.isFinite(Number(p.pSide)) && Number(p.pSide) > 0 ? " (this pick " + (Number(p.pSide) * 100).toFixed(1) + "%)" : ""), more });
   facts.forEach((t) => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
   const b = document.createElement("div"); b.className = "why-pick-body"; b.appendChild(ul); d.appendChild(b); return d;
 }
@@ -924,15 +920,15 @@ function tnV2SyncText() {
   const x = window.__tnV2LedgerSync; if (!x) return "Worker sync: not run yet.";
   return "Worker sync " + fmtDT(x.at) + ": " + (x.err ? "error (" + tnV2Esc(x.err) + ")" : `${x.pushed} sent, ${x.results} results and ${x.pulled} new rows received`) + ".";
 }
-function tnV2ActualText(p) {
-  const a = Number(p.actual), k = p.marketKey; if (!Number.isFinite(a)) return "";
-  if (k === "sh") return (a > 0 ? "+" : "") + a + " sets (A)";
-  if (k === "gh" || k === "fh") return (a > 0 ? "+" : "") + a + " games (A)";
-  return a + " games";
+/* what stands under WIN or LOSS; a pick settled before the score was kept shows its number or the margin */
+function tnResultText(p) {
+  if (!p || /^(void|pending)$/.test(String(p.resultStatus || "pending").toLowerCase())) return ""; if (p.score) return TableView.score(p.score);
+  const a = Number(p.actual), k = p.marketKey; if (!isFiniteVal(p.actual)) return "";
+  return k !== "sh" && k !== "gh" && k !== "fh" ? String(a) : a === 0 ? "level" : ((a > 0 ? p.homeTeam : p.awayTeam) || "Player") + " by " + Math.abs(a);
 }
 function tnV2SrcFilterHtml(all) {
   const src = window.__tnTrkSrc || "all";
-  const b = (k, t) => `<button type="button" data-tn-src="${k}" style="font-size:11px;font-weight:800;padding:3px 10px;border-radius:12px;border:1px solid var(--muted);cursor:pointer;${src === k ? "background:var(--tracker-strong, #333);color:#fff;" : "background:transparent;color:inherit;"}">${t}</button>`;
+  const b = (k, t) => `<button type="button" data-tn-src="${k}" style="font-size:11px;font-weight:800;padding:3px 10px;border-radius:12px;border:1px solid var(--muted);cursor:pointer;${src === k ? "background:var(--tracker-strong, #333);color:var(--panel, #fff);" : "background:transparent;color:inherit;"}">${t}</button>`;
   return `<div id="bbAutoFilterBar" style="display:flex;gap:6px;margin:6px 0 2px;flex-wrap:wrap;">${b("all", "All")}${b("my", "My picks")}${b("auto", "Auto")}</div>`;
 }
 if (typeof document !== "undefined") document.addEventListener("click", (e) => { const t = e.target && e.target.closest && e.target.closest("[data-tn-src]"); if (!t) return; window.__tnTrkSrc = t.getAttribute("data-tn-src"); try { renderTracker(); } catch (_e) {} });

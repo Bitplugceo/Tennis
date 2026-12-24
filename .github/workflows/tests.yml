@@ -81,6 +81,8 @@ jobs:
           node tests/decided.test.mjs
           node tests/pin-own-page.test.mjs
           node tests/match-open-page.test.mjs
+          node tests/table-view.test.mjs
+          node tests/same-look-page.test.mjs
           node tests/edge-lab-page.test.mjs
           node tests/audit3.test.js
           node tests/lock-rank-page.test.mjs

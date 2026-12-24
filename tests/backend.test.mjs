@@ -35,6 +35,8 @@ ok("A handicap -2.5 with +2 margin loses", R.gradeOf({ marketKey: "gh", side: "A
 ok("B side of A line -1.5 wins with +1 margin", R.gradeOf({ marketKey: "sh", side: "B", line: -1.5 }, 1) === "win");
 ok("handicap push", R.gradeOf({ marketKey: "gh", side: "A", line: -2 }, 2) === "push");
 ok("settle refuses best-of mismatch", R.settleFromRow({ marketKey: "tg", side: "OVER", line: 22.5, bo: 5 }, row([[6, 2], [6, 4]], "2:0")) === null);
+{ const sc = (mk, side, line) => (R.settleFromRow({ marketKey: mk, side, line, bo: 3 }, row([[6, 2], [6, 4]], "2:0")) || {}).score;
+  ok("the score is saved with the result: games, sets for the set handicap, the first set for its own bets", sc("tg", "OVER", 17.5) === "12 - 6" && sc("gh", "A", -3.5) === "12 - 6" && sc("sh", "A", -1.5) === "2 - 0" && sc("ft", "OVER", 7.5) === "6 - 2" && sc("fh", "A", -1.5) === "6 - 2", [sc("tg", "OVER", 17.5), sc("sh", "A", -1.5), sc("ft", "OVER", 7.5)]); }
 ok("settle voids cancelled", R.settleFromRow({ marketKey: "tg", side: "OVER", line: 22.5 }, row([], "", "Cancelled")).status === "void");
 /* audit 3, Issue 7: the worker settles a retirement with the page's settleRetired rule */
 ok("retired: OVER not passed is void", R.settleFromRow({ marketKey: "tg", side: "OVER", line: 22.5 }, row([[6, 2], [2, 1]], "1:0", "Retired")).status === "void");

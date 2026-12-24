@@ -82,6 +82,69 @@
   return { make: make, count: count, pack: pack, level: function (p) { return level(pack(p)); }, why: why, html: html };
 });
 /* === DATA-QUALITY END === */
+/* === TABLE-VIEW BEGIN === */
+/* the same text in all five engines: shared/table-view.js */
+/* Design (owner's order of 24 Dec 2026): the engines look the same. What stands in the cells of the output table, of Tracked Picks, of the report and in the "why" box
+   is written here once; an engine only gives its own numbers, names and unit. Basketball is the model. */
+(function (root, make) { var m = make(root); if (typeof module === "object" && module.exports) module.exports = m; root.TableView = m; })(typeof window !== "undefined" ? window : globalThis, function (root) {
+  "use strict";
+  var fin = function (v) { return v !== null && v !== undefined && v !== "" && typeof v !== "boolean" && Number.isFinite(Number(v)); };
+  var esc = function (v) { return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+  var plus = function (t) { return /^-0(\.0+)?$/.test(t) ? t.slice(1) : Number(t) > 0 ? "+" + t : t; };
+  function num(v) { return fin(v) ? Number(v).toFixed(1).replace(/^-(0\.0)$/, "$1") : "NaN"; }
+  /* one decimal; two only where one would read the same as the needed edge although it is not the same */
+  function edge(v, need) {
+    if (!fin(v)) return "NaN"; var x = Number(v), n = fin(need) ? Math.abs(Number(need)) : NaN, a = Math.abs(x);
+    return plus(x.toFixed(a.toFixed(1) === n.toFixed(1) && a.toFixed(2) !== n.toFixed(2) ? 2 : 1));
+  }
+  /* a handicap line with its sign, "-5.5" or "+5.5" */
+  function hcp(v) { return fin(v) ? plus(String(Math.round(Number(v) * 100) / 100)) : ""; }
+  function team(name, line) { return String(name || "") + (fin(line) ? " " + hcp(line) : ""); }
+  /* a handicap pick with the name of the team. line = the line from the home side */
+  function hcpPick(side, home, away, line) { var h = /^(home|a|team_a)$/i.test(String(side || "")); return team(h ? home || "Home" : away || "Away", fin(line) ? (h ? 1 : -1) * Number(line) : null); }
+  /* the side a handicap or a winner is played on, HOME or AWAY; in brackets the side it leans to while it is no play. By how much stands in the "why" box. */
+  function side(home, noPlay) { var w = home ? "HOME" : "AWAY"; return noPlay ? "(" + w + ")" : w; }
+  function margin(v, home, away) { if (!fin(v)) return "NaN"; var x = Number(v); return Math.abs(x) < 0.05 ? "level" : (x > 0 ? home : away) + " by " + Math.abs(x).toFixed(1); }
+  /* the score of a settled pick, always "110 - 98"; what an older version saved in its own words is read too */
+  function score(t) {
+    var s = String(t == null ? "" : t).trim(); if (!s || /^(void|nan)$/i.test(s)) return "";
+    var m = /^(?:Team [AB] covers|Push)\s*\((\d+)\s*-\s*(\d+)/i.exec(s) || /^(\d+)\s*[-:]\s*(\d+)(?:\s*\(.*\))?$/.exec(s);
+    return m ? m[1] + " - " + m[2] : s;
+  }
+  function isVoid(p) { var st = String(p && p.resultStatus || "").toLowerCase(); return st === "void" || st === "push" && /^void$/i.test(String(p.actualScore || "").trim()); }
+  function word(p) { return isVoid(p) ? "VOID" : String(p && p.resultStatus || "pending").toUpperCase(); }
+  function scoreHtml(t) { t = score(t); return t ? '<div class="tracker-status-score" style="font-size:9px; font-weight:800; line-height:1.15; margin-top:2px; color:inherit; opacity:0.95;">' + esc(t) + "</div>" : ""; }
+  /* the line above Tracked Picks. c = { live, pending, wins, losses, pushes, voids, waiting (open, but no longer in the table) } */
+  function counts(c) {
+    var n = function (v, one, more) { return " • " + v + " " + (v === 1 ? one : more); };
+    return c.live + " live • " + c.pending + " pending" + n(c.wins, "win", "wins") + n(c.losses, "loss", "losses") + (c.pushes ? n(c.pushes, "push", "pushes") : "") + (c.voids ? n(c.voids, "void", "voids") : "") + (c.waiting ? " • " + c.waiting + " awaiting final score" : "");
+  }
+  /* a pick stands in the table until ten hours after the start of its game, open or settled; the report, the archive and the counts keep it */
+  var STAY = 10 * 36e5;
+  function onPage(start, now) { return !(Number(start) > 0) || (now || Date.now()) - Number(start) < STAY; }
+  function empty(saved, kind) { return !saved ? "No tracked picks saved yet." : kind && kind !== "all" ? "No picks of this kind. Tap All to see the others." : "No live/recent picks in this window. Older picks are still saved: tap 📊 to see them."; }
+  /* the lines of the "why" box. x = { lockWhy, grade, noPlay (why it is no play), chance (0 to 1), h2h, form, games, projection, line, edge, unit, required, more } */
+  function why(x) {
+    var out = [], r = String(x.noPlay || "").split(/(?<=[.])\s+(?=[A-Z])/)[0].trim().replace(/\.$/, "").replace(/^NO PLAY\s*—\s*/, ""), h = x.h2h;
+    if (x.lockWhy) out.push(String(x.lockWhy));
+    out.push("Grade: " + (x.grade ? (/^[ABC]$/.test(String(x.grade)) ? x.grade : "—") + (fin(x.chance) && Number(x.chance) > 0 ? " · win chance " + (Number(x.chance) * 100).toFixed(1) + "%" : "") : "NO PLAY" + (r ? " — " + r : "")));
+    out.push("H2H check: " + (!h || h === "NONE" ? "no meetings to check, the form decides alone" : h === "GAP" ? "the list of past meetings did not load completely, no pick" : h === "OFF" ? "not checked"
+      : Number(h.hits) + "/" + Number(h.used) + " same-market meetings" + (h.need ? " (needed " + Number(h.need) + ")" : "") + " — " + h.result));
+    if (x.form && x.form.text) out.push("Form check: last ten " + (x.games || "games") + ", " + x.form.text + " — " + (x.form.status === "PASS" ? "passed" : "failed"));
+    var t = x.projection && x.projection !== "NaN" ? "Projection " + x.projection : ""; if (x.line) t += (t ? " vs line " : "Line ") + x.line; if (x.edge && x.edge !== "NaN") t += (t ? " · edge " : "Edge ") + x.edge + (x.unit || "");
+    if (t) out.push(t);
+    out.push("Required: " + (x.required || "—"));
+    return out.concat(x.more || []).filter(Boolean);
+  }
+  /* a tap, Enter or Space on the prediction opens and closes its box */
+  function toggle(el, box) {
+    el.style.cursor = "pointer"; el.tabIndex = 0; el.setAttribute("role", "button"); el.setAttribute("aria-expanded", "false");
+    var go = function (e) { e.stopPropagation(); box.open = !box.open; el.setAttribute("aria-expanded", box.open ? "true" : "false"); };
+    el.addEventListener("click", go); el.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(e); } });
+  }
+  return { num: num, edge: edge, hcp: hcp, team: team, hcpPick: hcpPick, side: side, margin: margin, score: score, isVoid: isVoid, word: word, scoreHtml: scoreHtml, counts: counts, onPage: onPage, empty: empty, why: why, toggle: toggle };
+});
+/* === TABLE-VIEW END === */
 /* === MATCH-OPEN BEGIN === */
 /* the same text in all five engines: shared/match-open.js */
 /* Design (owner's order of 24 Dec 2026): a tap on the name of a match, in Auto Parlay or in Tracked Picks, opens its full prediction page: the home page with that match chosen and its table.
@@ -1636,13 +1699,13 @@ td {
   font-weight: 600 !important;
 }
 
-.pred-over {
+.pred-over, .pred-home {
   background: #3a9c35 !important;
   color: #fff !important;
   font-weight: 800 !important;
 }
 
-.pred-under {
+.pred-under, .pred-away {
   background: #c91920 !important;
   color: #fff !important;
   font-weight: 800 !important;
@@ -2009,6 +2072,8 @@ body.dark-mode .tracker-manual-btn {
 
 
 
+#trackerAnalyticsPanel, #trackerAnalyticsPanel .tracker-analytics-shell, #trackerAnalyticsPanel .tracker-analytics-card, #trackerAnalyticsPanel .tracker-analytics-card-body { min-width: 0; max-width: 100%; }
+#trackerAnalyticsPanel .tracker-report-table-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .tracker-debug-log {
   margin: 0;
   padding: 0;
@@ -2855,34 +2920,36 @@ body.dark-mode .tracker-analytics-section-head {
   overflow-wrap: anywhere !important;
 }
 #trackedPicksTable th:nth-child(1) {
-  width: 12%;
+  width: 11.5%;
 }
 #trackedPicksTable th:nth-child(2) {
-  width: 12%;
+  width: 15%;
 }
 #trackedPicksTable th:nth-child(3) {
-  width: 12%;
+  width: 16%;
 }
 #trackedPicksTable th:nth-child(4) {
-  width: 12%;
+  width: 13.5%;
 }
 #trackedPicksTable th:nth-child(5) {
-  width: 12%;
+  width: 9%;
 }
 #trackedPicksTable th:nth-child(6) {
-  width: 12%;
+  width: 11%;
 }
 #trackedPicksTable th:nth-child(7) {
-  width: 12%;
+  width: 9.6%;
 }
 #trackedPicksTable th:nth-child(8) {
-  width: 12%;
+  width: 14.4%;
 }
 #trackedPicksTable td:nth-child(2) {
   font-weight: 800;
+  font-size: 9px !important;
 }
 #trackedPicksTable td:nth-child(3) {
   font-weight: 900;
+  font-size: 9px !important;
   text-transform: uppercase;
   padding: 10px 1px !important;
 }
@@ -3553,7 +3620,7 @@ const g_fetchLog = [];
 const g_trackerLog = [];
 function trackerDebug(msg, data) {
   try {
-    const stamp = new Date().toLocaleTimeString([], { hour12: true });
+    const stamp = new Date().toLocaleTimeString("en-US");
     let detail = ""; if (data !== undefined && data !== null) { try { detail = typeof data === "string" ? data : JSON.stringify(data); } catch (_e) { detail = String(data); } }
     const line = "[" + stamp + "] " + msg + (detail ? " | " + detail.slice(0, 900) : "");
     g_trackerLog.unshift(line); if (g_trackerLog.length > 160) g_trackerLog.length = 160;
@@ -3564,11 +3631,11 @@ function trackerDebug(msg, data) {
     if (typeof g_trackerView !== "undefined" && g_trackerView === "debug" && typeof renderTracker === "function") renderTracker();
   } catch (_e) {}
 }
-function engineDebug(msg, data) { try { if (typeof AFDB !== "undefined") AFDB.log(/soft-failure/i.test(msg) ? "WARN" : /fail|crash|error|breakdown|unhandled/i.test(msg) ? "ERROR" : /miss/i.test(msg) ? "WARN" : /^Fixture|fetch/i.test(msg) ? "FETCH" : "ENGINE", "ENGINE", msg, data); } catch (_e) {} try { g_engineDebugLog.unshift("[" + new Date().toLocaleTimeString([], { hour12: false }) + "] " + msg + (data ? " | " + JSON.stringify(data).slice(0, 600) : "")); if (g_engineDebugLog.length > 400) g_engineDebugLog.length = 400; } catch (_e) {} }
+function engineDebug(msg, data) { try { if (typeof AFDB !== "undefined") AFDB.log(/soft-failure/i.test(msg) ? "WARN" : /fail|crash|error|breakdown|unhandled/i.test(msg) ? "ERROR" : /miss/i.test(msg) ? "WARN" : /^Fixture|fetch/i.test(msg) ? "FETCH" : "ENGINE", "ENGINE", msg, data); } catch (_e) {} try { g_engineDebugLog.unshift("[" + new Date().toLocaleTimeString("en-US") + "] " + msg + (data ? " | " + JSON.stringify(data).slice(0, 600) : "")); if (g_engineDebugLog.length > 400) g_engineDebugLog.length = 400; } catch (_e) {} }
 function withErrorBoundary(fn, tag) { return async function () { try { return await fn.apply(this, arguments); } catch (e) { engineDebug(tag + " crashed", { error: String(e && e.message || e) }); addIssue(tag + " failed: " + (e && e.message || e)); return undefined; } }; }
 function reportSoftFailure(tag, err) { engineDebug("soft-failure " + tag, { error: String(err && err.message || err) }); }
 const g_issues = [];
-function addIssue(s) { try { if (typeof AFDB !== "undefined") AFDB.log("ERROR", "ISSUE", String(s).replace(/<[^>]*>/g, "").slice(0, 300)); } catch (_e) {} s = String(s).replace(/<[^>]*>/g, "").replace(/\s+/g, " ").slice(0, 300); setEngineAlert(true); if (g_issues[0] && g_issues[0].endsWith(s)) return; g_issues.unshift("[" + new Date().toLocaleTimeString([], { hour12: false }) + "] " + s); if (g_issues.length > 60) g_issues.length = 60; }
+function addIssue(s) { try { if (typeof AFDB !== "undefined") AFDB.log("ERROR", "ISSUE", String(s).replace(/<[^>]*>/g, "").slice(0, 300)); } catch (_e) {} s = String(s).replace(/<[^>]*>/g, "").replace(/\s+/g, " ").slice(0, 300); setEngineAlert(true); if (g_issues[0] && g_issues[0].endsWith(s)) return; g_issues.unshift("[" + new Date().toLocaleTimeString("en-US") + "] " + s); if (g_issues.length > 60) g_issues.length = 60; }
 function setEngineAlert(on) { try { document.body.classList.toggle("engine-alert", !!on); const b = document.getElementById("headerErrorBtn"); if (b) { b.classList.toggle("active", !!on); if (on) { b.style.display = ""; b.style.opacity = "1"; b.style.pointerEvents = "auto"; } } } catch (_e) {} }
 function escapeHtml(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
@@ -4464,6 +4531,12 @@ async function syncPicksToWorker() {
   } finally { g_tnPushBusy = false; if (again) setTimeout(syncPicksToWorker, 0); }
 }
 function actualOf(mk, r) { return tnV2Actual(mk, r); }
+/* Design: a settled pick shows the score of its own part of the match, player A first: "16 - 13" games, "2 - 1" sets, "6 - 4" for the first set */
+const tnScoreOk = (v) => /^\d{1,3} - \d{1,3}$/.test(String(v || ""));
+function tnScoreOf(mk, r) {
+  if (!r) return ""; const s = Array.isArray(r.sets) && r.sets[0], two = (a, b) => (Number.isInteger(a) && Number.isInteger(b) ? a + " - " + b : "");
+  return mk === "ft" || mk === "fh" ? (s ? two(s[0], s[1]) : "") : mk === "sh" || mk === "ts" ? two(r.sa, r.sb) : two(r.gA, r.gB);
+}
 function gradeActual(p, actual) { return tnV2Grade(p, actual); }
 function tnApplyWorkerRow(p, x, at) {
   if (!p || !x || !x.status || x.status === "pending" || p.nowOff === true) return false;
@@ -4471,14 +4544,16 @@ function tnApplyWorkerRow(p, x, at) {
   else if (isFiniteVal(x.actual) && Number(x.actual) >= 0 && ((p.marketKey === "pa" || p.marketKey === "pb") || Number(x.actual) > 0) && isFiniteVal(p.line) && (p.side === "OVER" || p.side === "UNDER")) { p.actual = Number(x.actual); p.resultStatus = gradeActual(p, p.actual); }
   else if (isFiniteVal(x.actual) && (p.side === "A" || p.side === "B") && TN_V2_AB.has(p.marketKey)) { const g = gradeActual(p, Number(x.actual)); if (!g) return false; p.actual = Number(x.actual); p.resultStatus = g; }
   else return false;
+  if (x.status !== "void" && tnScoreOk(x.score)) p.score = x.score; else delete p.score;
   p.settledAt = at || Date.now(); p.settledBy = "worker";
   return true;
 }
 function settlePick(p, r) {
   if (!r || !Array.isArray(r.sets) || !r.sets.length) return false; if (p.bo && r.bo && Number(p.bo) !== r.bo) { engineDebug("settle skipped: best-of mismatch for " + p.eventId, { pick: p.bo, result: r.bo }); return false; } const actual = actualOf(p.marketKey, r); if (!isFiniteVal(actual) || (!TN_V2_AB.has(p.marketKey) && (Number(actual) < 0 || ((p.marketKey !== "pa" && p.marketKey !== "pb") && Number(actual) <= 0)))) return false;
-  p.actual = actual; p.resultStatus = gradeActual(p, actual); p.settledAt = Date.now(); p.settledBy = "final (validated score)"; p.actualScore = r.sets.map((x) => x.join("-" )).join(", ");
+  p.actual = actual; p.resultStatus = gradeActual(p, actual); p.settledAt = Date.now(); p.settledBy = "final (validated score)"; p.score = tnScoreOf(p.marketKey, r); p.actualScore = r.sets.map((x) => x.join("-" )).join(", ");
   return true;
 }
+const tnSetsWon = (S) => S.filter((x) => x[0] > x[1]).length + " - " + S.filter((x) => x[1] > x[0]).length;
 function settleRetired(p, part) { if (TN_V2_AB.has(p.marketKey)) {
   const S = part && Array.isArray(part.sets) ? part.sets : [], bo = Number(p.bo);
   const done = (x) => !!x && ((Math.max(x[0], x[1]) === 6 && Math.min(x[0], x[1]) <= 4) || (Math.max(x[0], x[1]) === 7 && Math.min(x[0], x[1]) >= 5));
@@ -4490,7 +4565,7 @@ function settleRetired(p, part) { if (TN_V2_AB.has(p.marketKey)) {
     lo = wa - need; hi = need - wb; now = wa - wb;
   }
   const g = isFiniteVal(lo) ? gradeActual(p, lo) : null;
-  if (g && g === gradeActual(p, hi)) { p.actual = now; p.resultStatus = g; p.settledAt = Date.now(); p.settledBy = "retirement rule (handicap already decided)"; return true; }
+  if (g && g === gradeActual(p, hi)) { p.actual = now; p.score = p.marketKey === "fh" ? S[0][0] + " - " + S[0][1] : tnSetsWon(S.filter((x, i) => i < S.length - 1 || done(x))); p.resultStatus = g; p.settledAt = Date.now(); p.settledBy = "retirement rule (handicap already decided)"; return true; }
   p.resultStatus = "void"; p.actual = NaNv; p.settledAt = Date.now(); p.settledBy = "retirement: winner/handicap market voided here; check the bookmaker's own retirement rule"; return true;
 } let a, decided;
 if (p.marketKey === "ft") {
@@ -4498,7 +4573,7 @@ if (p.marketKey === "ft") {
   const done = !!s && (part.sets.length >= 2 || (w === 6 && l <= 4) || (w === 7 && (l === 5 || l === 6)));
   a = s ? s[0] + s[1] : NaNv; decided = isFiniteVal(a) && (done || a > p.line);
 } else { a = actualOf(p.marketKey, tnLivePart({ games: part.sets }, p)); decided = isFiniteVal(a) && a > p.line; }
-if (decided) { p.actual = a; p.resultStatus = gradeActual(p, a); } else { p.resultStatus = "void"; p.actual = NaNv; } p.settledAt = Date.now(); p.settledBy = "retirement rule"; return true; }
+if (decided) { p.actual = a; p.score = tnScoreOf(p.marketKey, part); p.resultStatus = gradeActual(p, a); } else { p.resultStatus = "void"; p.actual = NaNv; } p.settledAt = Date.now(); p.settledBy = "retirement rule"; return true; }
 async function srFinal(eventId) {
   const id = String(eventId).replace(/^sr:match:/, ""); if (!/^\d+$/.test(id)) return null;
   const d = await gismo("match_info/" + id, 0); const m = d && d.match; if (!m || !m.status) return null;
@@ -4514,7 +4589,7 @@ async function srFinal(eventId) {
   return { kind: "final", r: fm, name };
 }
 function applyFinal(p, f) {
-  if (p.awaitFinal) return finalizeEarly(p, tnStoppedActual(p, f.kind === "final", f.r), f.kind === "final" ? "final (Sportradar)" : "stoppage (decided bet stands)");
+  if (p.awaitFinal) return finalizeEarly(p, tnStoppedActual(p, f.kind === "final", f.r), f.kind === "final" ? "final (Sportradar)" : "stoppage (decided bet stands)", tnStoppedScore(p, f.kind === "final", f.r));
   if (f.kind === "void") { p.resultStatus = "void"; p.actual = NaNv; p.settledAt = Date.now(); p.settledBy = "Sportradar " + f.name; return true; }
   if (f.kind === "retired") return settleRetired(p, f.r);
   const ok = settlePick(p, f.r); if (ok) p.settledBy = "final (Sportradar)"; return ok;
@@ -4526,7 +4601,7 @@ async function autoSettle(force) {
   const pend = g_tracker.picks.filter((p) => (p.resultStatus === "pending" || p.awaitFinal) && p.nowOff !== true && Date.now() > p.eventDate + (force ? 30 : 60) * 60000 && Date.now() < p.eventDate + 7 * 86400000); if (!pend.length) return;
   let changed = false;
   try { const r = await fetch(TN_WORKER_URL + "/tn/picks?since=" + (Date.now() - 8 * 86400000)); const j = await r.json(); const m = new Map(((j && j.rows) || []).map((x) => [x.sig, x]));
-    pend.forEach((p) => { const x = m.get(p.signature); if (x && p.awaitFinal && x.status && x.status !== "pending" && isFiniteVal(x.actual)) { finalizeEarly(p, x.actual, "worker"); changed = true; return; } if (p.awaitFinal) return; if (tnApplyWorkerRow(p, x)) changed = true; });
+    pend.forEach((p) => { const x = m.get(p.signature); if (x && p.awaitFinal && x.status && x.status !== "pending" && isFiniteVal(x.actual)) { finalizeEarly(p, x.actual, "worker", x.score); changed = true; return; } if (p.awaitFinal) return; if (tnApplyWorkerRow(p, x)) changed = true; });
   } catch (e) { reportSoftFailure("worker-settle", e); }
   /* LOCKED NOTE #36: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   await window.engineRaid.each(pend.filter((x) => x.resultStatus === "pending" || x.awaitFinal), 6, async (p) => {
@@ -4537,7 +4612,7 @@ async function autoSettle(force) {
       for (let page = 1; page <= 20 && !found; page++) {
         const day = await sportyTN("results?start=" + (p.eventDate - 60 * 60000) + "&end=" + (p.eventDate + 24 * 3600000) + "&page=" + page, 120000);
         (day.tournaments || []).forEach((t) => (t.events || []).forEach((e) => { if (e.eventId !== p.eventId) return; found = true; const st = String(e.matchStatus || "");
-          if (p.awaitFinal) { const fin = /cancel|walkover|forfeit|no contest|abandon|postpon|retired|defaulted/i.test(st) ? partialScore(e) : fromSporty(e); if (fin) { finalizeEarly(p, tnStoppedActual(p, st === "Ended", fin), /retired|defaulted|abandon|cancel/i.test(st) ? "stoppage (decided bet stands)" : "final"); changed = true; } }
+          if (p.awaitFinal) { const fin = /cancel|walkover|forfeit|no contest|abandon|postpon|retired|defaulted/i.test(st) ? partialScore(e) : fromSporty(e); if (fin) { finalizeEarly(p, tnStoppedActual(p, st === "Ended", fin), /retired|defaulted|abandon|cancel/i.test(st) ? "stoppage (decided bet stands)" : "final", tnStoppedScore(p, st === "Ended", fin)); changed = true; } }
           else if (/cancel|walkover|forfeit|no contest|abandon|postpon/i.test(st)) { p.resultStatus = "void"; p.actual = NaNv; p.voidReason = st || "cancelled"; p.settledAt = Date.now(); p.settledBy = "SportyBet void"; changed = true; }
           else if (/retired|defaulted/i.test(st)) { settleRetired(p, partialScore(e)); changed = true; }
           else { const r = fromSporty(e); if (r && settlePick(p, r)) { p.settledBy = "final (SportyBet)"; changed = true; } else engineDebug("auto-settle: no valid final score yet for " + p.eventId + " — left pending"); } }));
@@ -4573,17 +4648,18 @@ function tnLivePart(info, p) {
   return { total: g.reduce((s, x) => s + x[0] + x[1], 0), gA: g.reduce((s, x) => s + x[0], 0), gB: g.reduce((s, x) => s + x[1], 0), nsets: (info.games || []).length };
 }
 /* a stopped match: points of an unfinished match tie-break are not games (the same count as settleRetired) */
+function tnStoppedScore(p, whole, r) { return !whole && r && /^(tg|pa|pb|gh)$/.test(p.marketKey) ? tnScoreOf(p.marketKey, tnLivePart({ games: r.sets }, p)) : tnScoreOf(p.marketKey, r); }
 function tnStoppedActual(p, whole, r) { return !whole && r && /^(tg|pa|pb)$/.test(p.marketKey) ? actualOf(p.marketKey, tnLivePart({ games: r.sets }, p)) : actualOf(p.marketKey, r); }
 /* Design: a bet that was decided while the match ran is checked against the final score, and corrected when the live score was wrong. A match that was stopped keeps
    the win only when the line really was passed. */
-function finalizeEarly(p, actual, how) {
+function finalizeEarly(p, actual, how, score) {
   const g = isFiniteVal(actual) ? gradeActual(p, Number(actual)) : null, was = p.resultStatus;
   if (g && g !== was) {
-    if (/^stoppage/.test(String(how))) { p.resultStatus = "void"; p.actual = NaNv; p.awaitFinal = false; p.finalAt = p.settledAt = Date.now(); p.finalBy = p.settledBy = "stoppage: the line was not passed"; p.synced = false; return true; }
+    if (/^stoppage/.test(String(how))) { p.resultStatus = "void"; p.actual = NaNv; p.awaitFinal = false; p.finalAt = p.settledAt = Date.now(); p.finalBy = p.settledBy = "stoppage: the line was not passed"; delete p.score; p.synced = false; return true; }
     p.resultStatus = g; p.settledAt = Date.now(); p.settledBy = "final (live score was wrong)"; p.synced = false;
     trackerDebug("early result corrected by the final", { eventId: p.eventId, market: p.marketKey, was, now: g, actual });
   }
-  if (isFiniteVal(actual) && (TN_V2_AB.has(p.marketKey) || Number(actual) >= 0 && ((p.marketKey === "pa" || p.marketKey === "pb") || Number(actual) > 0))) p.actual = Number(actual); p.awaitFinal = false; p.finalAt = Date.now(); p.finalBy = how; return true; }
+  if (isFiniteVal(actual) && (TN_V2_AB.has(p.marketKey) || Number(actual) >= 0 && ((p.marketKey === "pa" || p.marketKey === "pb") || Number(actual) > 0))) p.actual = Number(actual); if (tnScoreOk(score)) p.score = score; else if (p.score) p.score = p.score.replace(" so far", ""); p.awaitFinal = false; p.finalAt = Date.now(); p.finalBy = how; return true; }
 /* LOCKED NOTE #47: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 /* Design: what a running match says about a bet already: { st: "" while it is open, now: the count or margin so far, past: the line was passed, firm: the next set is on }.
    Games only go up, so a passed line is decided for OVER and for UNDER; the first set's bets are decided when that set is over; a set handicap when neither the best nor the worst
@@ -4592,14 +4668,14 @@ function tnCountNow(p, info) {
   if (!p || !info || !Array.isArray(info.games) || !info.games.length || p.nowOff === true || /interrupt|suspend|delay|postpon|cancel|abandon|retire|walkover|defaulted/i.test(String(info.statusName || ""))) return null;
   const S = info.games, k = p.marketKey, fin = (x) => isFiniteVal(x) && Number.isInteger(Number(x)) && Number(x) >= 0; if (!S.every((x) => Array.isArray(x) && fin(x[0]) && fin(x[1])) || !isFiniteVal(p.line)) return null;
   const done = (x) => !!x && ((Math.max(x[0], x[1]) === 6 && Math.min(x[0], x[1]) <= 4) || (Math.max(x[0], x[1]) === 7 && Math.min(x[0], x[1]) >= 5 && Math.min(x[0], x[1]) <= 6)), begun = (x) => !!x && x[0] + x[1] > 0;
-  if (k === "tg" || k === "pa" || k === "pb") { const n = actualOf(k, tnLivePart(info, p)); return isFiniteVal(n) ? { st: window.Decided.grade(p.side, p.line, Number(n), false), now: Number(n), past: true, firm: false } : null; }
-  if (k === "ft") { const n = S[0][0] + S[0][1], over = done(S[0]); return S.length > 1 && !over ? null : { st: window.Decided.grade(p.side, p.line, n, over), now: n, past: n > Number(p.line), firm: over && begun(S[1]) }; }
-  if (k === "fh") return done(S[0]) ? { st: gradeActual(p, S[0][0] - S[0][1]) || "", now: S[0][0] - S[0][1], past: false, firm: begun(S[1]) } : S.length > 1 ? null : { st: "", now: S[0][0] - S[0][1], past: false, firm: false };
+  if (k === "tg" || k === "pa" || k === "pb") { const part = tnLivePart(info, p), n = actualOf(k, part); return isFiniteVal(n) ? { st: window.Decided.grade(p.side, p.line, Number(n), false), now: Number(n), text: tnScoreOf(k, part) + " so far", past: true, firm: false } : null; }
+  if (k === "ft") { const n = S[0][0] + S[0][1], over = done(S[0]); return S.length > 1 && !over ? null : { st: window.Decided.grade(p.side, p.line, n, over), now: n, text: S[0][0] + " - " + S[0][1] + (over ? "" : " so far"), past: n > Number(p.line), firm: over && begun(S[1]) }; }
+  if (k === "fh") return done(S[0]) ? { st: gradeActual(p, S[0][0] - S[0][1]) || "", now: S[0][0] - S[0][1], text: S[0][0] + " - " + S[0][1], past: false, firm: begun(S[1]) } : S.length > 1 ? null : { st: "", now: S[0][0] - S[0][1], past: false, firm: false };
   if (k === "sh" && (Number(p.bo) === 3 || Number(p.bo) === 5)) {
     const need = (Number(p.bo) + 1) / 2, full = S.filter(done), wa = full.filter((x) => x[0] > x[1]).length, wb = full.length - wa;
     if (S.slice(0, -1).some((x) => !done(x)) || wa >= need || wb >= need || (info.sets && (info.sets[0] !== wa || info.sets[1] !== wb))) return null;
     const lo = gradeActual(p, wa - need), hi = gradeActual(p, need - wb);
-    return { st: lo && lo === hi && lo !== "push" ? lo : "", now: wa - wb, past: false, firm: full.length < S.length && begun(S[S.length - 1]), sets: full };
+    return { st: lo && lo === hi && lo !== "push" ? lo : "", now: wa - wb, text: wa + " - " + wb, past: false, firm: full.length < S.length && begun(S[S.length - 1]), sets: full };
   }
   return null;
 }
@@ -4609,15 +4685,15 @@ function tnSettleLiveDecided(p, info) {
   const D = window.Decided, c = tnCountNow(p, info), key = [p.eventId, p.marketKey, p.line, p.side].join("|"); if (!c) return false;
   if (p.awaitFinal) {
     if (p.resultStatus !== "win" && p.resultStatus !== "loss" && p.resultStatus !== "push") return false;
-    if (c.st === p.resultStatus) { D.forget("back|" + key); if (c.now === p.actual || (c.past && c.now < p.actual)) return false; p.actual = c.now; return true; }
+    if (c.st === p.resultStatus) { D.forget("back|" + key); if (c.now === p.actual || (c.past && c.now < p.actual)) return false; p.actual = c.now; p.score = c.text; return true; }
     if (!D.sure("back|" + key, "wrong", 0)) return false;
     D.forget("back|" + key); D.forget(key); trackerDebug("early result taken back: the score of the running match changed", { eventId: p.eventId, market: p.marketKey, was: p.resultStatus });
-    p.resultStatus = "pending"; p.actual = NaNv; delete p.settledAt; delete p.settledBy; p.awaitFinal = false; return true;
+    p.resultStatus = "pending"; p.actual = NaNv; delete p.score; delete p.settledAt; delete p.settledBy; p.awaitFinal = false; return true;
   }
   if (p.resultStatus !== "pending") return false;
   if (!c.st) { D.forget(key); return false; }
   if (!c.firm && !D.sure(key, c.past ? "past" : "over " + JSON.stringify(c.sets || info.games[0]), c.past ? c.now : 0)) return false;
-  p.resultStatus = c.st; p.actual = c.now; p.settledAt = Date.now(); p.settledBy = c.past ? "live (line passed)" : p.marketKey === "sh" ? "live (set handicap decided)" : "live (1st set over)"; p.awaitFinal = true; return true;
+  p.resultStatus = c.st; p.actual = c.now; p.score = c.text; p.settledAt = Date.now(); p.settledBy = c.past ? "live (line passed)" : p.marketKey === "sh" ? "live (set handicap decided)" : "live (1st set over)"; p.awaitFinal = true; return true;
 }
 async function _pollLiveGameClocksImpl() {
   if (_liveClockPollInFlight) return; _liveClockPollInFlight = true;
@@ -4705,9 +4781,9 @@ async function pullWorkerPicks() {
       if (!x || typeof x !== "object") return;
       if (tnIsTombed(x.sig, x.p && x.p.createdAt) || (x.p && tnIsTombed(x.p.signature, x.p.createdAt))) { blocked++; return; }
       const ex = have.get(x.sig);
-      if (ex) { if (ex.awaitFinal && x.status && x.status !== "pending" && isFiniteVal(x.actual)) { finalizeEarly(ex, x.actual, "worker"); upd++; return; } if (tnOnePick.take(ex, x.p)) upd++; if (ex.resultStatus === "pending" && tnApplyWorkerRow(ex, x, x.settled)) { upd++; } return; }
-      if (!x.p || typeof x.p.signature !== "string") return; const own = Object.assign({}, x.p); if (!tnIsSettledStatus(x.status)) ["settledAt", "settledBy", "awaitFinal", "finalAt", "finalBy", "manual", "manualScore", "voidReason", "actualScore"].forEach((k) => { delete own[k]; });
-      g_tracker.picks.push(Object.assign(own, { resultStatus: x.status || "pending", actual: isFiniteVal(x.actual) ? x.actual : NaNv, synced: true }, tnIsSettledStatus(x.status) && Number(x.settled) > 0 ? { settledAt: Number(x.settled) } : {})); added++;
+      if (ex) { if (ex.awaitFinal && x.status && x.status !== "pending" && isFiniteVal(x.actual)) { finalizeEarly(ex, x.actual, "worker", x.score); upd++; return; } if (tnOnePick.take(ex, x.p)) upd++; if (ex.resultStatus === "pending" && tnApplyWorkerRow(ex, x, x.settled)) { upd++; } return; }
+      if (!x.p || typeof x.p.signature !== "string") return; const own = Object.assign({}, x.p); if (!tnIsSettledStatus(x.status)) ["settledAt", "settledBy", "awaitFinal", "finalAt", "finalBy", "manual", "manualScore", "voidReason", "actualScore", "score"].forEach((k) => { delete own[k]; });
+      g_tracker.picks.push(Object.assign(own, { resultStatus: x.status || "pending", actual: isFiniteVal(x.actual) ? x.actual : NaNv, synced: true }, tnScoreOk(x.score) ? { score: x.score } : {}, tnIsSettledStatus(x.status) && Number(x.settled) > 0 ? { settledAt: Number(x.settled) } : {})); added++;
     });
     if (full) {
       const bet = (q) => [q.eventId, q.marketKey, String(q.side || "").toLowerCase(), Number(q.line)].join("|"), sigs = new Set(), bets = new Set();
@@ -4728,7 +4804,7 @@ const AFDB = (function () {
   const ICONS = { BOOT:"⚙️", NET:"🌐", FETCH:"📡", FILL:"✏️", PICK:"📌", H2H:"🔄", SUCCESS:"✅", WARN:"⚠️", ERROR:"❌", INFO:"ℹ️", ENGINE:"⚙️", TRACKER:"📊", VERDICT:"🏆" };
   const esc = (v) => escapeHtml(v == null ? "" : String(v));
   function log(level, section, msg, data) {
-    const entry = { ts: new Date().toLocaleTimeString([], { hour12: true }), level: LEVELS[level] ? level : "INFO", section: section || "CORE", msg: String(msg || ""), data: data !== undefined ? data : null };
+    const entry = { ts: new Date().toLocaleTimeString("en-US"), level: LEVELS[level] ? level : "INFO", section: section || "CORE", msg: String(msg || ""), data: data !== undefined ? data : null };
     _log.unshift(entry); if (_log.length > LOG_LIMIT) _log.length = LOG_LIMIT; if (_isOpen) _render();
   }
   function clear() { _log = []; _render(); }
@@ -4863,7 +4939,7 @@ const AFDB = (function () {
       if (!ok) warnings++;
     } catch (e) { if (timer) clearTimeout(timer); log("WARN", "WORKER", "Health endpoint unavailable during diagnostic sweep.", { error: String(e && e.message || e) }); warnings++; }
 
-    const verdict = { ts: new Date().toLocaleTimeString([], { hour12: true }), level: suspects ? "ERROR" : warnings ? "WARN" : "VERDICT", section: "DIAGNOSTIC SWEEP", msg: suspects ? "Sweep complete. " + suspects + " blocking issue(s) need review." : warnings ? "Sweep complete. No structural blocker found; " + warnings + " warning(s) need attention." : "Sweep complete. No blocking issue found by these checks.", data: { picks: picks.length, pending: picks.filter((p) => String(p.resultStatus || "pending").toLowerCase() === "pending").length, issues: suspects, warnings } };
+    const verdict = { ts: new Date().toLocaleTimeString("en-US"), level: suspects ? "ERROR" : warnings ? "WARN" : "VERDICT", section: "DIAGNOSTIC SWEEP", msg: suspects ? "Sweep complete. " + suspects + " blocking issue(s) need review." : warnings ? "Sweep complete. No structural blocker found; " + warnings + " warning(s) need attention." : "Sweep complete. No blocking issue found by these checks.", data: { picks: picks.length, pending: picks.filter((p) => String(p.resultStatus || "pending").toLowerCase() === "pending").length, issues: suspects, warnings } };
     _log.unshift(verdict); if (_log.length > LOG_LIMIT) _log.length = LOG_LIMIT; if (_isOpen) _render();
     return verdict.data;
   }
@@ -4896,6 +4972,10 @@ function _table(head, rows, empty, cols) { return `<div class="table-wrap tracke
 function _card(title, meta, body) { return `<div class="tracker-analytics-card"><div class="tracker-analytics-card-head"><div class="tracker-analytics-card-title">${title}</div><div class="tracker-analytics-card-meta">${meta}</div></div><div class="tracker-analytics-card-body">${body}</div></div>`; }
 const _wlHead = '<th class="num">Settled</th><th class="num">Wins</th><th class="num">Losses</th><th class="num">Pushes</th><th class="rate">Win rate</th>';
 const _wlRow = (r) => `<tr><td>${escapeHtml(r.label)}</td><td class="num">${r.settled}</td><td class="num">${r.wins}</td><td class="num">${r.losses}</td><td class="num">${r.pushes}</td><td class="rate">${formatPctTN(r.winPct)}</td></tr>`;
+/* the tables by league and by player, and the word beside a player, as in basketball */
+const _wlpHead = _wlHead.replace('<th class="num">Settled</th>', "");
+const _wlpRow = (r, word) => `<tr><td>${escapeHtml(r.label)}</td><td class="num">${r.wins}</td><td class="num">${r.losses}</td><td class="num">${r.pushes}</td><td class="rate">${formatPctTN(r.winPct)}</td>${word ? `<td>${word}</td>` : ""}</tr>`;
+const _teamStatus = (r) => (r.settled < 2 ? "Building" : r.winPct >= 70 ? "Strong" : !(r.winPct > 50) ? "Watch" : "Steady");
 function reportHtml() {
   const all = g_tracker.picks, settledAll = all.filter((p) => ["win", "loss", "push"].includes(p.resultStatus)), at = _rec(settledAll);
   const cur = settledAll.filter((p) => p.build === TN_BUILD && p.resultStatus !== "push"), curRec = _rec(cur), active = all.filter((p) => p.resultStatus === "pending").length;
@@ -4912,7 +4992,7 @@ function reportHtml() {
   const pl = _groupRows(settledAll.flatMap((p) => [Object.assign({}, p, { _pl: p.homeTeam }), Object.assign({}, p, { _pl: p.awayTeam })]), (p) => p._pl).slice(0, 40);
   const ge = settledAll.slice().sort((a, b) => (b.eventDate || 0) - (a.eventDate || 0)).slice(0, 40).map((p) => {
     const st = p.resultStatus, c = st === "win" ? "color: #3a9c35;" : st === "loss" ? "color: #c91920;" : "color: #888;";
-    return `<tr><td><strong>${escapeHtml(p.homeTeam + " vs " + p.awayTeam)}</strong><br><span style="color: var(--muted); font-size: 9px;">${escapeHtml(TN_V2_LABEL[p.marketKey] || p.market)}${isFiniteVal(p.line) ? " (Line: " + escapeHtml(String(p.line)) + ")" : ""}</span></td><td style="font-weight:bold; white-space: nowrap;">${escapeHtml(p.pick)}</td><td style="font-weight:900; text-transform:uppercase; ${c}">${escapeHtml(st)}${isFiniteVal(p.actual) ? `<br><span style="font-size:9px; color:var(--muted);">Score: ${p.actual}</span>` : ""}</td><td style="font-size: 9px; color: var(--muted); line-height: 1.4;"><strong>Edge:</strong> <span style="color:var(--text)">${isFiniteVal(p.prob) ? "win chance " + fmtPct(p.prob) : isFiniteVal(p.edge) ? (p.edge > 0 ? "+" : "") + p.edge.toFixed(1) + " games (v1)" : "—"}</span> | <strong>Grade:</strong> <span style="color:var(--text)">${escapeHtml(p.grade)}</span><br><strong>Proj:</strong> ${isFiniteVal(p.proj) ? p.proj : "—"} · best of ${escapeHtml(String(p.bo || "—"))}${isFiniteVal(p.closeOdds) ? " · close " + Number(p.closeOdds).toFixed(2) : ""}<br><strong>Settled:</strong> ${p.settledAt ? escapeHtml(fmtDT(p.settledAt)) : "—"}${p.settledBy ? " (" + escapeHtml(p.settledBy) + ")" : p.manual ? " (manual)" : ""}</td></tr>`;
+    return `<tr><td><strong>${escapeHtml(p.homeTeam + " vs " + p.awayTeam)}</strong><br><span style="color: var(--muted); font-size: 9px;">${escapeHtml(TN_V2_LABEL[p.marketKey] || p.market)}${isFiniteVal(p.line) ? " (Line: " + escapeHtml(String(p.line)) + ")" : ""}</span></td><td style="font-weight:bold;">${escapeHtml(p.pick)}</td><td style="font-weight:900; text-transform:uppercase; ${c}">${escapeHtml(st)}${tnResultText(p) ? `<br><span style="font-size:9px; color:var(--muted);">Score: ${escapeHtml(tnResultText(p))}</span>` : ""}</td><td style="font-size: 9px; color: var(--muted); line-height: 1.4;"><strong>Edge:</strong> <span style="color:var(--text)">${isFiniteVal(p.prob) ? "win chance " + fmtPct(p.prob) : isFiniteVal(p.edge) ? (p.edge > 0 ? "+" : "") + p.edge.toFixed(1) + " games (v1)" : "—"}</span> | <strong>Grade:</strong> <span style="color:var(--text)">${escapeHtml(p.grade)}</span><br><strong>Proj:</strong> ${isFiniteVal(p.proj) ? p.proj : "—"} · best of ${escapeHtml(String(p.bo || "—"))}${isFiniteVal(p.closeOdds) ? " · close " + Number(p.closeOdds).toFixed(2) : ""}<br><strong>Settled:</strong> ${p.settledAt ? escapeHtml(fmtDT(p.settledAt)) : "—"}${p.settledBy ? " (" + escapeHtml(p.settledBy) + ")" : p.manual ? " (manual)" : ""}</td></tr>`;
   }).join("");
   const body = `
       <div class="tracker-kpi-grid">
@@ -4922,35 +5002,29 @@ function reportHtml() {
         <div class="tracker-kpi-card"><div class="tracker-kpi-label">Review status</div><div class="tracker-kpi-value">${escapeHtml(status)}</div><div class="tracker-kpi-sub">${decided} decided picks · needs ${Math.round(TN_MIN_WIN * 100)}% wins · 50 to judge</div></div>
         <div class="tracker-kpi-card"><div class="tracker-kpi-label">All-time (matches Tracked Picks page)</div><div class="tracker-kpi-value">${at.settled}</div><div class="tracker-kpi-sub">${at.wins}W-${at.losses}L-${at.pushes}P • every version, incl. pushes</div></div>
       </div>
-      ${_card("Tracked-pick snapshot", test.length >= 10 ? "Most recent 30%" : "Not yet available", test.length >= 10 ? `<div class="tracker-report-subtitle">Descriptive 70/30 split of tracked outcomes only. The forward test of every prediction (picks and no-plays) is on the ⚙️ Learning page.</div><div class="tracker-kpi-grid"><div class="tracker-kpi-card"><div class="tracker-kpi-label">Test win rate</div><div class="tracker-kpi-value">${formatPctTN(testRec.winPct)}</div><div class="tracker-kpi-sub">${test.length} held-out picks</div></div><div class="tracker-kpi-card"><div class="tracker-kpi-label">Training size</div><div class="tracker-kpi-value">${cut}</div><div class="tracker-kpi-sub">Picks used to build the split</div></div></div>` : `<div class="tracker-empty-note">No 70/30 tracked-pick snapshot yet. Needs 31+ settled picks.</div>`)}
+      ${_card("Recent-picks check (last 30%)", test.length >= 10 ? "Most recent 30%" : "Not yet available", test.length >= 10 ? `<div class="tracker-report-subtitle">Descriptive 70/30 split of tracked outcomes only. The forward test of every prediction (picks and no-plays) is on the ⚙️ Learning page.</div><div class="tracker-kpi-grid"><div class="tracker-kpi-card"><div class="tracker-kpi-label">Test win rate</div><div class="tracker-kpi-value">${formatPctTN(testRec.winPct)}</div><div class="tracker-kpi-sub">${test.length} held-out picks</div></div><div class="tracker-kpi-card"><div class="tracker-kpi-label">Training size</div><div class="tracker-kpi-value">${cut}</div><div class="tracker-kpi-sub">Picks used to build the split</div></div></div>` : `<div class="tracker-empty-note">No recent-picks check yet. Needs 31+ settled picks.</div>`)}
       <div class="tracker-analytics-grid two">
         ${_card("Confidence performance", "Do higher grades actually win more?", _table("<th>Grade</th>" + _wlHead, conf.map(_wlRow).join(""), "No confidence-grade data yet.", 6))}
-        ${_card("Edge bucket performance", "Win chance minus 50%: are bigger edges stronger?", _table("<th>Edge</th>" + _wlHead, edge.map(_wlRow).join(""), "No edge data yet.", 6))}
+        ${_card("Edge bucket performance", "Win chance minus 50%: are bigger edges stronger?", _table("<th>Edge bucket</th>" + _wlHead, edge.map(_wlRow).join(""), "No edge data yet.", 6))}
       </div>
       <div class="tracker-analytics-grid two">
         ${_card("Market win rates", "Top tracked markets", `<div class="tracker-line-list">${mk.length ? mk.map((r) => `<div class="tracker-line-row"><div class="tracker-line-top"><div class="tracker-line-name">${escapeHtml(r.label)}</div><div class="tracker-line-meta">${formatPctTN(r.winPct)}</div></div><div class="tracker-line-track"><div class="tracker-line-fill" style="width:${Math.max(6, Math.min(100, isFinite(r.winPct) ? r.winPct : 0))}%"></div></div><div class="tracker-line-meta">Wins ${r.wins} • Losses ${r.losses} • Pushes ${r.pushes}</div></div>`).join("") : '<div class="tracker-empty-note">No settled market data yet.</div>'}</div>`)}
-        ${_card("League performance", "Settled results by league", _table("<th>League</th>" + _wlHead, lg.map(_wlRow).join(""), "No settled league data yet.", 6))}
+        ${_card("League performance", "Settled results by league", _table("<th>League</th>" + _wlpHead, lg.map((r) => _wlpRow(r)).join(""), "No settled league data yet.", 5))}
       </div>
-      ${_card("Players one by one", "Player-by-player record", _table("<th>Player</th>" + _wlHead, pl.map(_wlRow).join(""), "More settled picks will make this table stronger.", 6))}
+      ${_card("Players one by one", "Player-by-player learning", _table("<th>Player</th>" + _wlpHead + "<th>Status</th>", pl.map((r) => _wlpRow(r, _teamStatus(r))).join(""), "Tracker is checking players one by one already. More settled picks will make this table stronger.", 6))}
       ${tnV2ReportCards(settledAll)}
       <div class="tracker-analytics-card" style="margin-top: 10px; border-color: #2a2a2a;"><div class="tracker-analytics-card-head" style="background: linear-gradient(90deg, #333 0%, #111 100%);"><div class="tracker-analytics-card-title" style="color: #ffd700;">👁️ GOD'S EYE: POST-MORTEM LOG</div><div class="tracker-analytics-card-meta">Match-by-match diagnostic archive</div></div><div class="tracker-analytics-card-body"><div class="table-wrap tracker-report-table-wrap"><table class="tracker-analytics-table tracker-gods-eye-table"><colgroup><col class="ge-col-matchup"><col class="ge-col-pick"><col class="ge-col-result"><col class="ge-col-context"></colgroup><thead><tr><th>Matchup & Market</th><th>Pick</th><th>Result</th><th>Context</th></tr></thead><tbody>${ge || '<tr><td colspan="4" class="note">No settled picks yet. The Eye is waiting.</td></tr>'}</tbody></table></div></div></div>`;
   return `<div class="tracker-analytics-shell"><div class="tracker-analytics-topbar"><div class="tracker-analytics-heading"><div class="tracker-analytics-kicker">Engine report</div><div class="tracker-analytics-title">Tracked results and learning</div><div class="tracker-analytics-subtitle">Pick record, feedback, and post-checkpoint suggestions live here.</div></div></div>${body}</div>`;
 }
 function _sevClass(line) { const s = String(line); return /soft-failure/i.test(s) ? "debug-warn" : /fail|error|crash|breakdown|unhandled|refused|blocked|❌/i.test(s) ? "debug-critical" : /warn|soft-failure|miss|⚠/i.test(s) ? "debug-warn" : /ok|success|filled|loaded| 200 /i.test(s) ? "debug-ok" : ""; }
 function debugHtml() {
-  const afdbLines = (typeof AFDB !== "undefined" && AFDB.logs ? AFDB.logs : []).slice(0, 100).map((e) => `<li class="${_sevClass(e.level + " " + e.msg)}">[${escapeHtml(e.ts)}] [${escapeHtml(e.level)}] [${escapeHtml(e.section)}] ${escapeHtml(e.msg)}${e.data == null ? "" : "<pre>" + escapeHtml(JSON.stringify(e.data, null, 2)) + "</pre>"}</li>`).join("");
-  const engineLines = g_engineDebugLog.slice(0, 100).map((l) => `<li class="${_sevClass(l)}">${escapeHtml(l)}</li>`).join("");
-  const trackerLines = g_trackerLog.slice(0, 100).map((l) => `<li class="${_sevClass(l)}">${escapeHtml(l)}</li>`).join("");
-  const fetchLines = g_fetchLog.slice(0, 100).map((l) => `<li class="${_sevClass(l)}">${escapeHtml(l)}</li>`).join("");
   const rule = "Pick rule: the win chance must pass the minimum edge and confidence must not be Low or Very low. " + (engineRule.hard() ? "Hard: the meetings (up to 10) and the last ten matches must each back the pick with 60%; with fewer than two meetings that decide, the form decides alone." : "Normal: the meetings and the form are only shown.");
   const notes = (AppState.fetchNotes || []).map((x) => (/^Pick rule/.test(x) ? rule : x)).map((x) => `<li>${escapeHtml(x)}</li>`).join("");
-  const card = (title, rows, empty) => `<div class="tracker-analytics-card"><div class="tracker-analytics-card-head"><div class="tracker-analytics-card-title">${title}</div></div><div class="tracker-analytics-card-body"><ul class="tracker-debug-log">${rows || `<li class="note">${empty}</li>`}</ul></div></div>`;
-  return `<div class="tracker-analytics-shell"><div class="tracker-analytics-topbar"><div class="tracker-analytics-heading"><div class="tracker-analytics-kicker">System Logs</div><div class="tracker-analytics-title">Diagnostic Stream</div><div class="tracker-analytics-subtitle">Live engine execution, network fetch, tracked-pick settlement and learner-adapter events. Use the microscope button for the full debug brain.</div></div><div class="tracker-analytics-actions"><button type="button" onclick="AFDB.open()">🔬 Open Debug Brain</button><button type="button" onclick="AFDB.runTestFetch()">🚨 Run Diagnostic Sweep</button></div></div>
-    <div class="tracker-analytics-card"><div class="tracker-analytics-card-head"><div class="tracker-analytics-card-title">📋 Last Fetch Notes</div></div><div class="tracker-analytics-card-body"><ul class="tracker-debug-log">${notes || '<li class="note">No fetch notes for the currently selected players. Fetch Stats to generate a fresh note trail.</li>'}</ul></div></div>
-    ${card("📡 Fetch & Network", fetchLines, "No fetch/network log entries.")}
-    ${card("⚙️ Engine Activity", engineLines, "No engine logs currently in memory.")}
-    ${card("📊 Tracker & Settlement", trackerLines, "No tracker logs currently in memory.")}
-    ${card("🔬 Debug Brain Events", afdbLines, "No debug-console events yet.")}</div>`;
+  const line = (l) => `<li class="${_sevClass(l)}">${escapeHtml(l)}</li>`, engineLines = notes + g_engineDebugLog.slice(0, 150).map(line).join("");
+  const netLines = g_trackerLog.concat(g_fetchLog.map((l) => l.replace(/^(\d+):(\S+) /, (_m, h, r) => "[" + (h % 12 || 12) + ":" + r + (h % 24 < 12 ? " AM] " : " PM] ")))).slice(0, 150).map(line).join("");
+  return `<div class="tracker-analytics-shell"><div class="tracker-analytics-topbar"><div class="tracker-analytics-heading"><div class="tracker-analytics-kicker">System Logs</div><div class="tracker-analytics-title">Diagnostic Stream</div><div class="tracker-analytics-subtitle">Live engine execution data and network sync events.</div></div></div>
+    <div class="tracker-analytics-card"><div class="tracker-analytics-card-head"><div class="tracker-analytics-card-title">⚙️ Engine Activity</div></div><div class="tracker-analytics-card-body"><ul class="tracker-debug-log">${engineLines || '<li class="note">No engine logs currently in memory.</li>'}</ul></div></div>
+    <div class="tracker-analytics-card"><div class="tracker-analytics-card-head"><div class="tracker-analytics-card-title">📡 Network & Tracker</div></div><div class="tracker-analytics-card-body"><ul class="tracker-debug-log">${netLines || '<li class="note">No tracker logs currently in memory.</li>'}</ul></div></div></div>`;
 }
 function healthHtml() {
   const all = g_tracker.picks, lgName = (curLeague() || {}).name || "", inLg = all.filter((p) => p.league === lgName && ["win", "loss"].includes(p.resultStatus)).sort((a, b) => (a.settledAt || 0) - (b.settledAt || 0));
@@ -4972,7 +5046,6 @@ function healthHtml() {
     ${sec("Prediction Ledger", "FORWARD TEST", (() => { const h = tnV2LedgerHealth(); return `<div class="tracker-mini-stat-grid">${ms("Predictions saved", h.saved, "one per match, all 7 markets")}${ms("Settled", h.settled, h.waiting + " waiting for a final")}${ms("History window", "last " + h.window, "a fixed number; the default model uses all stored matches")}</div>`; })())}</div>`;
 }
 function configPageHtml() { return tnV2LearningHtml(); }
-const TN_SETTLED_VISIBLE_MS = 10 * 60 * 60 * 1000;
 let g_tnRenderToken = 0; window.__tnRenderLimit = 50; window.__tnOpenSettle = {};
 const tnEnc = (s) => encodeURIComponent(String(s == null ? "" : s));
 const tnDec = (s) => { try { return decodeURIComponent(String(s || "")); } catch (_e) { return String(s || ""); } };
@@ -4996,12 +5069,8 @@ function tnSortTracked(picks) {
 }
 function tnPickVisible(p, now) {
   /* Design (owner's order of 23 Dec 2026): a pick that turned to NO PLAY leaves the table at once. It stays saved until its game starts, so it is back when its line is playable again. */
-  const st = tnStatus(p); if (st === "superseded" || p.nowOff === true) return false;
-  if (st === "pending") return true;
-  const gameTs = tnStartMs(p) || Number(p.createdAt) || 0; if (!gameTs) return false;
-  if ((now - gameTs) / 86400000 > 7) return false;
-  const settledTs = Number(p.settledAt) || Number(p.finalAt) || gameTs;
-  return now - settledTs < TN_SETTLED_VISIBLE_MS;
+  if (tnStatus(p) === "superseded" || p.nowOff === true) return false;
+  return TableView.onPage(tnStartMs(p) || Number(p.createdAt), now);
 }
 function tnRowHtml(p) {
   const st = tnStatus(p), enc = tnEnc(p.signature), isLive = tnPickLive(p);
@@ -5012,7 +5081,7 @@ function tnRowHtml(p) {
     sh = `<div class="tracker-disp-toggle" data-pid="${pId}" data-sig="${enc}" style="font-weight:900; font-size:10px; cursor:pointer; text-decoration:underline dotted #ccc; ${zombie ? "color:#ff9800;" : ""}" title="${zombie ? "Match stale - manual check needed" : isLive ? "Live match — click to settle" : "Click to settle"}">${isLive ? tnLiveBlockHtml(p) : zombie ? "STALE" : "PENDING"}</div>
         <div id="act-${pId}" style="display:none; flex-direction:column; align-items:center; gap:2px; margin-top:-2px;"><div style="font-size:8px; font-weight:900; opacity:0.6; margin-bottom:1px; color:var(--text);">SETTLE</div>${["win", "loss", "push"].map((k) => `<button class="tracker-manual-btn tracker-settle-btn" data-manual-settle="${k}" data-sig="${enc}" style="padding:0 !important; width:28px !important; min-width:28px !important; height:16px !important; min-height:16px !important; font-size:9px !important; line-height:16px !important;">${k[0].toUpperCase()}</button>`).join("")}<div class="tracker-custom-settle-btn" data-sig="${enc}" style="font-size:8px; text-decoration:underline; cursor:pointer; margin-top:8px; padding:8px 6px; font-weight:800; opacity:0.7;">CUSTOM</div></div>`;
   } else {
-    sh = `<div class="tracker-settled-edit-btn" data-sig="${enc}" style="cursor:pointer;" title="Click to edit or revert">${escapeHtml(st.toUpperCase())}</div>` + (isFiniteVal(p.actual) ? `<div class="tracker-status-score" style="font-size:9px; font-weight:800; line-height:1.15; margin-top:2px; color:inherit; opacity:0.95;">${tnV2ActualText(p)}</div>` : "");
+    sh = `<div class="tracker-settled-edit-btn" data-sig="${enc}" style="cursor:pointer;" title="Click to edit or revert">${TableView.word(p)}</div>` + TableView.scoreHtml(tnResultText(p));
   }
   return `
       <tr>
@@ -5030,8 +5099,8 @@ function renderTracker() {
   const body = document.getElementById("trackedPicksBody"), empty = document.getElementById("trackerEmpty"), panel = document.getElementById("trackerAnalyticsPanel"), sumEl = document.getElementById("trackerSummary");
   if (!body) return;
   try { tnOnePick.changed(); tnOnePick.fresh(); } catch (_op) {}
-  const all = g_tracker.picks.filter((p) => tnStatus(p) !== "superseded"), r = _rec(all), pend = all.filter((p) => tnStatus(p) === "pending" && p.nowOff !== true), live = pend.filter(tnPickLive).length;
-  sumEl.innerHTML = `<span id="trackerSummaryCounts">${live} live • ${pend.length - live} pending • ${r.wins} ${r.wins === 1 ? "win" : "wins"} • ${r.losses} ${r.losses === 1 ? "loss" : "losses"}${r.pushes ? " • " + r.pushes + (r.pushes === 1 ? " push" : " pushes") : ""}</span>` + tnV2SrcFilterHtml(all);
+  const all = g_tracker.picks.filter((p) => tnStatus(p) !== "superseded"), r = _rec(all), pend = all.filter((p) => tnStatus(p) === "pending" && p.nowOff !== true), live = pend.filter(tnPickLive).length, waiting = pend.filter((p) => !tnPickLive(p) && !tnPickVisible(p, Date.now())).length;
+  sumEl.innerHTML = `<span id="trackerSummaryCounts">${TableView.counts({ live, waiting, pending: pend.length - live - waiting, wins: r.wins, losses: r.losses, pushes: r.pushes, voids: all.filter((p) => tnStatus(p) === "void").length })}</span>` + tnV2SrcFilterHtml(all);
   tnPaintBadge(); const fill = document.getElementById("enginePerfFill"), pctEl = document.getElementById("enginePerfPct"); if (fill) fill.style.width = (isFinite(r.winPct) ? Math.round(r.winPct) : 0) + "%"; if (pctEl) pctEl.textContent = isFinite(r.winPct) ? Math.round(r.winPct) + "%" : "—"; { const bw = document.getElementById("engineHealthBatteryWrap"); if (bw) bw.style.display = r.wins + r.losses >= 10 ? "" : "none"; }
   syncTrackerModalView(); updateTrackerInsightsButton();
   if (!isTrackerPicksView()) {
@@ -5049,7 +5118,7 @@ function renderTracker() {
   const now = Date.now(), visible = all.filter((p) => tnPickVisible(p, now) && (src === "all" || (src === "auto") === !!p.auto));
   window.__tnRenderLimit = Math.max(window.__tnRenderLimit || 50, pend.length + 10);
   const sorted = tnSortTracked(visible), shown = sorted.slice(0, window.__tnRenderLimit);
-  if (!shown.length) { g_tnRenderToken++; body.innerHTML = ""; empty.style.display = "block"; empty.textContent = all.length ? "No live/recent picks in this window. Older picks are still saved — see the Engine Report." : "No tracked picks saved yet."; return; }
+  if (!shown.length) { g_tnRenderToken++; body.innerHTML = ""; empty.style.display = "block"; empty.textContent = TableView.empty(all.length, src); return; }
   empty.style.display = "none";
   const tok = ++g_tnRenderToken;
   requestAnimationFrame(() => {
@@ -5120,14 +5189,14 @@ function openManualSettle(p, desiredStatus) {
     const parsed = tnManualScoreActual(p, ia, ib, raw);
     if (!parsed.ok) { addIssue("Manual settlement refused: " + parsed.message); alert(parsed.message); return; }
     if (parsed.statusOnly === "pending") {
-      p.resultStatus = "pending"; p.actual = NaNv; delete p.settledAt; delete p.manual; delete p.manualScore; delete p.settledBy; delete p.finalAt; delete p.finalBy; p.awaitFinal = false; p.synced = false;
+      p.resultStatus = "pending"; p.actual = NaNv; delete p.score; delete p.actualScore; delete p.settledAt; delete p.manual; delete p.manualScore; delete p.settledBy; delete p.finalAt; delete p.finalBy; p.awaitFinal = false; p.synced = false;
     } else if (parsed.statusOnly === "void") {
       p.resultStatus = "void"; p.actual = NaNv; p.settledAt = Date.now(); p.manual = true; p.manualScore = null; p.settledBy = "manual"; p.awaitFinal = false; p.synced = false;
     } else {
       const status = ["WIN", "LOSS", "PUSH"].includes(raw) ? raw.toLowerCase() : "";
       const validation = tnValidateManualSettlement(p, status, parsed.actual);
       if (!validation.ok) { addIssue("Manual settlement refused: " + validation.message); alert(validation.message); return; }
-      p.actual = Number(parsed.actual); p.resultStatus = gradeActual(p, p.actual); p.settledAt = Date.now(); p.manual = true; p.manualScore = { playerA: parsed.a, playerB: parsed.b, unit: isSets ? "sets" : "games", source: parsed.source }; p.settledBy = "manual"; p.awaitFinal = false; p.synced = false;
+      p.actual = Number(parsed.actual); p.resultStatus = gradeActual(p, p.actual); p.settledAt = Date.now(); p.manual = true; p.manualScore = { playerA: parsed.a, playerB: parsed.b, unit: isSets ? "sets" : "games", source: parsed.source }; delete p.actualScore; if (Number.isSafeInteger(parsed.a) && Number.isSafeInteger(parsed.b)) p.score = parsed.a + " - " + parsed.b; else delete p.score; p.settledBy = "manual"; p.awaitFinal = false; p.synced = false;
     }
     trackerDebug("manual settlement saved", { signature: p.signature, status: p.resultStatus, actual: isFiniteVal(p.actual) ? p.actual : null, market: p.marketKey, score: p.manualScore || null });
     trackerSave(); renderTracker(); syncPicksToWorker(); close();
@@ -6261,19 +6330,19 @@ function tnV2RenderRows(table, rows, lg, nameA, nameB, model, showOnly) {
     const e = p.eval, tr = table.insertRow(), isNo = p.pick === "NO PLAY"; p.isLock = p === lock;
     const k = p.marketKey, hcp = k === "gh" || k === "sh" || k === "fh";
     const name = k === "pa" ? sA + " Games" : k === "pb" ? sB + " Games" : TN_V2_SHORT[k] || p.name;
-    const pr = Number(e.projection);
-    const proj = !Number.isFinite(pr) ? "NaN" : hcp ? (pr === 0 ? "Even" : pr > 0 ? sA : sB) : tnV2F1(pr);
-    const ed = Number(p.edge);
-    const edge = !Number.isFinite(ed) ? "NaN" : (ed > 0 ? "+" : "") + ed.toFixed(1);
+    const pr = Number(e.projection), ed = Number(p.edge);
+    /* tennis has no home side: a handicap names the player it is played on */
+    const proj = !Number.isFinite(pr) ? "NaN" : hcp ? (isNo ? (ed ? "(" + (ed > 0 ? sA : sB) + ")" : "NaN") : p.side === "B" ? sB : sA) : TableView.num(pr);
+    const edge = TableView.edge(ed);
     const g = isNo ? "" : String(p.grade || "");
     [name, proj, edge].forEach((t) => { const td = document.createElement("td"); td.textContent = t; tr.appendChild(td); });
     const tdG = document.createElement("td"); tdG.textContent = /^[ABC]$/.test(g) ? g : "NaN"; tdG.className = /^[ABC]$/.test(g) ? "conf-" + g.toLowerCase() : "conf-none"; tr.appendChild(tdG);
     const td = document.createElement("td"); td.style.whiteSpace = "nowrap"; td.style.fontSize = "11px";
-    td.className = isNo ? "pred-noplay" : (p.side === "UNDER" || p.side === "B") ? "pred-under" : "pred-over";
-    const sp = document.createElement("span"); sp.style.cursor = "pointer";
+    td.className = isNo ? "pred-noplay" : p.side === "A" ? "pred-home" : p.side === "B" ? "pred-away" : p.side === "UNDER" ? "pred-under" : "pred-over"; if (isNo) td.style.opacity = "0.85";
+    const wrap = document.createElement("div"); wrap.style.display = "inline-block"; const sp = document.createElement("span");
     sp.textContent = isNo ? "NO PLAY ⓘ" : p.pick; if (p.isLock && !isNo) { sp.appendChild(document.createTextNode(" ")); const l = document.createElement("span"); l.className = "lock"; l.textContent = "🔒"; sp.appendChild(l); }
-    const det = tnV2Explain(p, model); sp.addEventListener("click", (ev) => { ev.stopPropagation(); det.open = !det.open; });
-    td.appendChild(sp); td.appendChild(det); td.title = p.reason; tr.appendChild(td);
+    const det = tnV2Explain(p, model); TableView.toggle(sp, det);
+    wrap.appendChild(sp); wrap.appendChild(det); td.appendChild(wrap); td.title = p.reason; tr.appendChild(td);
     if (!isNo) toTrack.push(p);
   });
   if (showOnly) return;
@@ -6284,18 +6353,14 @@ function tnV2Explain(p, m) {
   /* Design: "Why this pick" shows only the grade, the H2H check, projection vs edge, and Required. */
   const d = document.createElement("details"); d.className = "why-pick-details"; const s = document.createElement("summary"); s.style.display = "none"; d.appendChild(s);
   const ul = document.createElement("ul"); ul.className = "why-pick-list";
-  const isNo = p.pick === "NO PLAY", facts = [];
-  const why1 = String(p.reason || "").split(/(?<=[.])\s+(?=[A-Z])/)[0].trim();
-  if (p.isLock && p.lockWhy && !isNo) facts.push(p.lockWhy);
-  facts.push("Grade: " + (isNo ? "NO PLAY" + (why1 ? " — " + why1.replace(/\.$/, "") : "") : (/^[ABC]$/.test(String(p.grade)) ? p.grade : "—")));
-  const q = p.h2hQ;
-  facts.push("H2H check: " + (!q ? "not checked" : q.status === "GAP" ? "the list of past meetings did not load, no pick" : q.status === "UNAVAILABLE" ? "no meetings to check, the form decides alone" : q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needed " + q.required + ")" : "") + " — " + (q.status === "PASS" ? "passed" : "failed")));
-  if (q && q.form && q.form.text) facts.push("Form check: last ten matches, " + q.form.text.replace(/Team /g, "Player ") + " — " + (q.form.status === "PASS" ? "passed" : "failed"));
-  const pr = Number(p.eval && p.eval.projection), ed = Number(p.edge), ab = p.marketKey === "gh" || p.marketKey === "sh" || p.marketKey === "fh", ln = Number(p.line);
-  if (Number.isFinite(pr)) facts.push(ab ? "Projected margin " + (AppState.nameA || "Player A") + " " + (pr > 0 ? "+" : "") + pr.toFixed(1) + (p.line !== null && Number.isFinite(ln) ? " vs line " + (ln > 0 ? "+" : "") + ln : "") + (Number.isFinite(ed) ? " · edge " + (ed > 0 ? "+" : "") + ed.toFixed(1) + " games" : "")
-    : "Projection " + pr.toFixed(1) + (p.line !== null && Number.isFinite(ln) ? " vs line " + ln : "") + (Number.isFinite(ed) ? " · edge " + (ed > 0 ? "+" : "") + ed.toFixed(1) + " games" : ""));
-  facts.push("Required: edge " + ((Number.isFinite(Number(p.minEdge)) ? Number(p.minEdge) : TN_V2.minEdge) * 100).toFixed(1) + " pts over 50%" + (Number.isFinite(Number(p.diff)) ? " (this pick " + (Number(p.diff) * 100).toFixed(1) + " pts)" : ""));
-  if (!window.TN_SHADOW && AppState.fixture && AppState.fixture.eventId) { let ln = ""; try { ln = tnOnePick.boxLine(p, [AppState.fixture.eventId]); } catch (_ln) {} if (ln) facts.push(ln); }
+  const isNo = p.pick === "NO PLAY", more = [], q = p.h2hQ, A = AppState.nameA || "Player A", B = AppState.nameB || "Player B";
+  const pr = Number(p.eval && p.eval.projection), ed = Number(p.edge), ab = p.marketKey === "gh" || p.marketKey === "sh" || p.marketKey === "fh", ln = p.line === null || p.line === undefined || p.line === "" ? NaNv : Number(p.line);
+  const need = Number.isFinite(Number(p.minEdge)) ? Number(p.minEdge) : TN_V2.minEdge;
+  if (!window.TN_SHADOW && AppState.fixture && AppState.fixture.eventId) { let l1 = ""; try { l1 = tnOnePick.boxLine(p, [AppState.fixture.eventId]); } catch (_ln) {} if (l1) more.push(l1); }
+  const facts = TableView.why({ lockWhy: p.isLock && !isNo ? p.lockWhy : "", grade: isNo ? "" : p.grade || "—", noPlay: p.reason, chance: p.pSide,
+    h2h: !q ? "OFF" : q.status === "GAP" ? "GAP" : q.status === "UNAVAILABLE" ? "NONE" : { hits: q.hits, used: q.decided, need: q.required, result: q.status === "PASS" ? "passed" : "failed" }, form: q && q.form && q.form.text ? { text: q.form.text.replace(/Team /g, "Player "), status: q.form.status } : null, games: "matches",
+    projection: !Number.isFinite(pr) ? "" : ab ? TableView.margin(pr, A, B) : TableView.num(pr), line: !Number.isFinite(ln) ? "" : ab ? TableView.hcpPick(p.side === "B" || !p.side && ed < 0 ? "away" : "home", A, B, ln) : String(ln), edge: TableView.edge(ed), unit: p.marketKey === "sh" ? " sets" : " games",
+    required: "win chance " + ((0.5 + need) * 100).toFixed(1) + "%" + (Number.isFinite(Number(p.pSide)) && Number(p.pSide) > 0 ? " (this pick " + (Number(p.pSide) * 100).toFixed(1) + "%)" : ""), more });
   facts.forEach((t) => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
   const b = document.createElement("div"); b.className = "why-pick-body"; b.appendChild(ul); d.appendChild(b); return d;
 }
@@ -6724,15 +6789,15 @@ function tnV2SyncText() {
   const x = window.__tnV2LedgerSync; if (!x) return "Worker sync: not run yet.";
   return "Worker sync " + fmtDT(x.at) + ": " + (x.err ? "error (" + tnV2Esc(x.err) + ")" : `${x.pushed} sent, ${x.results} results and ${x.pulled} new rows received`) + ".";
 }
-function tnV2ActualText(p) {
-  const a = Number(p.actual), k = p.marketKey; if (!Number.isFinite(a)) return "";
-  if (k === "sh") return (a > 0 ? "+" : "") + a + " sets (A)";
-  if (k === "gh" || k === "fh") return (a > 0 ? "+" : "") + a + " games (A)";
-  return a + " games";
+/* what stands under WIN or LOSS; a pick settled before the score was kept shows its number or the margin */
+function tnResultText(p) {
+  if (!p || /^(void|pending)$/.test(String(p.resultStatus || "pending").toLowerCase())) return ""; if (p.score) return TableView.score(p.score);
+  const a = Number(p.actual), k = p.marketKey; if (!isFiniteVal(p.actual)) return "";
+  return k !== "sh" && k !== "gh" && k !== "fh" ? String(a) : a === 0 ? "level" : ((a > 0 ? p.homeTeam : p.awayTeam) || "Player") + " by " + Math.abs(a);
 }
 function tnV2SrcFilterHtml(all) {
   const src = window.__tnTrkSrc || "all";
-  const b = (k, t) => `<button type="button" data-tn-src="${k}" style="font-size:11px;font-weight:800;padding:3px 10px;border-radius:12px;border:1px solid var(--muted);cursor:pointer;${src === k ? "background:var(--tracker-strong, #333);color:#fff;" : "background:transparent;color:inherit;"}">${t}</button>`;
+  const b = (k, t) => `<button type="button" data-tn-src="${k}" style="font-size:11px;font-weight:800;padding:3px 10px;border-radius:12px;border:1px solid var(--muted);cursor:pointer;${src === k ? "background:var(--tracker-strong, #333);color:var(--panel, #fff);" : "background:transparent;color:inherit;"}">${t}</button>`;
   return `<div id="bbAutoFilterBar" style="display:flex;gap:6px;margin:6px 0 2px;flex-wrap:wrap;">${b("all", "All")}${b("my", "My picks")}${b("auto", "Auto")}</div>`;
 }
 if (typeof document !== "undefined") document.addEventListener("click", (e) => { const t = e.target && e.target.closest && e.target.closest("[data-tn-src]"); if (!t) return; window.__tnTrkSrc = t.getAttribute("data-tn-src"); try { renderTracker(); } catch (_e) {} });
@@ -9424,14 +9489,14 @@ html.v4-flow #v4TopStrip{display:block}
   if (typeof window.installResultsView !== "function") return;
   /* Design: Results read "label : value". */
   function actualText(p, A, B) {
-    var a = Number(p.actual), k = String(p.marketKey || ""), sc = p.actualScore ? String(p.actualScore) : "";
+    var a = Number(p.actual), k = String(p.marketKey || ""), sc = p.actualScore ? String(p.actualScore) : p.score ? TableView.score(p.score) : "";
     if (p.actual == null || p.actual === "" || !Number.isFinite(a)) return sc;
     var br = sc ? " (" + sc + ")" : "";
     if (k === "pa") return A + " games : " + a + br;
     if (k === "pb") return B + " games : " + a + br;
     if (k === "gh" || k === "fh" || k === "sh") {
       var unit = k === "sh" ? " sets" : " games", what = k === "fh" ? " in set 1" : "";
-      return (a === 0 ? "Level" + what : (a > 0 ? A : B) + " won by " + Math.abs(a) + unit + what) + " : " + (sc || (a > 0 ? "+" : "") + a);
+      return (a === 0 ? "Level" + what : (a > 0 ? A : B) + " won by " + Math.abs(a) + unit + what) + " : " + (TableView.score(p.score) || sc || (a > 0 ? "+" : "") + a);
     }
     if (k === "ft") return "Set 1 games : " + a + br;
     if (k === "ts") return "Total sets : " + a + br;
