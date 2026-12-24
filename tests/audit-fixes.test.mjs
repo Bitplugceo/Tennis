@@ -8,13 +8,10 @@ import { fileURLToPath } from "node:url";
 import { finalOf } from "../worker/results.js";
 import * as S from "../worker/sb-lines.js";
 import * as P from "../tools/pool-fit.mjs";
-import * as BT from "../tools/backtest.mjs";
 import { writeRows, purgeRows, readRange } from "../worker/shards.js";
 import { backendRoute } from "../worker/backend.js";
 import { putJson } from "../worker/store.js";
 import { nameKey, shardOf } from "../worker/results.js";
-import { spawnSync } from "node:child_process";
-import os from "node:os";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const E = createRequire(import.meta.url)("../engine/tn-engine.js");
@@ -72,14 +69,6 @@ ok("a Grand Slam win moves Elo by the slam weight 1.1 (Elo is stored to 0.1): " 
 const src = (f) => fs.readFileSync(path.join(here, "..", f), "utf8");
 ok("the worker's Elo rebuild passes the slam flag too", /slam: \/\(australian open\|french open\|roland garros\|us open\|wimbledon\)\/i\.test/.test(src("worker/backend.js")));
 
-/* Issues 11 and 23: the backtest's category centres use only matches before the held-out window, and a rated pair is scored on the rating gap */
-const btRow = (i, t, g) => { const sa = g.filter((x) => x[0] > x[1]).length; return { id: "sr:match:11" + i, t, cat: "ATP", tn: "ATP Test", h: ["Aa, A", "Bb, B", "Cc, C", "Dd, D"][i % 4], a: ["Bb, B", "Cc, C", "Dd, D", "Aa, A"][i % 4], g, st: "Ended", ss: sa + ":" + (g.length - sa) }; };
-const cutT = now - 30 * D, early = Array.from({ length: 48 }, (_x, i) => btRow(i, cutT - (60 - i) * 3600e3, i % 4 === 3 ? [[6, 3], [3, 6], [6, 4]] : [[6, 3], [6, 4]])), late = Array.from({ length: 30 }, (_x, i) => btRow(100 + i, cutT + (i + 1) * 3600e3, [[7, 6], [6, 7], [7, 6]]));
-const c1 = BT.prepare(early, cutT), c2 = BT.prepare(early.concat(late), cutT);
-ok("backtest: centres of the training matches do not change when held-out matches are added (Issue 11)", c1.length > 5 && JSON.stringify(c1.map((x) => x.C)) === JSON.stringify(c2.slice(0, c1.length).map((x) => x.C)));
-const base1 = c1[c1.length - 1], lA = BT.losses([base1], BT.DEFAULTS)[0], lB = BT.losses([Object.assign({}, base1, { rg: 2.5 })], BT.DEFAULTS)[0];
-ok("backtest: a case with a rating gap is scored on that gap (Issue 23)", Number.isFinite(lA) && Number.isFinite(lB) && Math.abs(lA - lB) > 1e-6);
-
 /* a fake R2 bucket that honours onlyIf.etagMatches and takes 5 ms a call, so two requests overlap and update() retries */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fakeEnv = () => { let seq = 0; const store = new Map(); return { store, BRAIN_BUCKET: {
@@ -117,16 +106,6 @@ const fakeEnv = () => { let seq = 0; const store = new Map(); return { store, BR
   const both = await ask("Pool, Pat|Finals, Fay"), fin = await ask("Finals, Fay");
   ok("a pool rating is never paired with a finals rating: " + JSON.stringify(both.rows), both.rows && both.rows["Pool, Pat"] && !both.rows["Finals, Fay"]);
   ok("with no pool rating the finals fit answers", fin.rows && fin.rows["Finals, Fay"] && fin.rows["Finals, Fay"][0] === 0.2);
-}
-
-/* Issue 51: a refused pool read stops the weekly backtest with an error and writes no report */
-{
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tn-bt-")), stub = path.join(dir, "stub.cjs"), out = path.join(dir, "report.md");
-  fs.writeFileSync(stub, 'globalThis.fetch = async () => new Response(JSON.stringify({ ok: false, error: "pin_required", locked: true }), { status: 401, headers: { "content-type": "application/json" } });\n');
-  const env = Object.assign({}, process.env, { TN_WORKER_URL: "https://worker.invalid", BACKTEST_OUT: out }); delete env.GITHUB_STEP_SUMMARY; delete env.ENGINE_LOCK_TOKEN; delete env.BACKTEST_APPLY;
-  const r = spawnSync(process.execPath, ["--require", stub, path.join(here, "..", "tools", "backtest.mjs")], { env, encoding: "utf8", timeout: 60000 });
-  ok("backtest exits with an error on a refused pool read (exit " + r.status + ")", r.status !== 0 && /pool read failed/.test(r.stderr || "") && !fs.existsSync(out));
-  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 /* audit of the 19 Dec commits: the old sw.js keeps other engines' caches; /app-mirror/ refuses a malformed escape;

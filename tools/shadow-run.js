@@ -15,7 +15,7 @@ const untilOf = (now) => Math.min(now + HORIZON_H * 3600e3, (Math.floor((now + 3
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png" };
 
 /* Design: the moment of the last fix that changes predictions. Every game still to start whose prediction is older is predicted once more, by the owner's order. After another such fix this time is set to the moment of that fix. */
-const FIXED_AT_MS = Date.UTC(2026, 11, 24, 1, 5);
+const FIXED_AT_MS = Date.UTC(2026, 11, 24, 19, 30);
 function serve() {
   return new Promise((resolve) => {
     const srv = http.createServer((req, res) => {
@@ -29,6 +29,8 @@ function serve() {
 (async () => {
   const srv = await serve(); const port = srv.address().port;
   const browser = await chromium.launch(); const page = await browser.newPage();
+  /* a dry run only reads: the page saves by itself, so nothing that is sent leaves this machine */
+  if (DRY) await page.route(/workers\.dev/, (r) => (r.request().method() === "POST" ? r.abort() : r.fallback()));
   const errors = []; page.on("pageerror", (e) => errors.push(String(e && e.message || e)));
   const wk = { n: 0, by: {} }; page.on("request", (q) => { const u = q.url(); if (!/workers\.dev/.test(u)) return; wk.n++; const k = new URL(u).pathname.replace(/\/sr:match:\d+/g, "/:id"); wk.by[k] = (wk.by[k] || 0) + 1; });
   await page.addInitScript(() => { window.TN_SHADOW = true; });
@@ -38,6 +40,8 @@ function serve() {
     const nf = global.fetch; global.fetch = (u, o) => { if (typeof u === "string" && /\.workers\.dev\//.test(u) && u.indexOf("/lock/v1/") < 0) u += (u.indexOf("?") >= 0 ? "&" : "?") + "lk=" + encodeURIComponent(LOCK); return nf(u, o); };
   }
   await page.goto(`http://127.0.0.1:${port}/index.html`); await page.waitForTimeout(4000);
+  /* Design: a page that stays locked answers nothing: every request would wait for the PIN and the run would end green without a game. It stops at once with a red sign */
+  if (await page.evaluate(() => { const L = window.__engineLock; return !!L && L.mode() !== "legacy" && !L.token(); })) { console.log("::error::The worker is locked for this run, so no game can be predicted."); await browser.close(); srv.close(); process.exit(1); }
   /* the player ratings of the day; without them a match is predicted from the last ten matches, so they are asked for until they are there */
   console.log("Player ratings: " + await page.evaluate(async () => { for (let i = 0; i < 3 && !tnForm.state.file; i++) await tnForm.pull(true); const F = tnForm.state.file; return F ? Object.keys(F.p).length + " players, made " + new Date(F.at).toISOString().slice(0, 16) : "not loaded (" + tnForm.state.error + ")"; }).catch((e) => "not loaded (" + String((e && e.message) || e).slice(0, 120) + ")"));
   const out = [], slates = []; let left = MAX;

@@ -73,7 +73,7 @@ function linesPayload(ev, swapped, quote) {
 
 async function matchRoute(url, env) {
   const home = String(url.searchParams.get("home") || "").trim(), away = String(url.searchParams.get("away") || "").trim();
-  const start = Number(url.searchParams.get("start"));
+  const start = Number(url.searchParams.get("start") || NaN);
   if (!home || !away) return json({ ok: false, error: "home_and_away_required" }, 400);
   const base = Number.isFinite(start) ? start : Date.now();
   const dates = [...new Set([utcDate(base - 864e5), utcDate(base), utcDate(base + 864e5)])];
@@ -104,6 +104,7 @@ async function fixturesRoute(url, env) {
 
 async function keysRoute(url, env) {
   const d = String(url.searchParams.get("date") || utcDate(Date.now())); const limit = Math.min(25, Math.max(1, Number(url.searchParams.get("limit")) || 12));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return json({ ok: false, error: "bad_date" }, 400);
   const fx = await fixturesFor(env, [d]);
   const ids = fx.events.filter((e) => !/\//.test(String(e.home && e.home.name) + String(e.away && e.away.name))).slice(0, limit).map((e) => e.id);
   const keys = {};
@@ -114,7 +115,7 @@ async function keysRoute(url, env) {
     Object.keys(m.unclassified).forEach((k) => { keys[k] = keys[k] || { classifiedAs: {}, events: 0, unclassified: m.unclassified[k] }; });
     Object.keys(ev.body.markets || {}).forEach((k) => { if (keys[k]) keys[k].events++; });
   }
-  return json({ ok: true, build: BUILD, date: d, eventsChecked: ids.length, keys, note: "Check each classification by hand on cloudbet.com, then add verified pairs to VERIFIED_KEYS in worker/cloudbet-map.js." });
+  return json({ ok: !fx.errors.length || fx.events.length > 0, build: BUILD, date: d, eventsChecked: ids.length, errors: fx.errors, keys, note: "Check each classification by hand on cloudbet.com, then add verified pairs to VERIFIED_KEYS in worker/cloudbet-map.js." });
 }
 
 export default {

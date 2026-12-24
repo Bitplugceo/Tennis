@@ -13,7 +13,7 @@
   function open() { return mode === "legacy" || !!tok(); }
   var CSS = "#engineLockOverlay{position:fixed;inset:0;z-index:2147483646;background:#0c0c0e;display:flex;align-items:center;justify-content:center;padding:24px;padding-top:max(24px,env(safe-area-inset-top));padding-bottom:max(24px,env(safe-area-inset-bottom));box-sizing:border-box}"
     + "#engineLockOverlay.hidden{display:none!important}"
-    + "body:has(#engineLockOverlay:not(.hidden))>*:not(#engineLockOverlay){visibility:hidden}"
+    + "body:has(#engineLockOverlay:not(.hidden))>*:not(#engineLockOverlay):not(#tnRefreshFab){visibility:hidden}" /* Design: The refresh button stays usable on the PIN screen. */
     + ".engine-lock-card{width:100%;max-width:300px;background:#17171a;border:1px solid #2b2b30;border-radius:14px;padding:28px 22px;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.5);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}"
     + ".engine-lock-title{color:#fff;font-size:16px;font-weight:900;letter-spacing:.5px;margin:0 0 6px}"
     + ".engine-lock-sub{color:#9aa0a8;font-size:12px;margin:0 0 18px}"

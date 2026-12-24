@@ -264,9 +264,9 @@ ok("ratings: known player has [rating, n], unknown absent", Array.isArray(r.body
 r = await call("/tn/ratings?names=" + encodeURIComponent("A. Alpha|B. Beta") + "&ids=" + encodeURIComponent("sr:competitor:211|sr:competitor:212"));
 ok("ratings by competitor id when the names differ", Array.isArray(r.body.rows["A. Alpha"]) && Array.isArray(r.body.rows["B. Beta"]));
 r = await call("/tn/cats"); ok("cats held back under 150 matches", r.body.ok && Object.keys(r.body.cats).length === 0 && r.body.minN === 150);
-/* re-posting a settled pick with the same bet keeps the result; a changed line resets it */
+/* a settled pick keeps its bet and its result, whatever is sent later */
 await post("/tn/picks", { picks: [pick] }); r = await call("/tn/picks"); ok("same bet re-posted keeps settlement", r.body.rows.find((x) => x.sig === "sig-1").status === "win");
-await post("/tn/picks", { picks: [Object.assign({}, pick, { line: 30.5 })] }); r = await call("/tn/picks"); ok("changed line resets to pending", r.body.rows.find((x) => x.sig === "sig-1").status === "pending");
+await post("/tn/picks", { picks: [Object.assign({}, pick, { line: 30.5 })] }); r = await call("/tn/picks"); { const x = r.body.rows.find((y) => y.sig === "sig-1"); ok("another line later never opens a settled pick", x.status === "win" && x.line !== 30.5, JSON.stringify(x)); }
 r = await call("/tn/health"); ok("health shows the collector", r.body.ok && r.body.store && r.body.lastCollect > 0 && r.body.lastSnapshot > 0);
 r = await post("/tn/cron", {}); ok("manual cron rate-limited", r.status === 429);
 /* cadence: nothing due -> no request; 10 min later the snapshot again (one request) */
@@ -390,17 +390,10 @@ r = await call("/tn/picks", { method: "GET" }, { CLOUDBET_API_KEY: "TESTKEY" });
 /* upgrades 3-5: surface Elo in the rating shards, the fatigue fit and the backtest constants in pool-meta, all on /tn/ratings */
 { let r = await post("/tn/pool?part=derived", { ratings: { "anna pool": [0.31, 42] }, elo: { "anna pool": [1612.4, 42] }, eloS: { "anna pool": [1600, 20, 1650.5, 22, 1350, 0], "bad row": [1, 2] }, fatigue: { n: 400, g: { b: -0.2, se: 0.05, use: true }, m: { b: 0.1, se: 0.2, use: false } }, ids: {}, cats: {}, matches: 1, from: "2026-01-01" });
   ok("pool: derived with surface Elo and fatigue stored", r.body.ok, JSON.stringify(r.body));
-  r = await post("/tn/pool?part=params", { tau: 0.5, n0: 8, h2hK: 16, gain: 0.001, se: 0.002, n: 300 });
-  ok("params: refused when the held-out gain is not above twice its standard error", r.status === 400 && r.body.error === "bad_params", JSON.stringify(r.body));
-  r = await post("/tn/pool?part=params", { tau: 5, n0: 8, h2hK: 16, gain: 0.05, se: 0.01, n: 300 });
-  ok("params: refused out of bounds", r.status === 400);
   r = await post("/tn/pool?part=params", { tau: 0.5, n0: 8, h2hK: 16, gain: 0.05, se: 0.01, n: 300 });
-  ok("params: a passing setting is stored", r.body.ok && r.body.params.tau === 0.5, JSON.stringify(r.body));
+  ok("params: no script writes the formula's constants any more", r.status === 400 && r.body.error === "part_required", JSON.stringify(r.body));
   r = await call("/tn/ratings?names=" + encodeURIComponent("Pool, Anna"));
-  ok("ratings: surface Elo, fatigue fit and applied constants come with the ratings (one request)", JSON.stringify(r.body.eloS) === JSON.stringify({ "Pool, Anna": [1600, 20, 1650.5, 22, 1350, 0] }) && r.body.fatigue && r.body.fatigue.g.use === true && r.body.fatigue.m.use === false && r.body.params && r.body.params.n0 === 8 && r.body.params.h2hK === 16, JSON.stringify(r.body).slice(0, 400));
-  r = await post("/tn/pool?part=derived", { ratings: { "anna pool": [0.31, 42] }, elo: {}, ids: {}, cats: {}, matches: 1 });
-  r = await call("/tn/ratings?names=" + encodeURIComponent("Pool, Anna"));
-  ok("ratings: the hourly fit keeps the applied constants", r.body.params && r.body.params.tau === 0.5, JSON.stringify(r.body.params)); }
+  ok("ratings: surface Elo and fatigue fit come with the ratings (one request)", JSON.stringify(r.body.eloS) === JSON.stringify({ "Pool, Anna": [1600, 20, 1650.5, 22, 1350, 0] }) && r.body.fatigue && r.body.fatigue.g.use === true && r.body.fatigue.m.use === false, JSON.stringify(r.body).slice(0, 400)); }
 
 { const B2 = await import("../worker/backend.js"); const mk = (sig, auto, side, line, at) => ({ sig, p: { signature: sig, eventId: "sr:match:9", marketKey: "tg", side, line, auto, createdAt: at } });
   const out = B2.dedupeSameBet([mk("auto|sr:match:9|tg", true, "OVER", 21.5, 100), mk("sr:match:9|tg", false, "OVER", 21.5, 200), mk("x2", false, "OVER", 22.5, 300), mk("x3", false, "UNDER", 21.5, 400)]).map((x) => x.sig);

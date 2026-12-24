@@ -27,7 +27,7 @@ permissions:
 
 concurrency:
   # runs that only read may stand beside each other, runs that store wait for each other
-  group: backtest-${{ (github.event.inputs.mode == 'dry' || contains(fromJSON('["settings","fit","look","duel","shuffle","own","real","body","room","seen","second","rate"]'), github.event.inputs.what)) && github.run_id || 'store' }}
+  group: backtest-${{ (github.event.inputs.mode == 'dry' || contains(fromJSON('["settings","fit","look","duel","shuffle","room","seen","kinds","second"]'), github.event.inputs.what)) && github.run_id || 'store' }}
   cancel-in-progress: false
 
 jobs:

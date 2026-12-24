@@ -11,13 +11,14 @@ export function dayKeys(kind, from, to) {
   return out;
 }
 
-export async function readRange(env, kind, from, to, keyOf, atOf) {
+/* newer(a, b): which of two copies of the same row counts when its day has changed and it stands in two files; without it the one stored last */
+export async function readRange(env, kind, from, to, keyOf, atOf, newer) {
   let keys = dayKeys(kind, from, to);
   if (keys.length > 8) { const have = new Set(await list(env, kind + "/")); keys = keys.filter((k) => have.has(k)); }
   const out = new Map();
   for (const k of keys) {
     const { value } = await getJson(env, k, null); if (!value || !value.rows) continue;
-    Object.values(value.rows).forEach((r) => { const id = keyOf(r); const ex = out.get(id); if (!ex || (atOf(r) || 0) >= (atOf(ex) || 0)) out.set(id, r); });
+    Object.values(value.rows).forEach((r) => { const id = keyOf(r); const ex = out.get(id); if (!ex || (newer ? newer(r, ex) : (atOf(r) || 0) >= (atOf(ex) || 0))) out.set(id, r); });
   }
   return [...out.values()];
 }

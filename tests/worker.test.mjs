@@ -93,6 +93,10 @@ ok("match route orients to app's Player A", r.body.swapped === true && r.body.ma
 ok("match route carries quote time", Number.isFinite(r.body.quoteFetchedAt));
 const before = calls; await call("/tn-cb/match?home=Alcaraz&away=Sinner&start=" + start); ok("second call served from cache", calls === before);
 r = await call("/tn-cb/match?home=Nobody&away=Else&start=" + start); ok("unknown players -> found:false, no guess", r.body.ok && r.body.found === false);
+const real = globalThis.fetch, days = []; globalThis.fetch = async (u, o) => { const d = new URL(u).searchParams.get("date"); if (d) days.push(d); return real(u, o); };
+await call("/tn-cb/match?home=Nobody&away=Else"); ok("without a start time today is searched, not 1970", days.length > 0 && days.every((d) => Math.abs(Date.parse(d) - Date.now()) < 3 * 864e5), days.join());
+r = await call("/tn-cb/keys?date=abc"); ok("a wrong date is said", r.status === 400 && r.body.error === "bad_date");
+globalThis.fetch = async () => new Response("down", { status: 500 }); r = await call("/tn-cb/keys?date=2026-11-05"); ok("no answer from Cloudbet is no empty day", r.body.ok === false && r.body.errors.length > 0, JSON.stringify(r.body).slice(0, 200)); globalThis.fetch = real;
 r = await call("/tn-cb/match?home=a&away=b", {}); ok("missing key -> 503 missing_cloudbet_key", r.status === 503 && r.body.error === "missing_cloudbet_key");
 r = await call("/tn-cb/event?id=9001&home=Zverev&away=Medvedev"); ok("event route refuses mismatched names", r.status === 409);
 r = await call("/tn-cb/keys?date=2026-12-18"); ok("keys diagnostic lists classified and unclassified keys", r.body.ok && r.body.keys["tennis.game_handicap"] && r.body.keys["tennis.exact_score"]);

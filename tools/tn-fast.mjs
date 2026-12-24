@@ -20,7 +20,7 @@ function put(out, fmt, c, d, w) {
 export function table(c, d, s, mix) { const out = new Float64Array(SIZE); for (const x of mix) if (s > 0) for (let i = 0; i < 9; i++) { if (x.w * QW[i] > 1e-6) put(out, x.fmt, c, d + QZ[i] * s, x.w * QW[i]); } else put(out, x.fmt, c, d, x.w); return out; }
 export const chance = (t, k, v) => { const [z, n, h] = AT[k], i = z + v; return i >= z - (h || 0) && i < z - (h || 0) + n ? t[i] : 0; };
 export function mean(t, k) { const [z, n, h] = AT[k], a = -(h || 0); let s = 0, w = 0; for (let v = a; v < a + n; v++) { const p = t[z + v]; s += p * v; w += p; } return s / w; }
-export function over(t, k, l) { const [z, n, h] = AT[k], a = -(h || 0); let o = 0, w = 0; for (let v = a; v < a + n; v++) { const p = t[z + v]; w += p; if (v > l) o += p; } return o / w; }
+export function over(t, k, l) { const [z, n, h] = AT[k], a = -(h || 0); let o = 0, w = 0; for (let v = a; v < a + n; v++) { if (v === l) continue; /* the stake comes back */ const p = t[z + v]; w += p; if (v > l) o += p; } return o / w; }
 
 /* the slow helpers of the engine, read off the same grid, so the live formula itself runs fast in the replay */
 const shares = new Map(), one = [{ fmt: "bo3-tb7", w: 1 }];
@@ -42,6 +42,7 @@ export function speedUp() {
   E.gapForShareLogit = (c, x) => gap(c, x); E.shareSlope = (c, d) => (share(c, d + 0.05) - share(c, d - 0.05)) / 0.1;
   E.calibrateCategory = (T, p3) => {
     const err = (c, s) => { const t = table(c, 0, s, one); return ((mean(t, "tg") - T) / 0.3) ** 2 + ((t[THREE] - p3) / 0.02) ** 2; }; let b = { c: 1, s: 0.6, e: Infinity }; const tryIt = (c, s) => { const e = err(c, s); if (e < b.e) b = { c, s, e }; };
-    for (let c = -0.2; c <= 2.2001; c += 0.3) for (let s = 0.1; s <= 1.5001; s += 0.35) tryIt(c, s); for (const st of [0.12, 0.05, 0.02]) { const o = b; for (let c = o.c - st; c <= o.c + st + 1e-9; c += st) for (let s = Math.max(0.01, o.s - st); s <= o.s + st + 1e-9; s += st) tryIt(c, s); } return { c: b.c, sig: b.s, err: b.e };
+    for (let c = 0; c <= 2.4001; c += 0.3) for (let s = 0.1; s <= 1.5001; s += 0.35) tryIt(c, s);
+    for (let st = 0.12; st > 0.01;) { const o = b; for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) { if (!x && !y) continue; const c = Math.max(0, Math.min(3, o.c + x * st)), s = Math.max(0.01, Math.min(2, o.s + y * st)), e = err(c, s); if (e < b.e - 0.005) b = { c, s, e }; } if (b === o) st /= 2; } return { c: b.c, sig: b.s, err: b.e };
   };
 }

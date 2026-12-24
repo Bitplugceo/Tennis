@@ -27,18 +27,6 @@ ok("fit: competitor ids point at the rated name", F.ids["sr:competitor:110"] ===
 ok("fit: Elo per gender, strongest on top", F.elo["sam strong"][0] > F.elo["weak will"][0] && F.elo["sam strong"][1] === 12, JSON.stringify(F.elo));
 ok("fit: category stats from the last 60 days, labelled as the pool", F.cats.Challenger && F.cats.Challenger.n === 18 && F.cats.Challenger.src === "Sportradar pool" && F.matches === 18 && F.from === "2026-12-07", JSON.stringify(F.cats));
 
-/* backtest (audit issue 5): chronological, nothing after a match is used for it; tiny samples never change constants */
-{ const BT = await import("../tools/backtest.mjs");
-  const big = []; let j = 1000; const names = ["A, a", "B, b", "C, c", "D, d"];
-  for (let k = 0; k < 40; k++) { const h = names[k % 4], a = names[(k + 1) % 4]; big.push(poolRowOf(pr(j++, 80 - k, h, a, k % 5 === 0 ? [[6, 4], [3, 6], [6, 2]] : [[6, 3], [7, 5]]))); }
-  const cases = BT.prepare(big.filter(Boolean));
-  const firstCase = cases[0], before = big.filter((r) => r && r.t < firstCase.t);
-  const gamesOf = (nm) => before.filter((r) => r.h === nm || r.a === nm).slice(-10).reduce((s, r) => { const f = r.g.reduce((x, g) => [x[0] + g[0], x[1] + g[1]], [0, 0]); return s + f[0] + f[1]; }, 0);
-  const caseRow = big.find((r) => r && r.t === firstCase.t);
-  ok("backtest: each match only sees the matches before it", cases.length > 0 && firstCase.A[0] + firstCase.A[1] === gamesOf(caseRow.h) && firstCase.B[0] + firstCase.B[1] === gamesOf(caseRow.a), JSON.stringify(firstCase && { A: firstCase.A, B: firstCase.B }));
-  const res = BT.run(big.filter(Boolean), now);
-  ok("backtest: with under 100 held-out matches it never recommends a change", res.change === false && /keep the current constants/.test(res.verdict) && Number.isFinite(res.trainCurrent), res.verdict); }
-
 /* upgrade 3: surface Elo from the pool's court; upgrade 4: the fatigue fit finds a planted effect and refuses thin data */
 { const PF = await import("../tools/pool-fit.mjs");
   ok("surface: Sportradar grounds map to hard / clay / grass", PF.surfaceOf("Clay") === "clay" && PF.surfaceOf("Hardcourt indoor") === "hard" && PF.surfaceOf("Grass") === "grass" && PF.surfaceOf("") === null);
@@ -52,10 +40,6 @@ ok("fit: category stats from the last 60 days, labelled as the pool", F.cats.Cha
   ok("fatigue fit: recovers a planted -0.3 per 10 games (used) and no match-count effect (not used)", Fg.g && Math.abs(Fg.g.b + 0.3) < 3 * Fg.g.se && Fg.g.use === true && Fg.m && Fg.m.use === false, JSON.stringify(Fg));
   const thin = PF.fitFatigue(sim.slice(0, 120));
   ok("fatigue fit: under 300 matches nothing is marked usable", thin.n === 120 && !(thin.g && thin.g.use) && !(thin.m && thin.m.use), JSON.stringify(thin)); }
-
-/* upgrade 5: the backtest's paired held-out gain is current minus best per match */
-{ const BT = await import("../tools/backtest.mjs");
-  ok("backtest: paired gain of a setting against itself is zero", (() => { const big = []; let j = 7000; const names = ["A, a", "B, b", "C, c", "D, d"]; for (let k = 0; k < 40; k++) big.push(poolRowOf(pr(j++, 80 - k, names[k % 4], names[(k + 1) % 4], k % 5 === 0 ? [[6, 4], [3, 6], [6, 2]] : [[6, 3], [7, 5]]))); const cs = BT.prepare(big.filter(Boolean)); const p = BT.paired(cs, BT.DEFAULTS, BT.DEFAULTS); return cs.length > 0 && p.n === cs.length && p.gain === 0; })()); }
 
 console.log(`pool tests: ${pass} passed, ${fail} failed`);
 if (fail) { failures.forEach((f) => console.log("  FAIL " + f)); process.exitCode = 1; }

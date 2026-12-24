@@ -106,7 +106,7 @@ const sinceOf = (url, keepDays) => { const s = Number(url.searchParams.get("sinc
 /* Design: Lines only; no price is stored. The removed markets are never accepted, served or settled. */
 const PRICE_FIELDS = ["odds", "marketPrice", "ev", "pFair", "noVig", "mEdge", "oddsUsed", "midOdds", "bufferPrice", "priced", "noPrice", "closeOdds", "closeFair", "closeAt", "closeNote", "closeCheckedAt", "o1", "o2", "fair1"];
 const dropPrices = (o) => { if (o && typeof o === "object") PRICE_FIELDS.forEach((k) => { delete o[k]; }); return o; };
-const keptPick = (r) => !!(r && r.p && !REMOVED_MARKETS.has(String(r.p.marketKey)));
+const keptPick = (r) => !!(r && r.p && !r.del && !REMOVED_MARKETS.has(String(r.p.marketKey)));
 export function stripLedgerRow(r) {
   if (!r || typeof r !== "object") return r;
   const keep = (q) => !(q && REMOVED_MARKETS.has(String(q.k)));
@@ -116,7 +116,7 @@ export function stripLedgerRow(r) {
 }
 export const PURGE_VERSION = "2026-12-17-no-winner-markets";
 export async function purgeRemovedMarkets(env) {
-  const picks = await purgeRows(env, PK.kind, (r) => (keptPick(r) ? r : null));
+  const picks = await purgeRows(env, PK.kind, (r) => (keptPick(r) || (r && r.del) ? r : null));
   const ledger = await purgeRows(env, LG.kind, stripLedgerRow);
   return { picks, ledger };
 }
@@ -135,11 +135,24 @@ async function picksRoute(request, url, env, json) {
   if (!hasStore(env)) return json({ ok: false, error: "no_store", message: "R2 binding BRAIN_BUCKET is not configured" }, 503);
   if (request.method === "GET") {
     const since = sinceOf(url, PICKS_KEEP_DAYS), after = afterOf(url), dead = Date.now() - STALE_PENDING_MS;
-    const rows = dedupeSameBet((await readRange(env, PK.kind, since, Date.now() + 7 * DAY, PK.key, PK.at)).filter((x) => Number(x.p && x.p.eventDate) >= since && keptPick(x) && !(x.p.nowOff === true && x.status === "pending" && Number(x.p.eventDate) <= Date.now()) && !(x.status === "pending" && Number(x.p.eventDate) < dead)))
+    const all = await readRange(env, PK.kind, since, Date.now() + 7 * DAY, PK.key, PK.at, newerPick), deleted = all.filter((x) => x.del > 0 && (!after || Number(x.at) > after)).map((x) => ({ sig: x.sig, at: x.del }));
+    const rows = dedupeSameBet(all.filter((x) => Number(x.p && x.p.eventDate) >= since && keptPick(x) && !(x.p.nowOff === true && x.status === "pending" && Number(x.p.eventDate) <= Date.now()) && !(x.status === "pending" && Number(x.p.eventDate) < dead)))
       .filter((x) => !after || Math.max(Number(x.settled) || 0, Number(x.at) || 0) > after).map((x) => Object.assign({}, x, { p: dropPrices(x.p) }));
-    return json({ ok: true, n: rows.length, rows });
+    return json({ ok: true, n: rows.length, rows, deleted });
   }
   let body; try { body = await request.json(); } catch (_e) { return json({ ok: false, error: "bad_json" }, 400); }
+  /* Design: a pick deleted on one phone is gone on every phone. The row keeps the time of the delete, so no copy brings it back */
+  if (Array.isArray(body && body.deleted)) {
+    const gone = body.deleted.slice(0, 200).filter((x) => x && typeof x.sig === "string" && x.sig.length > 0 && x.sig.length <= 300 && Number(x.at) > 0 && Number(x.at) <= Date.now() + 60e3 && Number(x.eventDate) > 0).map((x) => ({ sig: x.sig, del: Number(x.at), p: { eventDate: Number(x.eventDate) } }));
+    let n = 0;
+    await writeRows(env, PK.kind, gone, PK.key, PK.time, (ex, r) => { if (!ex || !ex.p || Number(ex.p.createdAt) > r.del || ex.del >= r.del) return undefined; n++; ex.del = r.del; ex.at = Date.now(); return ex; });
+    return json({ ok: true, deleted: n });
+  }
+  /* Design: a result typed in by the owner is kept here too, and taken back when it is taken back */
+  const byHand = (row) => { const q = row.p, st = String(q.resultStatus || "");
+    if (q.manual === true && /^(win|loss|push|void)$/.test(st) && (st === "void" || Number.isFinite(Number(q.actual)) && q.actual !== null)) { row.status = st; row.actual = st === "void" ? null : Number(q.actual); row.settled = Number(q.settledAt) || Date.now(); row.by = "manual"; delete row.note; }
+    else if (row.by === "manual" && st === "pending") { row.status = "pending"; row.actual = null; row.settled = 0; delete row.by; }
+    return row; };
   const picks = Array.isArray(body && body.picks) ? body.picks : null;
   if (!picks || !picks.length || picks.length > 200) return json({ ok: false, error: "picks_array_required" }, 400);
   const bad = picks.findIndex((p) => !pickValid(p)); if (bad >= 0) return json({ ok: false, error: "invalid_pick", index: bad }, 400);
@@ -148,11 +161,14 @@ async function picksRoute(request, url, env, json) {
   const dropped = picks.filter((p) => REMOVED_MARKETS.has(p.marketKey)).length;
   const incoming = picks.filter((p) => Number(p.eventDate) >= cut && !REMOVED_MARKETS.has(p.marketKey)).map((p) => { const clean = dropPrices(JSON.parse(JSON.stringify(p))); delete clean.synced; delete clean.syncFail; return { sig: p.signature, p: clean }; });
   await writeRows(env, PK.kind, incoming, PK.key, PK.time, (ex, r) => {
-    if (!ex) { outcome.set(r.sig, "added"); return { sig: r.sig, status: "pending", actual: null, settled: 0, p: r.p, at: Date.now() }; }
+    if (!ex) { outcome.set(r.sig, "added"); return byHand({ sig: r.sig, status: "pending", actual: null, settled: 0, p: r.p, at: Date.now() }); }
+    if (ex.del) { outcome.set(r.sig, "updated"); if (!(Number(r.p.createdAt) > ex.del) || r.p.src === "shadow") return undefined; return byHand({ sig: r.sig, status: "pending", actual: null, settled: 0, p: r.p, at: Date.now() }); }
     /* Design: a pick moves with the bookmaker's line until the match starts, or is NO PLAY. The newest move counts, and only one made before the start; an older copy changes nothing */
     const was = Number(ex.p && ex.p.movedAt) || 0, now = Number(r.p.movedAt) || 0; if (was > now || now > was && !(now < Number(ex.p.eventDate) && ex.status === "pending")) { outcome.set(r.sig, "updated"); return undefined; }
+    /* a bet does not change any more once the match has begun or the pick is settled */
+    if (!sameBet(ex.p, r.p) && (ex.status !== "pending" || !(Date.now() < Number(ex.p.eventDate)))) { outcome.set(r.sig, "updated"); return undefined; }
     if (!sameBet(ex.p, r.p)) { ex.status = "pending"; ex.actual = null; ex.settled = 0; ex.note = "re-run changed the bet"; }
-    ex.p = r.p; ex.at = Date.now(); outcome.set(r.sig, "updated"); return ex;
+    ex.p = r.p; ex.at = Date.now(); outcome.set(r.sig, "updated"); return byHand(ex);
   });
   const added = [...outcome.values()].filter((v) => v === "added").length;
   return json({ ok: true, added, updated: outcome.size - added, dropped });
@@ -201,7 +217,11 @@ async function ledgerRoute(request, url, env, json) {
   const stored = new Set();
   await writeRows(env, LG.kind, rows.map((r) => { const clean = stripLedgerRow(JSON.parse(JSON.stringify(r))); delete clean.synced; clean.rx = Date.now(); return clean; }), LG.key, LG.time, (ex, clean) => {
     if (ex && ex.result) { if (!clean.result) clean.result = ex.result; }
-    if (ex && Number(ex.at) > Number(clean.at) && !(clean.result && !ex.result)) { stored.delete(clean.eventId); return undefined; }
+    /* Design: the last prediction before the match counts; an older copy hands over its result and nothing else */
+    if (ex && Number(ex.at) > Number(clean.at)) {
+      if (!clean.result || ex.result) { stored.delete(clean.eventId); return undefined; }
+      stored.add(clean.eventId); return Object.assign({}, ex, { result: clean.result, rx: clean.rx });
+    }
     stored.add(clean.eventId); return clean;
   });
   return json({ ok: true, stored: stored.size });
@@ -245,13 +265,15 @@ async function loadDays(env, days, memo) {
 const daysAround = (t) => [utcDay(t - DAY), utcDay(t), utcDay(t + DAY)];
 
 const SR_PER_PASS = 15, SETTLE_LOOKBACK_DAYS = 14;
+/* Design: a match moved over midnight leaves its pick in two files. A deletion or a result counts first, then the newest move, then the time of storing */
+export const newerPick = (a, b) => ((Number(a.settled) > 0) - (Number(b.settled) > 0) || (Number(a.del) > 0) - (Number(b.del) > 0) || (Number(a.p && a.p.movedAt) || 0) - (Number(b.p && b.p.movedAt) || 0) || (Number(a.at) || 0) - (Number(b.at) || 0)) >= 0;
 const SETTLE_CHECKS_KEY = "settle-checks.json";
 export function settleTurn(due, checks, now, max) {
   return new Set([...due].filter(([id, t]) => !checks[id] || now - checks[id] >= (now - t > DAY ? 6 * 3600e3 : 9 * 60e3)).sort((a, b) => (checks[a[0]] || 0) - (checks[b[0]] || 0) || a[1] - b[1]).slice(0, max).map((x) => x[0]));
 }
 export async function settleStored(env) {
   const memo = new Map(); const now = Date.now(); const settled = new Map(), resultIds = new Set();
-  const pending = (await readRange(env, PK.kind, now - (SETTLE_LOOKBACK_DAYS + 1) * DAY, now, PK.key, PK.at)).filter((x) => x.status === "pending" && keptPick(x) && x.p.nowOff !== true && Number(x.p && x.p.eventDate) < now - 30 * 60e3 && Number(x.p.eventDate) > now - SETTLE_LOOKBACK_DAYS * DAY);
+  const pending = (await readRange(env, PK.kind, now - (SETTLE_LOOKBACK_DAYS + 1) * DAY, now + 7 * DAY, PK.key, PK.at, newerPick)).filter((x) => x.status === "pending" && keptPick(x) && x.p.nowOff !== true && Number(x.p && x.p.eventDate) < now - 30 * 60e3 && Number(x.p.eventDate) > now - SETTLE_LOOKBACK_DAYS * DAY);
   const verdicts = new Map();
   let srUsed = 0; const srRows = new Map();
   const open = (await readRange(env, LG.kind, now - 7 * DAY, now, LG.key, LG.at)).filter((x) => !x.result && Number(x.start) < now - 45 * 60e3 && Number(x.start) > now - 7 * DAY);
@@ -283,13 +305,15 @@ function finalFromResult(res) {
   sets.forEach((x, i) => { if (x[0] > x[1]) sa++; else sb++; if (mtb && i === n - 1) { if (x[0] > x[1]) gA++; else gB++; } else { gA += x[0]; gB += x[1]; } });
   return { sets, sa, sb, gA, gB, total: gA + gB, nsets: n, mtb };
 }
+/* Design: a whole-number line is played with the half point in the pick's favour (OVER 22 as 21.5, UNDER 22 as 22.5), so it is graded there */
+export function playedLine(side, line) { const n = Number(line); return line !== null && line !== undefined && Number.isInteger(n) ? n + (side === "OVER" || side === "B" ? -0.5 : 0.5) : line; }
 export function trustRowsOfLedger(recs) {
   const out = [];
   (recs || []).forEach((r) => {
     const f = r && r.league && finalFromResult(r.result); if (!f || !Array.isArray(r.markets)) return;
     r.markets.forEach((q) => {
       const pick = q && (q.heldPick || q.pick); if (!pick || pick === "NO PLAY" || !q.side || REMOVED_MARKETS.has(String(q.k))) return;
-      const g = gradeOf({ marketKey: q.k, side: q.side, line: q.line }, actualOf(q.k, f)); if (g !== "win" && g !== "loss") return;
+      const g = gradeOf({ marketKey: q.k, side: q.side, line: playedLine(q.side, q.line) }, actualOf(q.k, f)); if (g !== "win" && g !== "loss") return;
       out.push({ lg: r.league, t: Number(r.start), win: g === "win", play: true });
     });
   });
@@ -316,7 +340,7 @@ export function edgeRowsOfLedger(recs) {
   const out = [];
   (recs || []).forEach((r) => {
     const f = r && r.league && finalFromResult(r.result); if (!f) return;
-    out.push(...edgeRowsOfRecord(r, (q) => REMOVED_MARKETS.has(String(q.k)) ? null : gradeOf({ marketKey: q.k, side: q.side, line: q.line }, actualOf(q.k, f))));
+    out.push(...edgeRowsOfRecord(r, (q) => REMOVED_MARKETS.has(String(q.k)) ? null : gradeOf({ marketKey: q.k, side: q.side, line: playedLine(q.side, q.line) }, actualOf(q.k, f))));
   });
   return out;
 }
@@ -371,11 +395,11 @@ export function slotOf(gapMs) { return Math.max(RUN_MS, Math.ceil((Number(gapMs)
 export function pickJob(meta, snap, now, slot) { return snapshotDue(snap, now, slot) ? "snapshot" : null; }
 
 export function watchAdd(watch, snap, now) {
-  let added = 0; (snap && snap.events || []).forEach((c) => { if (!c || !c.id || watch[c.id] || !(c.t > now - WATCH_KEEP)) return; watch[c.id] = { t: c.t, cat: c.cat, tn: c.tn, tid: c.tid, h: c.h, a: c.a, hid: c.hid || null, aid: c.aid || null }; added++; });
+  let added = 0; (snap && snap.events || []).forEach((c) => { if (!c || !c.id || !(c.t > now - WATCH_KEEP)) return; if (watch[c.id]) { watch[c.id].t = c.t; /* the match was moved: the new start counts */ return; } watch[c.id] = { t: c.t, cat: c.cat, tn: c.tn, tid: c.tid, h: c.h, a: c.a, hid: c.hid || null, aid: c.aid || null }; added++; });
   return added;
 }
 export function watchDue(watch, now, max) {
-  return Object.entries(watch).filter(([, w]) => w.t < now - 60 * 60e3 && !(w.c && now - w.c < HARVEST_RECHECK - 15e3)).sort((x, y) => x[1].t - y[1].t).slice(0, max);
+  return Object.entries(watch).filter(([, w]) => w.t < now - 60 * 60e3 && !(w.c && now - w.c < HARVEST_RECHECK - 15e3)).sort((x, y) => (x[1].c || 0) - (y[1].c || 0) || x[1].t - y[1].t).slice(0, max);
 }
 export function harvestTournament(w, id, row) {
   return { id: w.tid, name: w.tn, categoryName: w.cat, events: [{ eventId: id, estimateStartTime: w.t, matchStatus: row.st, status: 3, setScore: row.ss, gameScore: (row.g || []).map((x) => x.join(":")),
@@ -481,16 +505,8 @@ async function poolRoute(request, url, env, json) {
     for (let i = 0; i < 32; i++) await putJson(env, "ratings/" + String(i).padStart(2, "0") + ".json", sh[i]);
     const cats = {}; Object.entries(b.cats || {}).forEach(([k, v]) => { if (v && Number.isFinite(v.n) && Number.isFinite(v.avgTotal) && Number.isFinite(v.p3) && Number.isFinite(v.mtb)) cats[k] = v; });
     await putJson(env, "pool-cats.json", { at, cats });
-    const prev = (await getJson(env, "pool-meta.json", null)).value || {};
-    await putJson(env, "pool-meta.json", { at, matches: Number(b.matches) || 0, from: b.from || null, players, fatigue: cleanFatigue(b.fatigue), params: prev.params || null });
+    await putJson(env, "pool-meta.json", { at, matches: Number(b.matches) || 0, from: b.from || null, players, fatigue: cleanFatigue(b.fatigue) });
     return json({ ok: true, players, cats: Object.keys(cats).length });
-  }
-  if (part === "params") {
-    let b; try { b = await request.json(); } catch (_e) { return json({ ok: false, error: "bad_json" }, 400); }
-    const P = cleanParams(b); if (!P) return json({ ok: false, error: "bad_params" }, 400);
-    const prev = (await getJson(env, "pool-meta.json", null)).value || {};
-    await putJson(env, "pool-meta.json", Object.assign({}, prev, { params: P }));
-    return json({ ok: true, params: P });
   }
   return json({ ok: false, error: "part_required" }, 400);
 }
@@ -498,11 +514,6 @@ async function poolRoute(request, url, env, json) {
 export function cleanFatigue(f) {
   if (!f || typeof f !== "object") return null; const one = (x) => (x && Number.isFinite(Number(x.b)) && Number.isFinite(Number(x.se)) ? { b: Number(x.b), se: Number(x.se), use: x.use === true } : null);
   return { n: Number(f.n) || 0, g: one(f.g), m: one(f.m) };
-}
-export function cleanParams(b) {
-  if (!b || typeof b !== "object") return null; const n = (x) => Number(x), inR = (x, lo, hi) => Number.isFinite(n(x)) && n(x) >= lo && n(x) <= hi;
-  if (!inR(b.tau, 0.05, 1) || !inR(b.n0, 0, 20) || !inR(b.h2hK, 1, 50) || !(n(b.gain) > 2 * n(b.se)) || !(n(b.n) >= 100)) return null;
-  return { tau: n(b.tau), n0: n(b.n0), h2hK: n(b.h2hK), gain: n(b.gain), se: n(b.se), n: n(b.n), at: Date.now() };
 }
 
 async function derived(env) { return (await getJson(env, "derived.json", null)).value; }
@@ -530,7 +541,7 @@ export async function backendRoute(request, url, env, ctx, json) {
     const meta = hasStore(env) ? (await getJson(env, "meta.json", {})).value || {} : {};
     const snap = await loadSnapshot(env); let gate = null; try { gate = await gateStatus(env); } catch (e) { gate = { error: String(e && e.message || e) }; }
     const snapInfo = snap ? { at: snap.at, ageMs: Date.now() - snap.at, sportyAt: snap.sportyAt || null, cloudbet: snap.cloudbet || null, provider: snap.provider || null, n: snap.n, pages: snap.pages, totalNum: snap.totalNum, partial: !!snap.partial, nPages: snap.nPages || null, pageSize: snap.pageSize || null, next: snap.next || null, newestAt: snap.newestAt || null, skipped: snap.skipped, issues: (snap.issues || []).length } : null;
-    return json({ ok: true, store: hasStore(env), locked: TN_LOCK.configured(env), gateMode: gateMode(env), gate, snapshot: snapInfo, lastPass: meta.lastPass || null, lastJob: (meta.lastLog && meta.lastLog.job) || null, listPageSize: meta.snapSize || null, collectPage: meta.collectPage || null, lastSnapshot: meta.lastSnapshot || null, lastSnapshotErr: meta.lastSnapshotErr || null, lastCollect: meta.lastCollect || null, lastCollectErr: meta.lastCollectErr || null, lastSettle: meta.lastSettle || null, backfilledTo: meta.backfillDay || null, derivedAt: meta.derivedAt || null, lastLog: meta.lastLog || null });
+    return json({ ok: true, store: hasStore(env), locked: TN_LOCK.configured(env), gateMode: gateMode(env), gate, snapshot: snapInfo, lastPass: meta.lastPass || null, lastJob: (meta.lastLog && meta.lastLog.job) || null, listPageSize: meta.snapSize || null, lastSnapshot: meta.lastSnapshot || null, lastSnapshotErr: meta.lastSnapshotErr || null, lastCollect: meta.lastCollect || null, lastCollectErr: meta.lastCollectErr || null, lastSettle: meta.lastSettle || null, derivedAt: meta.derivedAt || null, lastLog: meta.lastLog || null });
   }
   if (p === "/tn/cats") {
     const pc = hasStore(env) ? (await getJson(env, "pool-cats.json", null)).value : null;
@@ -560,7 +571,7 @@ export async function backendRoute(request, url, env, ctx, json) {
       const byId = ids[i] && d && d.ids && d.ids[ids[i]]; const k2 = byId || nameKey(nm); if (d && d.ratings && d.ratings[k2]) fin[nm] = d.ratings[k2]; if (d && d.elo && d.elo[k2]) finElo[nm] = d.elo[k2];
     }
     if (!fromPool) { Object.assign(rows, fin); Object.assign(elo, finElo); }
-    return json({ ok: true, at: (pm && pm.at) || (d && d.at) || null, rows, elo, eloS, fatigue: (pm && pm.fatigue) || null, params: (pm && pm.params) || null, basis: fromPool ? "opponent-adjusted game-share log-odds from the Sportradar pool (365 days)" : "opponent-adjusted game-share log-odds from stored SportyBet finals", window: pm ? { matches: pm.matches, from: pm.from, players: pm.players } : d ? { days: d.days, from: d.from, matches: d.matches } : null });
+    return json({ ok: true, at: (pm && pm.at) || (d && d.at) || null, rows, elo, eloS, fatigue: (pm && pm.fatigue) || null, basis: fromPool ? "opponent-adjusted game-share log-odds from the Sportradar pool (365 days)" : "opponent-adjusted game-share log-odds from stored SportyBet finals", window: pm ? { matches: pm.matches, from: pm.from, players: pm.players } : d ? { days: d.days, from: d.from, matches: d.matches } : null });
   }
   if (p === "/tn/history") {
     const name = String(url.searchParams.get("name") || "").trim(), id = String(url.searchParams.get("id") || "").trim();

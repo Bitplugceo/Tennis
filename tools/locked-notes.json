@@ -554,5 +554,678 @@
   "has": [
    "cb.set(e.id, withMissing(c, lineOnlyEvent(e)));"
   ]
+ },
+ {
+  "n": 51,
+  "title": "Every pick of a match is settled from the results list",
+  "was": "The waiting time between two looks at SportyBet's results list was kept per match, so only the first pick of a match was settled and the others stayed open.",
+  "now": "It is kept per pick: all picks of a finished match get their result in the same pass. The other engines settle in another way and do not have this fault.",
+  "file": "index.html",
+  "has": [
+   "g_tnResultListAt.set(p.signature,"
+  ]
+ },
+ {
+  "n": 52,
+  "title": "A pick shows one line, the one that is bet on",
+  "was": "A handicap on Player B showed two lines (\"Bea +2.5 -2.5\"), and every booked game repeated its line (\"OVER 22.5 22.5\").",
+  "now": "Slip, booked codes and tables show the line once, from the side that was picked. Basketball already did.",
+  "file": "index.html",
+  "has": [
+   "marketLabel(g.best, g) + \" \" + pickLabel(g.best, g); }"
+  ]
+ },
+ {
+  "n": 53,
+  "title": "\"Parlay legs\" decides how many games the slip holds",
+  "was": "The number could be set, but the slip always held every game of the table.",
+  "now": "The slip (book, copy, check) takes that many games from the top of the table. The split and random codes still use all of them. Basketball already did.",
+  "file": "index.html",
+  "has": [
+   "function slipSel() {",
+   "makeSlipSnapshot(slipSel())"
+  ]
+ },
+ {
+  "n": 54,
+  "title": "\"Rank by Kickoff\" sorts the table",
+  "was": "The setting lit up and was saved, but the order of the table did not change.",
+  "now": "Kickoff puts the games in the order of their start, Strongest by their chance, and the choice is kept. Basketball already did.",
+  "file": "index.html",
+  "has": [
+   "S.cfg.rankBy === \"TIME\") return (startMs"
+  ]
+ },
+ {
+  "n": 55,
+  "title": "The meeting boxes count to ten",
+  "was": "Up to ten meetings are read and used, but the label counted to five.",
+  "now": "The label of every meeting box counts to ten, as in basketball.",
+  "file": "index.html",
+  "has": [
+   "last5-label-note"
+  ],
+  "gone": [
+   "data-required=\"5\""
+  ]
+ },
+ {
+  "n": 56,
+  "title": "No code of other sports in the notifications",
+  "was": "The script held the parts by which basketball and ice hockey send their open picks to the server; here they were switched off for good and could never run.",
+  "now": "They are gone. This engine's server settles the picks it holds itself and sends the notification.",
+  "file": "index.html",
+  "has": [
+   "setInterval(settledWatch, 30000);"
+  ],
+  "gone": [
+   "function recipe(p)",
+   "sendWatch("
+  ]
+ },
+ {
+  "n": 57,
+  "title": "The lock ranking holds only rules that are used",
+  "was": "It had a bonus for markets that beat the closing line, but this engine never gave it a closing line, so the bonus was always zero.",
+  "now": "The part is gone; the choice of the lock is the same. Basketball and ice hockey do have closing lines there and keep it.",
+  "file": "index.html",
+  "has": [
+   "pAdj: pAdj, total: pAdj,"
+  ],
+  "gone": [
+   "CLV_PRIOR"
+  ]
+ },
+ {
+  "n": 58,
+  "title": "The Debug page tells the pick rule that decides",
+  "was": "The note under \"Last Fetch Notes\" said there is no form check.",
+  "now": "It tells the rule of the mode in use: in Hard the meetings and the last ten matches must each back a pick with 60%. Only tennis has such a note.",
+  "file": "index.html",
+  "has": [
+   "const rule = \"Pick rule: the win chance must pass"
+  ]
+ },
+ {
+  "n": 59,
+  "title": "No code for a box that is gone",
+  "was": "The fetch notes were written into a box that is no longer on the page.",
+  "now": "The notes are kept for the Debug page and nothing else is tried. Only tennis had this.",
+  "file": "index.html",
+  "has": [
+   "function tnRenderFetchNotes(items) {"
+  ],
+  "gone": [
+   "tnFetchNotesList"
+  ]
+ },
+ {
+  "n": 60,
+  "title": "Every setting in the list has an effect",
+  "was": "Eleven settings and eight numbers per category were written down and read by nobody.",
+  "now": "Only what the engine reads is left.",
+  "file": "index.html",
+  "has": [
+   "  lastN: 10, minGames: 7,\n});"
+  ],
+  "gone": [
+   "maxPairPicksPerDay",
+   "avgPlayerGames"
+  ]
+ },
+ {
+  "n": 61,
+  "title": "The lock script that is tested is the one that runs",
+  "was": "The test of the PIN screen loads a copy of the lock script, and nobody compared the copy with the page. In tennis the two had come apart: the page keeps the refresh button on the PIN screen, the copy did not.",
+  "now": "The test fails as soon as page and copy differ. Basketball tests its lock in the page itself.",
+  "file": "tools/engine-lock.client.js",
+  "has": [
+   "engineLockOverlay"
+  ]
+ },
+ {
+  "n": 62,
+  "title": "Rule, projection and boxes count the same meetings",
+  "was": "The rule counts ten meetings, the projection only the newest five.",
+  "now": "All count the same meetings: the newest ten, the ones in the boxes. The replay of past matches does the same and keeps the old way beside it to compare.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "AppState.h2h.slice(0, engineRule.MEETINGS) : AppState.h2h"
+  ]
+ },
+ {
+  "n": 63,
+  "title": "The debug log keeps its place and its button keeps its name",
+  "was": "The open log jumped to the top with every new line, and a second tap on Copy left the button on COPIED!.",
+  "now": "The log stays where you scrolled to, and the button always goes back to Copy Log.",
+  "file": "index.html",
+  "has": [
+   "📋 Copy Log",
+   "const wasAt = panel.children[1] ? panel.children[1].scrollTop : 0;"
+  ]
+ },
+ {
+  "n": 64,
+  "title": "Every test runs by itself",
+  "was": "Some tests stood in the repository and no job ever started them.",
+  "now": "Every test is started by a job, and a test looks for one that is forgotten.",
+  "file": "tests/owner-rules.test.mjs",
+  "has": [
+   "every test runs by itself; not in a workflow: "
+  ]
+ },
+ {
+  "n": 65,
+  "title": "A pick deleted on one phone is gone on every phone",
+  "was": "A deleted pick stayed on the server and on the other phones, and came back.",
+  "now": "The deletion goes to the server, waits when the phone is offline, and every phone drops the pick. Only a pick made by hand after it is a new one.",
+  "file": "worker/backend.js",
+  "has": [
+   "Array.isArray(body && body.deleted)"
+  ]
+ },
+ {
+  "n": 66,
+  "title": "A result typed in by hand reaches the server",
+  "was": "A result settled by hand stayed on that phone only.",
+  "now": "It is sent to the server like any other change, and taken back when it is taken back.",
+  "file": "worker/backend.js",
+  "has": [
+   "const byHand = (row) =>"
+  ]
+ },
+ {
+  "n": 67,
+  "title": "A bet stands once the game has begun",
+  "was": "A later copy could put another line or side on a pick whose game had begun or was settled, and open it again.",
+  "now": "From the start of the game on, line and side stay; a settled pick keeps its result.",
+  "file": "worker/backend.js",
+  "has": [
+   "!(Date.now() < Number(ex.p.eventDate))"
+  ]
+ },
+ {
+  "n": 68,
+  "title": "Whole-number lines in the learners",
+  "was": "The pick is played half a point better than a whole-number line, but the learners graded the whole number, so a win counted as a push.",
+  "now": "The learners grade the line that is played.",
+  "file": "worker/backend.js",
+  "has": [
+   "export function playedLine(side, line)"
+  ]
+ },
+ {
+  "n": 69,
+  "title": "The newest saved prediction counts",
+  "was": "An older copy from another phone could replace the last prediction before the match.",
+  "now": "The last prediction before the match stays; an older copy hands over its result and nothing else.",
+  "file": "worker/backend.js",
+  "has": [
+   "return Object.assign({}, ex, { result: clean.result, rx: clean.rx });"
+  ]
+ },
+ {
+  "n": 70,
+  "title": "The old weekly backtest is gone",
+  "was": "A second, weekly backtest could change the constants of the formula, next to the daily one.",
+  "now": "Only the daily backtest plays the past again. The old script, its address on the server and its texts are gone.",
+  "file": "worker/backend.js",
+  "gone": [
+   "cleanParams"
+  ]
+ },
+ {
+  "n": 71,
+  "title": "Finals are asked for in turn",
+  "was": "With many matches waiting, the same ones were asked for again and again and others never.",
+  "now": "The match that waits longest for its question goes first.",
+  "file": "worker/backend.js",
+  "has": [
+   "(x[1].c || 0) - (y[1].c || 0)"
+  ]
+ },
+ {
+  "n": 72,
+  "title": "A total that lands on the line",
+  "was": "In the replay of past matches a total exactly on the line was called an under.",
+  "now": "It is left out, because the stake comes back.",
+  "file": "tools/tn-fast.mjs",
+  "has": [
+   "if (v === l) continue;"
+  ]
+ },
+ {
+  "n": 73,
+  "title": "The health view looks at the newest picks",
+  "was": "The score of the last 200 picks was taken from any 200 picks.",
+  "now": "It is taken from the 200 newest.",
+  "file": "index.html",
+  "has": [
+   "Number(b.eventDate) - Number(a.eventDate)"
+  ]
+ },
+ {
+  "n": 74,
+  "title": "No rule for ITF qualifying any more",
+  "was": "An old rule said that all ITF qualifying matches end with a match tie-break.",
+  "now": "The averages of the stored matches decide, as for every other category.",
+  "file": "worker/results.js",
+  "gone": [
+   "mtbLeague"
+  ]
+ },
+ {
+  "n": 75,
+  "title": "The learners judge the pick that is shown",
+  "was": "The learners were given the row before the half point and the honest chance.",
+  "now": "They get the pick as it stands in the table.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "r.playedAs = q"
+  ]
+ },
+ {
+  "n": 76,
+  "title": "A line typed by hand is not saved",
+  "was": "A prediction on a typed line was saved for the learners.",
+  "now": "Nothing is saved from a typed line. The other engines never saved one.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "if (!typed) tnV2LedgerRecord(lg, nameA, nameB, model, rowsMain, inputs, fin);"
+  ]
+ },
+ {
+  "n": 77,
+  "title": "The Learning page says what really plays",
+  "was": "The page named the last ten matches as the default model, showed another model's record, short market names and rounded edges, and logged a change when only the order of the weights was new.",
+  "now": "It names the player ratings as the default, shows the record of the model in use, full market names and edges to a hundredth, and logs real changes only.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "x.window === W.use",
+   "prev.blend.split(\", \").sort().join()"
+  ]
+ },
+ {
+  "n": 78,
+  "title": "A phone that was away for long gets everything",
+  "was": "After a week without the app, picks of the days in between were missing.",
+  "now": "The first question goes back to the last time the phone asked.",
+  "file": "index.html",
+  "has": [
+   "Math.ceil((t0 - P.day) / 864e5)"
+  ]
+ },
+ {
+  "n": 79,
+  "title": "A match that was stopped",
+  "was": "A total of a stopped match was checked against the whole final score, sets that were not finished included.",
+  "now": "It is checked against the games that count.",
+  "file": "index.html",
+  "has": [
+   "function tnStoppedActual(p, whole, r)"
+  ]
+ },
+ {
+  "n": 80,
+  "title": "Best of five at the men's Grand Slams",
+  "was": "A Grand Slam match from a list without \"Men Singles\" in its name was predicted as best of three.",
+  "now": "Every men's Grand Slam main draw match is best of five; qualifying and doubles are not.",
+  "file": "index.html",
+  "has": [
+   "|Wimbledon)\\b/i.test(n) && !/qualif|doubles"
+  ]
+ },
+ {
+  "n": 81,
+  "title": "The averages are asked for until they are there",
+  "was": "When the PIN screen held the first question back, the app played with old averages all day.",
+  "now": "It asks again after 15 seconds and then every minute.",
+  "file": "index.html",
+  "has": [
+   "async function tnLoadCats(tries)"
+  ]
+ },
+ {
+  "n": 82,
+  "title": "The chosen league stays",
+  "was": "The chosen league vanished when the day's list came without it.",
+  "now": "It stays chosen.",
+  "file": "index.html",
+  "has": [
+   "|| l.key === keep)"
+  ]
+ },
+ {
+  "n": 83,
+  "title": "One wording for a booking that stops",
+  "was": "A daily limit of the engine itself and a full queue were told as SportyBet's fault or as a raw code, and a late answer as a text of the browser.",
+  "now": "The reason is told in plain words from one shared place, the same in every engine; a late answer says that the code is not known.",
+  "file": "shared/slip-book.js",
+  "has": [
+   "function say(js, status)",
+   "function noAnswer(e)"
+  ]
+ },
+ {
+  "n": 84,
+  "title": "One code holds at most 50 games",
+  "was": "A slip of more than 50 games failed with a raw code after all games had been checked.",
+  "now": "The page says so before anything is sent and names Split into codes.",
+  "file": "shared/slip-book.js",
+  "has": [
+   "if (legs.length > LIMIT)"
+  ]
+ },
+ {
+  "n": 85,
+  "title": "One booking at a time",
+  "was": "The Book button was made anew when the list changed, so a second tap could book the same slip twice.",
+  "now": "The running booking is remembered, not the button.",
+  "file": "index.html",
+  "has": [
+   "if (ctx.bookBusy)"
+  ]
+ },
+ {
+  "n": 86,
+  "title": "The refresh button tells the truth",
+  "was": "Without a connection it loaded the old copy again without a word.",
+  "now": "It stays on the page and says that the newest version could not be fetched.",
+  "file": "index.html",
+  "has": [
+   "if (!got) { btn.disabled = false;"
+  ]
+ },
+ {
+  "n": 87,
+  "title": "Every window keeps its place",
+  "was": "After a window over another one was closed, the one below jumped to the top.",
+  "now": "Each window comes back at the place where it was left.",
+  "file": "index.html",
+  "has": [
+   "yOf = new WeakMap()"
+  ]
+ },
+ {
+  "n": 88,
+  "title": "Tomorrow can be tapped",
+  "was": "The day menu of Auto Parlay lay behind the status line.",
+  "now": "The bar with the menu lies above it.",
+  "file": "index.html",
+  "has": [
+   "#apToolbar.v4-stick{z-index:21!important}"
+  ]
+ },
+ {
+  "n": 89,
+  "title": "CUSTOM has room",
+  "was": "CUSTOM stood so close under the button above it that a tap pressed that one.",
+  "now": "There is room around it.",
+  "file": "index.html",
+  "has": [
+   "cursor:pointer; margin-top:8px; padding:8px 6px;"
+  ]
+ },
+ {
+  "n": 90,
+  "title": "No style that nothing uses",
+  "was": "Styles of parts that are gone were loaded by every phone.",
+  "now": "They are deleted, and a test looks for new ones.",
+  "file": "tests/windows-page.test.mjs",
+  "has": [
+   "no style that nothing uses"
+  ]
+ },
+ {
+  "n": 91,
+  "title": "No test can fail unseen",
+  "was": "Tests joined with && in the middle of a script could fail while the run stayed green.",
+  "now": "Every test stands on a line of its own, and a test looks for joined ones.",
+  "file": "tests/owner-rules.test.mjs",
+  "has": [
+   "no line of a workflow joins tests with &&"
+  ]
+ },
+ {
+  "n": 92,
+  "title": "The hourly backup run comes when it is needed",
+  "was": "When GitHub answered its question with an error, the backup run stayed away.",
+  "now": "No answer counts as nobody running, and it works.",
+  "file": ".github/workflows/clock.yml",
+  "has": [
+   "| length') || N=0"
+  ]
+ },
+ {
+  "n": 93,
+  "title": "A random code names what was changed",
+  "was": "Book and Split showed the remarks about a leg, Random did not. Only tennis keeps such remarks.",
+  "now": "Random shows them too.",
+  "file": "index.html",
+  "has": [
+   "movedHtmlOf(booked.moved) + warnHtmlOf() + skipHtmlOf(skipped);\n    updateMultiHint"
+  ]
+ },
+ {
+  "n": 94,
+  "title": "The log and the red button tell crashes from small failures",
+  "was": "The same error a second time did not switch the red button on, crashes had no mark and small failures were marked as errors.",
+  "now": "Every failed run is red, crashes are errors, small failures are warnings.",
+  "file": "index.html",
+  "has": [
+   "setEngineAlert(true); if (g_issues[0]",
+   "breakdown|unhandled"
+  ]
+ },
+ {
+  "n": 95,
+  "title": "The slip gets everything it needs to know of a pick",
+  "was": "A new pick reached Auto Parlay without its data quality, in tennis also without the own number and the limit of the 60% rule.",
+  "now": "They go along with every pick.",
+  "file": "index.html",
+  "has": ["reach: r.reach || undefined, dq: r.dq || undefined,"]
+ },
+ {
+  "n": 96,
+  "title": "The line history keeps every game",
+  "was": "A tournament with a slash in its name was taken for doubles, and lines after a new Cloudbet number were thrown away.",
+  "now": "Only a slash in the names of the players means doubles, and the history goes on under the new number.",
+  "file": "tools/lines-core.mjs",
+  "has": [
+   "const blocked = (league, h, a)",
+   "function goOn(a, b)"
+  ]
+ },
+ {
+  "n": 97,
+  "title": "A pick keeps its newest line when the match changes its day",
+  "was": "The copy stored last won, also when it was older.",
+  "now": "The newest move counts, for the phones and for settling.",
+  "file": "worker/backend.js",
+  "has": [
+   "export const newerPick"
+  ]
+ },
+ {
+  "n": 98,
+  "title": "A background run that stays locked says so",
+  "was": "Without an unlock the run waited up to 90 minutes, did nothing and ended green.",
+  "now": "It stops at once with a red sign.",
+  "file": "tools/shadow-run.js",
+  "has": [
+   "The worker is locked for this run"
+  ]
+ },
+ {
+  "n": 99,
+  "title": "A dry run sends nothing",
+  "was": "The page saved and sent picks by itself during a dry run.",
+  "now": "Nothing that is sent leaves the page.",
+  "file": "tools/shadow-run.js",
+  "has": [
+   "a dry run only reads"
+  ]
+ },
+ {
+  "n": 100,
+  "title": "The replay uses the Elo of the app",
+  "was": "The replay counted the time in seconds and gave a Grand Slam no extra weight. Only tennis has an Elo like this.",
+  "now": "It counts like the app.",
+  "file": "tools/backtest-core.mjs",
+  "has": [
+   "Math.max(m.t * 1000, pool.last || 0)"
+  ]
+ },
+ {
+  "n": 101,
+  "title": "The Cloudbet test pages of the server",
+  "was": "Without a start time the year 1970 was searched, and no answer from Cloudbet looked like an empty day.",
+  "now": "Today is searched, and a missing answer is told.",
+  "file": "worker/tennis-worker.js",
+  "has": [
+   "searchParams.get(\"start\") || NaN",
+   "error: \"bad_date\""
+  ]
+ },
+ {
+  "n": 102,
+  "title": "A match moved to another day is watched at its new start",
+  "was": "The start was written down once and the final score was stored under the old day.",
+  "now": "The new start counts.",
+  "file": "worker/backend.js",
+  "has": [
+   "the match was moved: the new start counts"
+  ]
+ },
+ {
+  "n": 103,
+  "title": "The level of a category is searched to the end",
+  "was": "The search stopped beside the right numbers, up to one game off in the projection of players without a rating.",
+  "now": "It walks on as long as it finds a better point.",
+  "file": "engine/tn-engine.js",
+  "has": [
+   "walks on to a better point"
+  ]
+ },
+ {
+  "n": 104,
+  "title": "Chances above 70% are not called too high",
+  "was": "A pick called 89% won about 87 times in 100.",
+  "now": "The daily replay learns how far to pull them back, until a market or the honest win chance has its own proof.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "chances above 70% are pulled back by what"
+  ]
+ },
+ {
+  "n": 105,
+  "title": "The numbers of the formula have a test each",
+  "was": "Thirteen numbers and rules could change without a test failing.",
+  "now": "Each has a value worked out by hand.",
+  "file": "tests/formula-numbers.test.mjs",
+  "has": [
+   "7 and 7 are enough"
+  ]
+ },
+ {
+  "n": 106,
+  "title": "Meetings that did not load are not missing meetings",
+  "was": "When the list of past meetings could not be loaded, the engine took it for two teams that never met and let the last ten games decide alone. Basketball stopped such picks already.",
+  "now": "There is no pick until the list is there. An answer without a meeting is an answer.",
+  "file": "shared/one-rule.js",
+  "has": [
+   "met.status === \"GAP\" ? \"meetings\""
+  ]
+ },
+ {
+  "n": 107,
+  "title": "A gap in the meetings is no pick",
+  "was": "A failed request for the meetings was swallowed.",
+  "now": "It is kept with the list, no pick is made and the copy is not saved.",
+  "file": "index.html",
+  "has": [
+   "failed: chosen.length < 10 && gap || \"\""
+  ]
+ },
+ {
+  "n": 108,
+  "title": "The health page tells a sync problem",
+  "was": "It said nominal while the server refused the picks.",
+  "now": "A failed save on the phone or a refusal of the server comes before every other word.",
+  "file": "index.html",
+  "has": [
+   "\"sync problem\""
+  ]
+ },
+ {
+  "n": 109,
+  "title": "The letters beside the league list fit",
+  "was": "On a low screen the last letters could not be reached, and a letter could jump to the wrong place from the end of the list.",
+  "now": "The letters share the height, and the head of a group is measured where it really stands.",
+  "file": "index.html",
+  "has": [
+   "#apLeagueAZ b{flex:1 1 0;min-height:0",
+   "h.style.position = \"static\"; var top = h.offsetTop;"
+  ]
+ },
+ {
+  "n": 110,
+  "title": "The slip can be read in dark mode",
+  "was": "Texts of the slip and of the codes were black on black.",
+  "now": "They follow the theme.",
+  "file": "index.html",
+  "has": [
+   "#apBookSum{font-size:13px;font-weight:800;color:var(--text"
+  ]
+ },
+ {
+  "n": 111,
+  "title": "The copied slip shows the chance of the table",
+  "was": "The copied text showed another percentage than the table.",
+  "now": "Both show the same win chance.",
+  "file": "index.html",
+  "has": [
+   "Math.round(Number(b.win) * 100)"
+  ]
+ },
+ {
+  "n": 112,
+  "title": "A league that does not load is told",
+  "was": "A match list that failed to load looked like a day without games.",
+  "now": "The page names the league and asks to tap Predict again.",
+  "file": "index.html",
+  "has": [
+   "\" could not be loaded, tap Predict again\""
+  ]
+ },
+ {
+  "n": 113,
+  "title": "A day change waits for the run",
+  "was": "Another day chosen during a run did nothing, without a word.",
+  "now": "The page says that the run must finish first.",
+  "file": "index.html",
+  "has": [
+   "\"Wait until this run is finished, then change the day.\""
+  ]
+ },
+ {
+  "n": 114,
+  "title": "A tap on a label opens its box",
+  "was": "Labels were not tied to their boxes, so a tap did nothing and a screen reader did not name the box.",
+  "now": "Every label belongs to its box.",
+  "file": "tests/twin-checks-page.test.mjs",
+  "has": [
+   "a tap on a label opens its box"
+  ]
+ },
+ {
+  "n": 115,
+  "title": "No code that nothing uses",
+  "was": "Functions and variables that nothing calls were loaded by every phone.",
+  "now": "They are deleted.",
+  "file": "tests/twin-checks-page.test.mjs",
+  "has": [
+   "what basketball had too"
+  ]
  }
 ]

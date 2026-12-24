@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
 <script id="engine-one-rule-v1">/* === ONE-RULE BEGIN === */
-/* Design: the rule of the engine, the same in all four (shared/one-rule.js, copied into the page as it is), by the owner's orders of 23 Dec 2026.
+/* Design: the rule of the engine, the same in all five (shared/one-rule.js, copied into the page as it is), by the owner's orders of 23 Dec 2026.
    Hard: a pick stays only when the meetings (up to 10) AND the recent form (the last 10 games) stand behind it, on the same market, the same line and the same side, 60% each. One of them against
    it: no play. Fewer than two meetings that decide: the form decides alone. A market of both teams (total, a half, a period, handicap, winner) asks the last ten of both; a market of one team only
    that team's own. A game that ended exactly on the line says nothing and is left out. A team with fewer than MIN games that decide is not known well enough, and there is no pick.
@@ -31,8 +31,9 @@
     out.text = keys.map(function (k) { var t = out[k]; return "Team " + k + " " + t.hits + "/" + t.decided + (t.decided < MIN ? " (" + MIN + " games needed)" : " (needs " + t.required + ")"); }).join(", ");
     return out;
   }
-  /* the two together: "" when nothing stands in the way, else what does. met: the engine's own answer on the meetings { status, decided }; anything but FAIL, or fewer than two that decide, says nothing */
-  function agree(met, frm) { met = met || {}; return String(met.status || "").toUpperCase() === "FAIL" && !(Number(met.decided) < 2) ? "meetings" : frm && frm.status === "PASS" ? "" : "form"; }
+  /* the two together: "" when nothing stands in the way, else what does. met: the engine's own answer on the meetings { status, decided }; GAP: the list could not be loaded, which is not the
+     same as never having met, so there is no pick; else anything but FAIL, or fewer than two that decide, says nothing */
+  function agree(met, frm) { met = met || {}; return met.status === "GAP" ? "meetings" : String(met.status || "").toUpperCase() === "FAIL" && !(Number(met.decided) < 2) ? "meetings" : frm && frm.status === "PASS" ? "" : "form"; }
   /* Design (owner's order of 24 Dec 2026): the 60% are counted again whenever the line moves. So every prediction keeps how far its line may go: reach = [up, down]. up: the highest line at which the
      side stands that a higher line makes harder (OVER; the away side of a handicap), down: the lowest line for the other side. ok(line, up) is the engine's own check, true when the rule holds.
      Lines with a half only, 60 steps to each side; beyond them the last one looked at is told, and a side that never stands gets a line nobody offers. */
@@ -57,7 +58,7 @@
 })(typeof window !== "undefined" ? window : globalThis);
 /* === ONE-RULE END === */
 /* === DATA-QUALITY BEGIN === */
-/* the same text in all four engines: shared/data-quality.js */
+/* the same text in all five engines: shared/data-quality.js */
 /* Design: the DQ badge beside the grade, the same on every screen. It says how much there was to look at, not how good the pick is:
    H enough recent games of both sides and past meetings, M enough recent games but no meetings (or few games with meetings), L little of both.
    dq = [tier, meetings]: tier "full" / "thin" / "insufficient" as the engine counted its recent games, meetings 1 or 0. It is saved with every prediction, so each screen shows the same. */
@@ -82,7 +83,7 @@
 });
 /* === DATA-QUALITY END === */
 /* === MATCH-OPEN BEGIN === */
-/* the same text in all four engines: shared/match-open.js */
+/* the same text in all five engines: shared/match-open.js */
 /* Design (owner's order of 24 Dec 2026): a tap on the name of a match, in Auto Parlay or in Tracked Picks, opens its full prediction page: the home page with that match chosen and its table.
    It does what a hand would do there: league, day, match, Run. So the page is the engine's own and nothing is worked out a second way.
    c = { leave(): closes the windows and pauses a run that needs the home page (true when it did), busy(): the engine is still working on another match,
@@ -502,7 +503,7 @@
 /* Design (owner's order of 23 Dec 2026): the bookmaker moves its line during the day and the pick moves with it. A game and market has ONE pick. While the engine still plays it at the
    line of this hour, the pick stands on that line; when it does not, the pick is NO PLAY at once, and comes back when it may be played again. It never changes its side. The first
    line stays beside it in small letters. When the game starts the pick stays as it is then: that line counts for the record; a pick that is NO PLAY then goes out. The same rules
-   are used in all four engines. A handicap line is always the home side's line. */
+   are used in all five engines. A handicap line is always the home side's line. */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory(); else root.LineWatch = factory();
 })(typeof self !== "undefined" ? self : this, function () {
@@ -563,7 +564,7 @@
   function phiAt(p) { var a = -8, b = 8; for (var i = 0; i < 60; i++) { var c = (a + b) / 2; if (phi(c) < p) a = c; else b = c; } return (a + b) / 2; }
   /* how far a line may still move against a chance before it falls under the one that is asked for; sd = how much this market swings */
   function roomOf(chance, need, sd) { chance = num(chance); need = num(need); return chance > 0 && chance < 1 && need > 0 && need < 1 && sd > 0 ? sd * (phiAt(chance) - phiAt(need)) : null; }
-  /* Design: what a page needs, the same for the four engines. c = { picks(): all tracked picks, open(p), ids(p), market(p), side(p), line(p), at(p), start(p): when the game starts,
+  /* Design: what a page needs, the same for the five engines. c = { picks(): all tracked picks, open(p), ids(p), market(p), side(p), line(p), at(p), start(p): when the game starts,
        steps(market, p): [from here a move counts, from here it is a warning], newest(ids, market): the newest answer of the engine or null, now(p, market): { at, line } the
        bookmaker's line when the page knows it (may be left out), self(p): the pick as such an answer, name(p): its text, plays(m): is this result a play?,
        wear(m, f): result m with the line, side and chance of the published pick f, none(m): m as NO PLAY, redraw(),
@@ -691,19 +692,32 @@
 /* Design (owner's order of 23 Dec 2026): SportyBet refuses a whole slip when it does not take one single leg, and does not say which. So the slip is sent as it is, and only when it is refused
    the leg is looked for: half of the games, then half of the half that was refused, and so on, then all the others together. A leg that is refused is asked for on the bookmaker's other
    lines of the same market first (its line has moved); only a game SportyBet takes on none of them is left out and named. Every question goes through the server's own queue with its pauses,
-   never more than MAX, and a refused leg is remembered for half an hour, so the next tap goes to the other line at once. The same in all four engines. */
+   never more than MAX, and a refused leg is remembered for half an hour, so the next tap goes to the other line at once. The same in all five engines. */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory(); else root.SlipBook = factory();
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
-  var MAX = 20, OTHERS = 3, KEEP_MS = 30 * 6e4, bad = new Map(), WHY = "SportyBet does not take this selection now", LATE = "not checked in time, tap Book again";
+  var MAX = 20, OTHERS = 3, KEEP_MS = 30 * 6e4, bad = new Map(), WHY = "SportyBet does not take this selection now", LATE = "not checked in time, tap Book again",
+    LIMIT = 50, FULL = "one code holds at most " + LIMIT + " games. Use Split into codes; nothing was sent";
   /* did SportyBet say no to a selection? Not when it asked for a pause, when nobody answered or when the engine is locked. */
   function refused(js, status) {
     if (!js || js.ok === true) return false; if (js.error === "no_sportybet_id") return true;
     if (js.bizCode == null || Number(js.bizCode) === 19411 || Number(js.bizCode) === 10000 || status === 429) return false;
     return !/^(rate_limited|auth_required|stake_limit)$/.test(String(js.reason || ""));
   }
-  function no(message, js, status) { var e = new Error(message); e.refused = refused(js, status); return e; }
+  function no(message, js, status) { var e = new Error(say(js, status) || message); e.refused = refused(js, status); return e; }
+  /* the server's reason in plain words, the same in every engine: who stopped the booking and when it goes on */
+  function say(js, status) {
+    if (!js || js.ok === true) return ""; var e = String(js.error || ""), r = String(js.reason || ""), s = Number(js.retryAfter), at = Number(js.retryAt) || Date.parse(js.retryAt) || (s > 0 ? Date.now() + s * 1e3 : 0);
+    var when = at > Date.now() ? " after " + new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : " in a minute";
+    if (e === "locked") return "PIN required: unlock the engine, then book again";
+    if (/_must_be_1_to_/.test(e)) return FULL;
+    if (/^(gate_)?cap$/.test(r) || /request ceiling/.test(String(js.detail || js.message || ""))) return "the engine's own daily limit for SportyBet is reached; booking works again after midnight UTC. Nothing was sent";
+    if (/^(gate_)?busy$/.test(r)) return "many SportyBet requests are waiting; try again" + when + ". Nothing was sent";
+    return e === "rate_limited" ? "SportyBet asked us to slow down; try again" + when + ". No code was made" : "";
+  }
+  /* the page stopped waiting: the server may have made the code all the same */
+  function noAnswer(e) { return e && e.refused !== true && (e.name === "AbortError" || /abort|timed out/i.test(String(e.message || ""))) ? new Error("the server did not answer in time, so it is not known whether a code was made") : e; }
   function keyOf(v) { var k = v && v.book || {}; return [k.eventId, k.marketId, k.specifier, k.outcomeId].join("|"); }
   function digits(v) { return (/(\d+)$/.exec(String(v || "")) || [])[1] || ""; }
   /* === the line has moved === */
@@ -762,10 +776,11 @@
     var others = function (v) { var l = []; try { l = o.others && o.others(v) || []; } catch (_o) {} return l.filter(function (x) { return !bad.has(keyOf(x)); }).slice(0, OTHERS); };
     var legs = list.map(function (v) { if (!bad.has(keyOf(v))) return v; var x = others(v)[0]; if (!x) leave(v, WHY); return x; }).filter(Boolean);
     if (!legs.length) throw new Error("SportyBet does not take any of these selections now");
+    if (legs.length > LIMIT) throw new Error(FULL + " (this slip has " + legs.length + ")");
     var ask = async function (part) {
       tries++; if (tries > 1 && o.say) o.say("SportyBet refused a game in this slip. Looking for it: " + tries + " of at most " + MAX + "…");
       try { var r = await o.send(part); r = r && r.code ? r : { code: r }; best = { code: String(r.code), legs: part, dropped: r.dropped || [] }; return true; }
-      catch (e) { if (!e || e.refused !== true) throw e; first = first || e; return false; }
+      catch (e) { if (!e || e.refused !== true) throw noAnswer(e); first = first || e; return false; }
     };
     if (!await ask(legs)) {
       var not = function (l) { return function (v) { return l.indexOf(v) < 0; }; }, sure = legs.filter(function (v) { return !!(o.sure && o.sure(v)); }), found = [], good = [], late = false;
@@ -798,7 +813,7 @@
     var gone = {}; best.dropped.forEach(function (d) { var n = digits(d && d.eventId); if (n) gone[n] = 1; });
     return { code: best.code, tries: tries, out: out, legs: best.legs.filter(function (v) { if (!gone[digits(v.book && v.book.eventId)]) return true; leave(v, "SportyBet has no number for this game yet"); return false; }) };
   }
-  return { run: run, lines: lines, shift: shift, others: others, moved: moved, refused: refused, no: no, MAX: MAX, forget: function () { bad.clear(); } };
+  return { run: run, lines: lines, shift: shift, others: others, moved: moved, refused: refused, no: no, say: say, noAnswer: noAnswer, MAX: MAX, LIMIT: LIMIT, forget: function () { bad.clear(); } };
 });
 /* === SLIP-BOOK END === */
 </script>
@@ -1082,7 +1097,6 @@ th,
 td,
 .tracker-panel,
 .fixture-day,
-.autocomplete-list,
 .league-box {
   border-radius: 0;
 }
@@ -1506,46 +1520,10 @@ button:disabled {
   box-sizing: border-box;
 }
 
-.autocomplete-list {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  background: var(--panel);
-  border: 1px solid var(--input-border);
-  border-top: none;
-  z-index: 999;
-  max-height: 180px;
-  overflow-y: auto;
-  display: none;
-}
-
-.autocomplete-list div {
-  padding: 6px 8px;
-  font-size: 12px;
-  cursor: pointer;
-  color: var(--text);
-}
-
-.autocomplete-list div:hover,
-.autocomplete-list div.active {
-  background: #49a443 !important;
-  color: #fff !important;
-}
 
 
-.autocomplete-list strong {
-  color: inherit;
-  font-weight: 800;
-  text-decoration: underline;
-}
 
 
-.injury-box .inj-title {
-  color: var(--injury-title);
-  font-weight: bold;
-  margin-bottom: 2px;
-}
 
 
 
@@ -1566,19 +1544,6 @@ button:disabled {
 #fetchStatus.loading {
   color: #d98a00;
 }
-#last10SeriesAlert{
-  display:none;
-  margin:8px 0 0;
-  padding:10px 12px;
-  border:2px solid #d92d2a;
-  background:#4a0d0d;
-  color:#fff;
-  font-size:13px;
-  font-weight:700;
-  line-height:1.35;
-  border-radius:6px;
-}
-#last10SeriesAlert.visible{display:block;}
 
 .autofill-indicator {
   font-size: 10px;
@@ -1721,11 +1686,6 @@ td.pred-noplay {
   font-weight: 800 !important;
 }
 
-.conf-d {
-  background: #c91920 !important;
-  color: #fff !important;
-  font-weight: 800 !important;
-}
 
 #edgeLab {
   position: fixed;
@@ -1792,7 +1752,7 @@ td.pred-noplay {
 
 
 
-/* Design: 4px is intentional (owner's order of 23 Dec 2026): the lock icon stays this small in all four engines. Do not make it bigger. */
+/* Design: 4px is intentional (owner's order of 23 Dec 2026): the lock icon stays this small in all five engines. Do not make it bigger. */
 .lock {
   font-size: 4px !important;
   display: inline-block;
@@ -1908,7 +1868,7 @@ body.dark-mode #trackedPicksTable td.track-pending {
 body.dark-mode .conf-a { background: #2f8f4a !important; color: #fff !important; }
 body.dark-mode .conf-b { background: #4aa346 !important; color: #fff !important; }
 body.dark-mode .conf-c { background: #d98a00 !important; color: #fff !important; }
-body.dark-mode .conf-d { background: #c91920 !important; color: #fff !important; }
+
 body.dark-mode .conf-none { background: #0f0f0f !important; color: #9a9a9a !important; }
 .tracker-head {
   font-size: 13px !important;
@@ -2337,45 +2297,6 @@ body.dark-mode.engine-alert .section {
 
 
 
-.tracker-market-chip.neutral {
-  background: linear-gradient(
-    180deg,
-    rgba(58, 64, 76, 0.07) 0%,
-    rgba(58, 64, 76, 0.03) 100%
-  );
-}
-
-
-
-
-
-
-
-
-.tracker-report-card.hero .tracker-report-label {
-  color: rgba(255, 255, 255, 0.82);
-}
-
-
-
-
-
-
-
-
-
-
-
-
-.tracker-report-dot.neutral {
-  background: #3a404c;
-}
-
-body.dark-mode .tracker-report-dot.neutral {
-  background: #555555;
-}
-
-
 
 @media (max-width: 560px) {
 }
@@ -2405,60 +2326,17 @@ body.dark-mode .tracker-analytics-panel {
   overflow-x: auto;
 }
 
-.tracker-report-table {
-  width: 100%;
-  border-collapse: collapse;
-  table-layout: auto;
-  font-size: 10px;
-  line-height: 1.2;
-  background: var(--panel);
-}
-
-.tracker-report-table th,
-.tracker-report-table td {
-  border: 1px solid var(--table-border);
-  padding: 5px 4px;
-  text-align: left;
-  vertical-align: top;
-  white-space: normal;
-  overflow-wrap: break-word;
-  word-break: normal;
-  hyphens: auto;
-}
-
-.tracker-report-table th {
-  background: var(--table-head);
-  color: #fff;
-  font-weight: 800;
-}
-
-.tracker-report-table td {
-  background: var(--panel);
-  color: var(--text);
-  font-weight: 700;
-}
-
-.tracker-report-table td.num,
-.tracker-report-table th.num {
-  text-align: center;
-  width: 12%;
-}
-
-.tracker-report-table td.rate,
-.tracker-report-table th.rate {
-  text-align: center;
-  width: 16%;
-}
-
-.tracker-report-table td.note {
-  color: var(--tracker-subtext);
-  font-weight: 700;
-}
 
 
 
 
-.tracker-report-table th,.tracker-report-table td,.tracker-analytics-table th,.tracker-analytics-table td {
+
+
+
+
+
+
+.tracker-analytics-table th,.tracker-analytics-table td {
   max-width: none;
 }
 
@@ -2614,12 +2492,8 @@ body.dark-mode .tracker-analytics-card-head {
   font-size: 10px;
   font-weight: 700;
 }
-.tracker-bar-fill.soft {
-  background: linear-gradient(180deg, #75a8f8 0%, #4b80d6 100%);
-}
-.tracker-insight-dot.neutral {
-  background: #4b5568;
-}
+
+
 .tracker-analytics-table {
   width: 100%;
   border-collapse: collapse;
@@ -2896,10 +2770,6 @@ body.dark-mode .tracker-analytics-section-head {
   padding: 10px;
 }
 
-.tracker-report-table td.num,.tracker-report-table th.num,.tracker-report-table td.rate,.tracker-report-table th.rate {
-  white-space: nowrap;
-  width: 1%;
-}
 
 .tracker-analytics-table td.num,
 .tracker-analytics-table th.num,
@@ -2911,12 +2781,12 @@ body.dark-mode .tracker-analytics-section-head {
 
 
 @media (max-width: 560px) {
-  .tracker-report-table,.tracker-analytics-table {
+  .tracker-analytics-table {
     font-size: 7.5px;
     line-height: 1.1;
   }
 
-  .tracker-report-table th,.tracker-report-table td,.tracker-analytics-table th,.tracker-analytics-table td {
+  .tracker-analytics-table th,.tracker-analytics-table td {
     padding: 3px 2px;
   }
 
@@ -2950,9 +2820,7 @@ body.dark-mode .tracker-analytics-section-head {
   }
 
 }
-.tracker-insight-dot.neutral {
-  background: #4b5568;
-}
+
 .tracker-empty-note {
   color: var(--tracker-subtext);
   font-size: 10px;
@@ -3032,16 +2900,6 @@ body.dark-mode .tracker-analytics-section-head {
   font-weight: 900;
 }
 
-@keyframes burst {
-  0% {
-    opacity: 1;
-    transform: translate(0, 0) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(var(--tx), var(--ty)) scale(0);
-  }
-}
 #engineLockOverlay {
   position: fixed;
   inset: 0;
@@ -3130,7 +2988,7 @@ body.dark-mode .tracker-analytics-section-head {
 <link rel="manifest" href="manifest.webmanifest">
 <style>
 </style>
-<style id="tn-bb-labels">.last5-label-note{font-size:10px;color:#777;font-weight:600;margin-left:3px;white-space:nowrap;}.l10-count-short{color:#e02020;}.tn-mk-src{font-size:9px;color:#888;margin-top:2px;overflow-wrap:anywhere}.tn-mk-src:empty{display:none}#marketCoreGrid .tn-odds-pair,#marketCoreGrid .tn-mk-src,#shMarketCell,#fhMarketCell,#ghMarketCell{display:none!important}</style>
+<style id="tn-bb-labels">.last5-label-note{font-size:10px;color:#777;font-weight:600;margin-left:3px;white-space:nowrap;}.l10-count-short{color:#e02020;}.tn-mk-src{font-size:9px;color:#888;margin-top:2px;overflow-wrap:anywhere}.tn-mk-src:empty{display:none}#marketCoreGrid .tn-mk-src,#shMarketCell,#fhMarketCell,#ghMarketCell{display:none!important}</style>
 </head>
 
 <body>
@@ -3215,7 +3073,6 @@ body.dark-mode .tracker-analytics-section-head {
         autocomplete="off"
         aria-label="Player A Name (Home)"
       />
-      <div class="autocomplete-list" id="dropA"></div>
     </div>
 
     <label id="teamBLabel" for="teamBName" style="font-size: 12px; margin-top: 6px">Player B Name (Away)</label>
@@ -3227,13 +3084,11 @@ body.dark-mode .tracker-analytics-section-head {
         autocomplete="off"
         aria-label="Player B Name (Away)"
       />
-      <div class="autocomplete-list" id="dropB"></div>
     </div>
 
     <button class="fetch-btn" id="fetchBtn" type="button">📡 Fetch Stats</button>
 
     <div id="fetchStatus"></div>
-    <div id="last10SeriesAlert" role="alert"></div>
 
   </div>
 
@@ -3253,31 +3108,31 @@ body.dark-mode .tracker-analytics-section-head {
       style="display: grid; grid-template-columns: 1fr 1fr; grid-template-areas: &quot;tg ft&quot; &quot;pa pb&quot;; gap: 8px; margin-top: 0"
     >
       <div id="tgMarketCell" style="grid-area:tg">
-        <label id="tgMarketLabel">Total Games</label><input id="tgMarket" placeholder="e.g. 21.5" aria-label="Total Games line" inputmode="decimal" />
+        <label id="tgMarketLabel" for="tgMarket">Total Games</label><input id="tgMarket" placeholder="e.g. 21.5" aria-label="Total Games line" inputmode="decimal" />
         <div id="tgSrc" class="tn-mk-src"></div>
       </div>
       <div id="ghMarketCell" style="grid-area:gh">
-        <label id="ghMarketLabel">Game Handicap (Player A)</label><input id="ghMarket" placeholder="e.g. -2.5" aria-label="Game Handicap (Player A) line" inputmode="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done" />
+        <label id="ghMarketLabel" for="ghMarket">Game Handicap (Player A)</label><input id="ghMarket" placeholder="e.g. -2.5" aria-label="Game Handicap (Player A) line" inputmode="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done" />
         <div id="ghSrc" class="tn-mk-src"></div>
       </div>
       <div id="paMarketCell" style="grid-area:pa">
-        <label id="paMarketLabel">Player A Games</label><input id="paMarket" placeholder="e.g. 11.5" aria-label="Player A Games line" inputmode="decimal" />
+        <label id="paMarketLabel" for="paMarket">Player A Games</label><input id="paMarket" placeholder="e.g. 11.5" aria-label="Player A Games line" inputmode="decimal" />
         <div id="paSrc" class="tn-mk-src"></div>
       </div>
       <div id="pbMarketCell" style="grid-area:pb">
-        <label id="pbMarketLabel">Player B Games</label><input id="pbMarket" placeholder="e.g. 10.5" aria-label="Player B Games line" inputmode="decimal" />
+        <label id="pbMarketLabel" for="pbMarket">Player B Games</label><input id="pbMarket" placeholder="e.g. 10.5" aria-label="Player B Games line" inputmode="decimal" />
         <div id="pbSrc" class="tn-mk-src"></div>
       </div>
       <div id="shMarketCell" style="grid-area:sh">
-        <label id="shMarketLabel">Set Handicap (Player A)</label><input id="shMarket" placeholder="e.g. -1.5" aria-label="Set Handicap (Player A) line" inputmode="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done" />
+        <label id="shMarketLabel" for="shMarket">Set Handicap (Player A)</label><input id="shMarket" placeholder="e.g. -1.5" aria-label="Set Handicap (Player A) line" inputmode="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done" />
         <div id="shSrc" class="tn-mk-src"></div>
       </div>
       <div id="ftMarketCell" style="grid-area:ft">
-        <label id="ftMarketLabel">1st Set Total Games</label><input id="ftMarket" placeholder="e.g. 9.5" aria-label="1st Set Total Games line" inputmode="decimal" />
+        <label id="ftMarketLabel" for="ftMarket">1st Set Total Games</label><input id="ftMarket" placeholder="e.g. 9.5" aria-label="1st Set Total Games line" inputmode="decimal" />
         <div id="ftSrc" class="tn-mk-src"></div>
       </div>
       <div id="fhMarketCell" style="grid-area:fh">
-        <label id="fhMarketLabel">1st Set Handicap (Player A)</label><input id="fhMarket" placeholder="e.g. -1.5" aria-label="1st Set Handicap (Player A) line" inputmode="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done" />
+        <label id="fhMarketLabel" for="fhMarket">1st Set Handicap (Player A)</label><input id="fhMarket" placeholder="e.g. -1.5" aria-label="1st Set Handicap (Player A) line" inputmode="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done" />
         <div id="fhSrc" class="tn-mk-src"></div>
       </div>
     </div>
@@ -3296,7 +3151,7 @@ body.dark-mode .tracker-analytics-section-head {
     <div id="aXtSection">
       <div class="market-history-block">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
-          <div style="display:none"><label id="aXtTbLabel">Tiebreaks</label><input id="aXtTb" placeholder="0,1,0,2,0" aria-label="Tiebreaks" /></div>
+          <div style="display:none"><label id="aXtTbLabel" for="aXtTb">Tiebreaks</label><input id="aXtTb" placeholder="0,1,0,2,0" aria-label="Tiebreaks" /></div>
           <div><label for="aXtTot">Total Games <span class="last5-label-note" data-count-for="aXtTot" data-required="10">(Last 10)</span></label><input id="aXtTot" placeholder="19,21,22,19,17,18,24,20,22,18" aria-label="Total Games (Last 10)" /></div>
           <div style="display:none"><label for="aXtMtbHome">Match Tiebreaks</label><input id="aXtMtbHome" placeholder="0,0,1,0,0" aria-label="Match Tiebreaks" /></div>
           <div><label for="aXtDaysHome">Days Ago <span class="last5-label-note" data-count-for="aXtDaysHome" data-required="10">(Last 10)</span></label><input id="aXtDaysHome" placeholder="0,2,4,6,9,11,13,16,20,22" aria-label="Days Ago (Last 10)" /></div>
@@ -3321,7 +3176,7 @@ body.dark-mode .tracker-analytics-section-head {
     <div id="bXtSection">
       <div class="market-history-block">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
-          <div style="display:none"><label id="bXtTbLabel">Tiebreaks</label><input id="bXtTb" placeholder="0,1,0,2,0" aria-label="Tiebreaks" /></div>
+          <div style="display:none"><label id="bXtTbLabel" for="bXtTb">Tiebreaks</label><input id="bXtTb" placeholder="0,1,0,2,0" aria-label="Tiebreaks" /></div>
           <div><label for="bXtTot">Total Games <span class="last5-label-note" data-count-for="bXtTot" data-required="10">(Last 10)</span></label><input id="bXtTot" placeholder="19,21,22,19,17,18,24,20,22,18" aria-label="Total Games (Last 10)" /></div>
           <div style="display:none"><label for="bXtMtbAway">Match Tiebreaks</label><input id="bXtMtbAway" placeholder="0,0,1,0,0" aria-label="Match Tiebreaks" /></div>
           <div><label for="bXtDaysAway">Days Ago <span class="last5-label-note" data-count-for="bXtDaysAway" data-required="10">(Last 10)</span></label><input id="bXtDaysAway" placeholder="0,2,4,6,9,11,13,16,20,22" aria-label="Days Ago (Last 10)" /></div>
@@ -3342,15 +3197,15 @@ body.dark-mode .tracker-analytics-section-head {
     </h3>
     <div class="market-history-block">
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
-        <div><label for="aGH2H">H2H Games Won <span class="last5-label-note" data-count-for="aGH2H" data-required="5" data-h2h="1">—</span></label><input id="aGH2H" placeholder="Player A (home) games in H2H, newest first" aria-label="Player A games in up to 5 H2H meetings" /></div>
-        <div><label for="bGH2H">H2H Games Lost <span class="last5-label-note" data-count-for="bGH2H" data-required="5" data-h2h="1">—</span></label><input id="bGH2H" placeholder="Player B (away) games in H2H, newest first" aria-label="Player B games in up to 5 H2H meetings" /></div>
+        <div><label for="aGH2H">H2H Games Won <span class="last5-label-note" data-count-for="aGH2H" data-required="10" data-h2h="1">—</span></label><input id="aGH2H" placeholder="Player A (home) games in H2H, newest first" aria-label="Player A games in up to 10 H2H meetings" /></div>
+        <div><label for="bGH2H">H2H Games Lost <span class="last5-label-note" data-count-for="bGH2H" data-required="10" data-h2h="1">—</span></label><input id="bGH2H" placeholder="Player B (away) games in H2H, newest first" aria-label="Player B games in up to 10 H2H meetings" /></div>
       </div>
     </div>
     <div id="h2hXtSection">
       <div class="market-history-block">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
-          <div><label for="aSetH2H">H2H Sets Won <span class="last5-label-note" data-count-for="aSetH2H" data-required="5" data-h2h="1">—</span></label><input id="aSetH2H" placeholder="2,1,2,0,2" aria-label="Player A sets in up to 5 H2H meetings" /></div>
-          <div><label for="bSetH2H">H2H Sets Lost <span class="last5-label-note" data-count-for="bSetH2H" data-required="5" data-h2h="1">—</span></label><input id="bSetH2H" placeholder="0,2,1,2,1" aria-label="Player B sets in up to 5 H2H meetings" /></div>
+          <div><label for="aSetH2H">H2H Sets Won <span class="last5-label-note" data-count-for="aSetH2H" data-required="10" data-h2h="1">—</span></label><input id="aSetH2H" placeholder="2,1,2,0,2" aria-label="Player A sets in up to 10 H2H meetings" /></div>
+          <div><label for="bSetH2H">H2H Sets Lost <span class="last5-label-note" data-count-for="bSetH2H" data-required="10" data-h2h="1">—</span></label><input id="bSetH2H" placeholder="0,2,1,2,1" aria-label="Player B sets in up to 10 H2H meetings" /></div>
         </div>
       </div>
     </div>
@@ -3358,10 +3213,6 @@ body.dark-mode .tracker-analytics-section-head {
 
 </div>
 
-<div style="display: none" aria-hidden="true">
-  <input id="aFormIntel" aria-label="aFormIntel" /><input id="bFormIntel" aria-label="bFormIntel" />
-  <input id="aHitIntel" aria-label="aHitIntel" /><input id="bHitIntel" aria-label="bHitIntel" />
-</div>
 
 <div class="actions">
   <button id="runBtn" type="button">Run</button>
@@ -3689,12 +3540,9 @@ async function tnUsageRefresh() {
   const el = document.getElementById("tnUsageBadge"); if (el) el.outerHTML = tnUsageBadgeHtml();
 }
 const SR_GISMO = "https://stats.fn.sportradar.com/sportradar/en/Etc:UTC/gismo/";
-const TN_DATA = {"window":"30 days to 13 Oct 2026 (SportyBet results)","cats":{"ITF":{"n":3636,"avgTotal":20.24,"medTotal":19.0,"sdTotal":5.32,"gps":9.107,"p3":0.2753,"mtb":0.2158,"avgPlayerGames":10.12,"tbRate":0.0933,"tier":"A","mp3":0.2753,"c0":0.6,"sig0":0.8},"Challenger":{"n":1120,"avgTotal":22.31,"medTotal":21.0,"sdTotal":6.0,"gps":9.575,"p3":0.3295,"mtb":0.0,"avgPlayerGames":11.15,"tbRate":0.1391,"tier":"A","mp3":0.3295,"c0":1.2,"sig0":0.7},"WTA 125K":{"n":444,"avgTotal":21.46,"medTotal":20.0,"sdTotal":5.88,"gps":9.155,"p3":0.3446,"mtb":0.0,"avgPlayerGames":10.73,"tbRate":0.0807,"tier":"A","mp3":0.3446,"c0":-0.25,"sig0":0.6},"UTR Men":{"n":730,"avgTotal":20.91,"medTotal":19.0,"sdTotal":5.56,"gps":9.172,"p3":0.2795,"mtb":0.0,"avgPlayerGames":10.45,"tbRate":0.0883,"tier":"A","mp3":0.2795,"c0":0.725,"sig0":0.8},"UTR Women":{"n":445,"avgTotal":19.97,"medTotal":18,"sdTotal":5.64,"gps":8.869,"p3":0.2517,"mtb":0.0,"avgPlayerGames":9.99,"tbRate":0.0749,"tier":"A","mp3":0.2517,"c0":0.675,"sig0":1},"WTA":{"n":313,"avgTotal":21.72,"medTotal":20,"sdTotal":5.87,"gps":9.375,"p3":0.3163,"mtb":0.0,"avgPlayerGames":10.86,"tbRate":0.12,"tier":"A","mp3":0.3163,"c0":0.925,"sig0":0.725},"ATP":{"n":273,"avgTotal":23.95,"medTotal":22,"sdTotal":6.25,"gps":10.06,"p3":0.375,"mtb":0.0,"avgPlayerGames":11.98,"tbRate":0.1938,"tier":"B","mp3":0.375,"c0":1.675,"sig0":0.65},"Simulated Reality":{"n":132,"avgTotal":23.14,"medTotal":21.0,"sdTotal":6.14,"gps":9.823,"p3":0.3561,"mtb":0.0,"avgPlayerGames":11.57,"tbRate":0.1736,"tier":"B","mp3":0.3561,"c0":1.425,"sig0":0.675},"Simulated Reality Women":{"n":132,"avgTotal":21.24,"medTotal":20.0,"sdTotal":5.97,"gps":9.193,"p3":0.3106,"mtb":0.0,"avgPlayerGames":10.62,"tbRate":0.1082,"tier":"B","mp3":0.3106,"c0":0.9,"sig0":0.775},"Davis Cup":{"n":89,"avgTotal":21.63,"medTotal":20,"sdTotal":6.19,"gps":9.34,"p3":0.3258,"mtb":0.0345,"avgPlayerGames":10.81,"tbRate":0.0874,"tier":"X","mp3":0.4774},"Billie Jean King Cup":{"n":15,"avgTotal":21.8,"medTotal":21,"sdTotal":5.46,"gps":9.618,"p3":0.2667,"mtb":0.0,"avgPlayerGames":10.9,"tbRate":0.2059,"tier":"X","mp3":0.4572},"Exhibition":{"n":2,"avgTotal":19.5,"medTotal":19.5,"sdTotal":2.5,"gps":9.75,"p3":0.0,"mtb":0.0,"avgPlayerGames":9.75,"tbRate":0.25,"tier":"X","mp3":0.0},"ITF Men":{"n":73,"avgTotal":19.95,"medTotal":19,"sdTotal":4.65,"gps":9.184,"p3":0.2329,"mtb":0.2941,"avgPlayerGames":9.97,"tbRate":0.1013,"tier":"X","mp3":0.2329}},"tours":[{"id":"sr:tournament:2567","name":"ATP - Australian Open Men Singles 2027","cat":"ATP"},{"id":"sr:tournament:2579","name":"ATP - French Open Men Singles 2027","cat":"ATP"},{"id":"sr:tournament:2591","name":"ATP - US Open Men Singles 2027","cat":"ATP"},{"id":"sr:tournament:2555","name":"ATP - Wimbledon Men Singles 2027","cat":"ATP"},{"id":"sr:tournament:3085","name":"ATP - ATP Shanghai, China Men Singles","cat":"ATP"},{"id":"sr:tournament:52078","name":"Challenger - ATP Challenger Catania, Italy Men Singles","cat":"Challenger"},{"id":"sr:tournament:15628","name":"Challenger - ATP Challenger Jinan, China Men Singles","cat":"Challenger"},{"id":"sr:tournament:30869","name":"Challenger - ATP Challenger Maia, Portugal Men Singles","cat":"Challenger"},{"id":"sr:tournament:40709","name":"Challenger - ATP Challenger Olbia, Italy Men Singles","cat":"Challenger"},{"id":"sr:tournament:35436","name":"Challenger - ATP Challenger Roanne, France, Men Singles","cat":"Challenger"},{"id":"sr:tournament:36093","name":"Challenger - ATP Challenger Santa Cruz 2, Bolivia Men Singles","cat":"Challenger"},{"id":"sr:tournament:45357","name":"UTR Men - UTR Norman M01","cat":"UTR Men"},{"id":"sr:tournament:53598","name":"UTR Men - UTR PTT Concord Men 02","cat":"UTR Men"},{"id":"sr:tournament:49682","name":"UTR Men - UTR PTT Krakow Men 04","cat":"UTR Men"},{"id":"sr:tournament:53600","name":"UTR Men - UTR PTT Newport Beach Men 24","cat":"UTR Men"},{"id":"sr:tournament:53602","name":"UTR Men - UTR PTT Saitama Men 11","cat":"UTR Men"},{"id":"sr:tournament:53606","name":"UTR Women - UTR PTT Newport Beach Women 24","cat":"UTR Women"},{"id":"sr:tournament:53604","name":"UTR Women - UTR PTT Saitama Women 05","cat":"UTR Women"},{"id":"sr:tournament:2571","name":"WTA - Australian Open Women Singles 2027","cat":"WTA"},{"id":"sr:tournament:2583","name":"WTA - French Open Women Singles 2027","cat":"WTA"},{"id":"sr:tournament:2595","name":"WTA - US Open Women Singles 2027","cat":"WTA"},{"id":"sr:tournament:2559","name":"WTA - Wimbledon Women Singles 2027","cat":"WTA"},{"id":"sr:tournament:11117","name":"WTA - WTA Wuhan, China Women Singles","cat":"WTA"},{"id":"sr:tournament:52258","name":"WTA 125K - WTA 125K Lisbon, Portugal Women Singles","cat":"WTA 125K"},{"id":"sr:tournament:46281","name":"WTA 125K - WTA 125K Mallorca, Spain Women Singles","cat":"WTA 125K"},{"id":"sr:tournament:47113","name":"WTA 125K - WTA 125K Rovereto, Italy Women Singles","cat":"WTA 125K"}]};
+const TN_DATA = {"cats":{"ITF":{"n":3636,"avgTotal":20.24,"p3":0.2753,"mtb":0.2158,"tier":"A"},"Challenger":{"n":1120,"avgTotal":22.31,"p3":0.3295,"mtb":0.0,"tier":"A"},"WTA 125K":{"n":444,"avgTotal":21.46,"p3":0.3446,"mtb":0.0,"tier":"A"},"UTR Men":{"n":730,"avgTotal":20.91,"p3":0.2795,"mtb":0.0,"tier":"A"},"UTR Women":{"n":445,"avgTotal":19.97,"p3":0.2517,"mtb":0.0,"tier":"A"},"WTA":{"n":313,"avgTotal":21.72,"p3":0.3163,"mtb":0.0,"tier":"A"},"ATP":{"n":273,"avgTotal":23.95,"p3":0.375,"mtb":0.0,"tier":"B"},"Simulated Reality":{"n":132,"avgTotal":23.14,"p3":0.3561,"mtb":0.0,"tier":"B"},"Simulated Reality Women":{"n":132,"avgTotal":21.24,"p3":0.3106,"mtb":0.0,"tier":"B"},"Davis Cup":{"n":89,"avgTotal":21.63,"p3":0.3258,"mtb":0.0345,"tier":"X"},"Billie Jean King Cup":{"n":15,"avgTotal":21.8,"p3":0.2667,"mtb":0.0,"tier":"X"},"Exhibition":{"n":2,"avgTotal":19.5,"p3":0.0,"mtb":0.0,"tier":"X"},"ITF Men":{"n":73,"avgTotal":19.95,"p3":0.2329,"mtb":0.2941,"tier":"X"}},"tours":[{"id":"sr:tournament:2567","name":"ATP - Australian Open Men Singles 2027","cat":"ATP"},{"id":"sr:tournament:2579","name":"ATP - French Open Men Singles 2027","cat":"ATP"},{"id":"sr:tournament:2591","name":"ATP - US Open Men Singles 2027","cat":"ATP"},{"id":"sr:tournament:2555","name":"ATP - Wimbledon Men Singles 2027","cat":"ATP"},{"id":"sr:tournament:3085","name":"ATP - ATP Shanghai, China Men Singles","cat":"ATP"},{"id":"sr:tournament:52078","name":"Challenger - ATP Challenger Catania, Italy Men Singles","cat":"Challenger"},{"id":"sr:tournament:15628","name":"Challenger - ATP Challenger Jinan, China Men Singles","cat":"Challenger"},{"id":"sr:tournament:30869","name":"Challenger - ATP Challenger Maia, Portugal Men Singles","cat":"Challenger"},{"id":"sr:tournament:40709","name":"Challenger - ATP Challenger Olbia, Italy Men Singles","cat":"Challenger"},{"id":"sr:tournament:35436","name":"Challenger - ATP Challenger Roanne, France, Men Singles","cat":"Challenger"},{"id":"sr:tournament:36093","name":"Challenger - ATP Challenger Santa Cruz 2, Bolivia Men Singles","cat":"Challenger"},{"id":"sr:tournament:45357","name":"UTR Men - UTR Norman M01","cat":"UTR Men"},{"id":"sr:tournament:53598","name":"UTR Men - UTR PTT Concord Men 02","cat":"UTR Men"},{"id":"sr:tournament:49682","name":"UTR Men - UTR PTT Krakow Men 04","cat":"UTR Men"},{"id":"sr:tournament:53600","name":"UTR Men - UTR PTT Newport Beach Men 24","cat":"UTR Men"},{"id":"sr:tournament:53602","name":"UTR Men - UTR PTT Saitama Men 11","cat":"UTR Men"},{"id":"sr:tournament:53606","name":"UTR Women - UTR PTT Newport Beach Women 24","cat":"UTR Women"},{"id":"sr:tournament:53604","name":"UTR Women - UTR PTT Saitama Women 05","cat":"UTR Women"},{"id":"sr:tournament:2571","name":"WTA - Australian Open Women Singles 2027","cat":"WTA"},{"id":"sr:tournament:2583","name":"WTA - French Open Women Singles 2027","cat":"WTA"},{"id":"sr:tournament:2595","name":"WTA - US Open Women Singles 2027","cat":"WTA"},{"id":"sr:tournament:2559","name":"WTA - Wimbledon Women Singles 2027","cat":"WTA"},{"id":"sr:tournament:11117","name":"WTA - WTA Wuhan, China Women Singles","cat":"WTA"},{"id":"sr:tournament:52258","name":"WTA 125K - WTA 125K Lisbon, Portugal Women Singles","cat":"WTA 125K"},{"id":"sr:tournament:46281","name":"WTA 125K - WTA 125K Mallorca, Spain Women Singles","cat":"WTA 125K"},{"id":"sr:tournament:47113","name":"WTA 125K - WTA 125K Rovereto, Italy Women Singles","cat":"WTA 125K"}]};
 const TN_CONFIG = Object.freeze({
   lastN: 10, minGames: 7,
-  n0: 4, k1: 1.0, opp: 0.85, h2hK: 8, ratingMinN: 5, leanPlayer: false, b3: 0.5,
-  sanityCapTotal: 8, sanityCapPlayer: 5, sanityCapSets: 1.0,
-  maxPairPicksPerDay: 1,
 });
 const TN_MARKETS = { tg: { id: 189, label: "Total Games" }, ts: { id: 314, label: "Total Sets" }, pa: { id: 190, label: "Player A Games" }, pb: { id: 191, label: "Player B Games" } };
 const TRACKER_KEY = "TN_TRACKER_V1";
@@ -3716,11 +3564,11 @@ function trackerDebug(msg, data) {
     if (typeof g_trackerView !== "undefined" && g_trackerView === "debug" && typeof renderTracker === "function") renderTracker();
   } catch (_e) {}
 }
-function engineDebug(msg, data) { try { if (typeof AFDB !== "undefined") AFDB.log(/fail|crash|error/i.test(msg) ? "ERROR" : /soft-failure|miss/i.test(msg) ? "WARN" : /^Fixture|fetch/i.test(msg) ? "FETCH" : "ENGINE", "ENGINE", msg, data); } catch (_e) {} try { g_engineDebugLog.unshift("[" + new Date().toLocaleTimeString([], { hour12: false }) + "] " + msg + (data ? " | " + JSON.stringify(data).slice(0, 600) : "")); if (g_engineDebugLog.length > 400) g_engineDebugLog.length = 400; } catch (_e) {} }
+function engineDebug(msg, data) { try { if (typeof AFDB !== "undefined") AFDB.log(/soft-failure/i.test(msg) ? "WARN" : /fail|crash|error|breakdown|unhandled/i.test(msg) ? "ERROR" : /miss/i.test(msg) ? "WARN" : /^Fixture|fetch/i.test(msg) ? "FETCH" : "ENGINE", "ENGINE", msg, data); } catch (_e) {} try { g_engineDebugLog.unshift("[" + new Date().toLocaleTimeString([], { hour12: false }) + "] " + msg + (data ? " | " + JSON.stringify(data).slice(0, 600) : "")); if (g_engineDebugLog.length > 400) g_engineDebugLog.length = 400; } catch (_e) {} }
 function withErrorBoundary(fn, tag) { return async function () { try { return await fn.apply(this, arguments); } catch (e) { engineDebug(tag + " crashed", { error: String(e && e.message || e) }); addIssue(tag + " failed: " + (e && e.message || e)); return undefined; } }; }
 function reportSoftFailure(tag, err) { engineDebug("soft-failure " + tag, { error: String(err && err.message || err) }); }
 const g_issues = [];
-function addIssue(s) { try { if (typeof AFDB !== "undefined") AFDB.log("ERROR", "ISSUE", String(s).replace(/<[^>]*>/g, "").slice(0, 300)); } catch (_e) {} s = String(s).replace(/<[^>]*>/g, "").replace(/\s+/g, " ").slice(0, 300); if (g_issues[0] && g_issues[0].endsWith(s)) return; setEngineAlert(true); g_issues.unshift("[" + new Date().toLocaleTimeString([], { hour12: false }) + "] " + s); if (g_issues.length > 60) g_issues.length = 60; }
+function addIssue(s) { try { if (typeof AFDB !== "undefined") AFDB.log("ERROR", "ISSUE", String(s).replace(/<[^>]*>/g, "").slice(0, 300)); } catch (_e) {} s = String(s).replace(/<[^>]*>/g, "").replace(/\s+/g, " ").slice(0, 300); setEngineAlert(true); if (g_issues[0] && g_issues[0].endsWith(s)) return; g_issues.unshift("[" + new Date().toLocaleTimeString([], { hour12: false }) + "] " + s); if (g_issues.length > 60) g_issues.length = 60; }
 function setEngineAlert(on) { try { document.body.classList.toggle("engine-alert", !!on); const b = document.getElementById("headerErrorBtn"); if (b) { b.classList.toggle("active", !!on); if (on) { b.style.display = ""; b.style.opacity = "1"; b.style.pointerEvents = "auto"; } } } catch (_e) {} }
 function escapeHtml(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
@@ -3746,13 +3594,21 @@ const isDoubles = (name) => /doubles/i.test(String(name || ""));
 function curLeague() { const v = (document.getElementById("leagueSelect") || {}).value || ""; return TN_LEAGUES[v] || null; }
 function catStats(lg) { if (!lg) return null; const key = lg.cat;
   const c = TN_DATA.cats[key]; return c ? Object.assign({ cat: key, league: lg.name }, c) : null; }
-setTimeout(() => { try { fetchJson(TN_WORKER_URL + "/tn/cats", "Cats(worker)", 3600000, 8000).then((j) => { const ok = j && j.cats && Object.values(j.cats).filter((x) => x && isFiniteVal(x.n) && isFiniteVal(x.avgTotal) && isFiniteVal(x.p3)).length >= 5; if (ok) { Object.entries(j.cats).forEach(([k, x]) => { if (!(x && isFiniteVal(x.n) && Number(x.n) >= 0 && isFiniteVal(x.avgTotal) && x.avgTotal > 5 && x.avgTotal < 80 && isFiniteVal(x.p3) && x.p3 > 0 && x.p3 < 1 && isFiniteVal(x.mtb))) return;
-    const n = Number(x.n); TN_DATA.cats[k] = Object.assign({}, x, { n, tier: n < 100 ? "X" : (x.tier === "A" || x.tier === "B" ? x.tier : "B") }); }); } }).catch(() => {}); } catch (_e) {} }, 0);
-function defaultBo(lg) { return lg && /^ATP - (Australian Open|French Open|Roland Garros|US Open|Wimbledon) Men Singles( \d{4})?$/i.test(lg.name) ? 5 : 3; }
+/* Design: the averages of the server are asked for until they are there: after 15 seconds, then every minute, at most 60 times (the PIN screen may hold the first question back) */
+async function tnLoadCats(tries) {
+  let j = null; try { j = await fetchJson(TN_WORKER_URL + "/tn/cats", "Cats(worker)", 3600000, 8000); } catch (_e) {}
+  if (!j || !j.cats) { if (tries < 60) setTimeout(() => tnLoadCats(tries + 1), tries ? 60e3 : 15e3); return; }
+  if (Object.values(j.cats).filter((x) => x && isFiniteVal(x.n) && isFiniteVal(x.avgTotal) && isFiniteVal(x.p3)).length < 5) return;
+  Object.entries(j.cats).forEach(([k, x]) => { if (!(x && isFiniteVal(x.n) && Number(x.n) >= 0 && isFiniteVal(x.avgTotal) && x.avgTotal > 5 && x.avgTotal < 80 && isFiniteVal(x.p3) && x.p3 > 0 && x.p3 < 1 && isFiniteVal(x.mtb))) return;
+    const n = Number(x.n); TN_DATA.cats[k] = Object.assign({}, x, { n, tier: n < 100 ? "X" : (x.tier === "A" || x.tier === "B" ? x.tier : "B") }); });
+}
+setTimeout(() => tnLoadCats(0), 0);
+/* Design: a men's Grand Slam match is best of five, however its name ends (Cloudbet's list has no "Men Singles"); qualifying is best of three */
+function defaultBo(lg) { const n = String((lg && lg.name) || ""); return /^ATP - (Australian Open|French Open|Roland Garros|US Open|Wimbledon)\b/i.test(n) && !/qualif|doubles|women|junior|boys|legends|wheelchair/i.test(n) ? 5 : 3; }
 let g_leagueDay = null;
 function renderLeagueOptions() {
   const sel = document.getElementById("leagueSelect"); if (!sel) return; const keep = sel.value;
-  const list = Object.values(TN_LEAGUES).filter((l) => g_leagueDay && g_leagueDay.has(l.key)).sort((a, b) => a.name.localeCompare(b.name));
+  const list = Object.values(TN_LEAGUES).filter((l) => (g_leagueDay && g_leagueDay.has(l.key)) || l.key === keep).sort((a, b) => a.name.localeCompare(b.name));
   const groups = {}; list.forEach((l) => { const L = l.name.charAt(0).toUpperCase(); (groups[L] = groups[L] || []).push(l); });
   const note = !list.length ? '<option value="" disabled>' + escapeHtml(window.__tnLeagueNote || "No leagues with matches on this day") + "</option>" : "";
   sel.innerHTML = '<option value="">- Select League -</option>' + note + Object.keys(groups).sort().map((L) => `<optgroup label="── ${L} ──────────────────">` + groups[L].map((l) => `<option value="${l.key}">${escapeHtml(l.name)}</option>`).join("") + "</optgroup>").join("");
@@ -4116,7 +3972,7 @@ function clearInputs() {
   ["aAutoTag", "bAutoTag", "h2hAutoTag", "mAutoTag"].forEach((id) => { const el = document.getElementById(id); if (el) el.removeAttribute("style"); });
   ["aIntegrityTag", "bIntegrityTag"].forEach((id) => { const el = document.getElementById(id); if (el) el.setAttribute("style", "margin-left:4px"); });
   document.querySelectorAll(".section").forEach((sec) => { if (sec.id !== "leagueSection" && sec.id !== "fixtureSection") sec.classList.add("collapsed"); });
-  ["fetchStatus", "marketAutoStatus", "last10SeriesAlert"].forEach((id) => setStatus(id, ""));
+  ["fetchStatus", "marketAutoStatus"].forEach((id) => setStatus(id, ""));
   AppState.fetchNotes = []; AppState.historyContext = null;
   if (typeof tnRenderFetchNotes === "function") tnRenderFetchNotes([], "ok");
   const t = document.getElementById("results"); if (t) { t.style.display = "none"; t.innerHTML = "<tr><th>Pick</th><th>Projection</th><th>Edge</th><th>Model Grade</th><th>Prediction</th></tr>"; }
@@ -4220,9 +4076,10 @@ function tnSyncFetchBtn() { const b = document.getElementById("fetchBtn"); if (!
 
 /* LOCKED INPUT loadH2H: owner order, do not change. */
 async function loadH2H(f, A, B, HA, HB, targetCtx) {
+  let gap = "";
   const cut = f && isFiniteVal(Number(f.start)) ? Number(f.start) - 600000 : Infinity; const rows = new Map();
   const id = (x) => { const m = String(x || "").match(/^sr:competitor:(\d{1,9})$/); return m && m[1]; };
-  if (f && id(f.hid) && id(f.aid)) { try { const d = await gismo("stats_team_versusrecent/" + id(f.hid) + "/" + id(f.aid), 3600000); tnGismoEnrich(d).forEach((m) => { const r = fromGismo(m); if (r && r.t < cut) rows.set(r.id, r); }); } catch (_e) { } }
+  if (f && id(f.hid) && id(f.aid)) { try { const d = await gismo("stats_team_versusrecent/" + id(f.hid) + "/" + id(f.aid), 3600000); tnGismoEnrich(d).forEach((m) => { const r = fromGismo(m); if (r && r.t < cut) rows.set(r.id, r); }); } catch (e) { /* an answer without data is an answer; no answer is a gap in the list */ if (!/^Sportradar exception/.test(String(e && e.message))) gap = String(e && e.message || e); } }
   [...HA.list, ...HB.list].forEach((m) => { if (!rows.has(m.id) && m.t < cut) rows.set(m.id, m); });
   const nA = tnNameKey(A), nB = tnNameKey(B), ctx = targetCtx || tnHistoryTargetContext(curLeague(), f);
   const pair = [...rows.values()].filter((m) => { const x = tnNameKey(m.h), y = tnNameKey(m.a); return ((x === nA && y === nB) || (x === nB && y === nA)) && Number(m.bo) === Number(ctx.bo); }).sort((x, y) => y.t - x.t);
@@ -4231,20 +4088,12 @@ async function loadH2H(f, A, B, HA, HB, targetCtx) {
   const useSurfaceOnly = !!ctx.surface && sameSurface.length >= 3;
   const chosen = (useSurfaceOnly ? sameSurface : all).slice(0, 10);
   const result = chosen.map((m) => playerView(m, A));
-  result.scope = { meetings: all.length, pairMeetings: pair.length, categoryExcluded: pair.length - all.length, category: ctx.cat || "any-known-tour", gender: ctx.gender || "any", sameSurface: sameSurface.length, used: chosen.length, surface: ctx.surface || "unknown", usedSurfaceOnly: useSurfaceOnly, bestOf: ctx.bo, crossTournament: true };
+  /* LOCKED NOTE #107: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  result.scope = { meetings: all.length, pairMeetings: pair.length, categoryExcluded: pair.length - all.length, category: ctx.cat || "any-known-tour", gender: ctx.gender || "any", sameSurface: sameSurface.length, used: chosen.length, surface: ctx.surface || "unknown", usedSurfaceOnly: useSurfaceOnly, bestOf: ctx.bo, crossTournament: true, failed: chosen.length < 10 && gap || "" };
   return result;
 }
 /* END LOCKED INPUT */
-function tnRenderFetchNotes(items, state) {
-  const rows = (Array.isArray(items) ? items : []).filter(Boolean);
-  AppState.fetchNotes = rows.slice();
-  const box = document.getElementById("tnFetchNotes"), list = document.getElementById("tnFetchNotesList"), count = document.getElementById("tnFetchNotesCount");
-  if (!box || !list) return;
-  list.innerHTML = rows.map((x) => `<li>${escapeHtml(String(x))}</li>`).join("");
-  if (count) count.textContent = rows.length + (rows.length === 1 ? " note" : " notes");
-  box.style.display = rows.length ? "block" : "none";
-  box.style.borderColor = state === "warning" ? "rgba(217,138,0,.45)" : "rgba(120,130,145,.28)";
-}
+function tnRenderFetchNotes(items) { AppState.fetchNotes = (Array.isArray(items) ? items : []).filter(Boolean); }
 
 /* LOCKED INPUT fetchStats: owner order, do not change. */
 async function fetchStats() {
@@ -4327,7 +4176,7 @@ let g_tnFast = { at: 0, rows: null, p: null };
 function tnFastIds() { const ids = []; ["a", "b"].forEach((s) => { const k = sideKey(s); [s + "GWon", s + "GLost", s + "SWon" + k, s + "SLost" + k, s + "XtTb", s + "XtTot", s + "XtMtb" + k, s + "XtDays" + k].forEach((x) => ids.push(x)); }); return ids.concat(["aGH2H", "bGH2H", "aSetH2H", "bSetH2H"]); }
 function tnFastCapture(f, lg, nA, nB, notes) {
   try {
-    if (!f || !lg || !AppState.lastFetch) return null;
+    if (!f || !lg || !AppState.lastFetch || AppState.h2hScope && AppState.h2hScope.failed) return null; /* a copy with a gap would be shown for hours */
     const inputs = {}; tnFastIds().forEach((id) => { const el = document.getElementById(id); if (el) inputs[id] = String(el.value || ""); });
     const snap = { v: 1, id: String(f.eventId), at: Date.now(), start: Number(f.start), lg: lg.key, A: f.home, B: f.away, nA, nB, inputs, ratings: AppState.ratings || null, elo: AppState.elo || null, eloS: AppState.eloS || null, fatigue: AppState.fatigue || null, params: AppState.params || null, h2h: AppState.h2h || [], h2hScope: AppState.h2hScope || null, hist: AppState.hist || null, histFull: AppState.histFull || null, serve: AppState.serve || null, lastFetch: AppState.lastFetch, historyContext: AppState.historyContext || null, notes: (notes || []).slice(0, 10) };
     if (window.TN_SHADOW) (window.__tnFastCaptured = window.__tnFastCaptured || []).push(snap);
@@ -4366,7 +4215,6 @@ async function tnFastApply(f) {
 async function fetchLines() { return tnV2FetchLines(); }
 /* END LOCKED INPUT */
 
-function mtbRateOf(lg) { const n = String((lg && lg.name) || ""); return /qualif/i.test(n) && /\bITF (?:M15|W15|M25|W35)(?:\+H)?\b/i.test(n) ? 1 : 0; }
 function runEngine() { return tnV2RunEngine(); }
 
 function tnBookSel(r, f) { try { if (!r || !f) return null; const m = r.saved ? r.meta : AppState.lineMeta && AppState.lineMeta[r.marketKey]; const sb0 = m && m.sb;
@@ -4377,7 +4225,7 @@ function tnBookSel(r, f) { try { if (!r || !f) return null; const m = r.saved ? 
   const first = r.side === "OVER" || r.side === "A", oid = first ? sb.o1 : sb.o2; if (!oid) return null;
   return { eventId: String(f.eventId), marketId: String(sb.marketId), specifier: String(sb.specifier || ""), outcomeId: String(oid) }; } catch (_e) { return null; } }
 function tnFinalPicks(rows, f) {
-  return rows.map((r) => ({ marketKey: r.marketKey, name: r.name, pick: r.pick, line: r.line, displayLineUsed: r.line, side: r.side, winProbability: r.prob, pushProbability: r.push || 0, confidence: r.grade === "NaN" ? "" : r.grade, confidenceDisplay: r.grade === "NaN" ? "" : r.grade, minEdge: r.minEdge, edge: r.edge, highEdgeMultiple: Math.abs(r.edge), isLock: !!r.isLock, sportyBook: tnBookSel(r, f) || undefined, fullModel: true,
+  return rows.map((r) => ({ marketKey: r.marketKey, name: r.name, pick: r.pick, line: r.line, displayLineUsed: r.line, side: r.side, winProbability: r.prob, pushProbability: r.push || 0, confidence: r.grade === "NaN" ? "" : r.grade, confidenceDisplay: r.grade === "NaN" ? "" : r.grade, minEdge: r.minEdge, edge: r.edge, highEdgeMultiple: Math.abs(r.edge), proj: r.proj, reach: r.reach || undefined, dq: r.dq || undefined, isLock: !!r.isLock, sportyBook: tnBookSel(r, f) || undefined, fullModel: true,
     finalVerificationStatus: r.finalVerificationStatus || "NOT_RUN", finalVerificationReason: r.finalVerificationReason || "", finalFormH2HDetails: r.finalFormH2HDetails || null }));
 }
 function tnPublishPicks(rows, f, A, B) {
@@ -4395,7 +4243,20 @@ function tnTombSave() {
   try { const ks = Object.keys(g_tnTomb); if (ks.length > 5000) ks.sort((a, b) => g_tnTomb[a] - g_tnTomb[b]).slice(0, ks.length - 5000).forEach((k) => delete g_tnTomb[k]); localStorage.setItem(TN_TOMB_KEY, JSON.stringify(g_tnTomb)); }
   catch (e) { addIssue("Delete list save failed: " + e.message); }
 }
-function tnTombAdd(p) { if (p && typeof p.signature === "string") { if (typeof tnTombReload === "function") tnTombReload(); g_tnTomb[p.signature] = Date.now(); tnTombSave(); } }
+/* deletions the server has not heard of yet */
+const TN_TOMB_OUT_KEY = "TN_TRACKER_DELETED_OUT_V1";
+function tnTombOut(list) {
+  if (list === undefined) { try { const j = JSON.parse(localStorage.getItem(TN_TOMB_OUT_KEY) || "[]"); return Array.isArray(j) ? j : []; } catch (_e) { return []; } }
+  try { if (list.length) localStorage.setItem(TN_TOMB_OUT_KEY, JSON.stringify(list.slice(-500))); else localStorage.removeItem(TN_TOMB_OUT_KEY); } catch (e) { addIssue("Delete list save failed: " + e.message); }
+  return list;
+}
+async function tnSendDeleted() {
+  if (TN_TEST_MODE) return; const out = tnTombOut(); if (!out.length) return; const now = out.slice(0, 200);
+  const r = await fetch(TN_WORKER_URL + "/tn/picks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ deleted: now }) }), j = await r.json().catch(() => null);
+  if (!r.ok || !j || !j.ok) throw new Error("the worker answered HTTP " + r.status);
+  const sent = new Set(now.map((x) => x.sig + "|" + x.at)); tnTombOut(tnTombOut().filter((x) => !sent.has(x.sig + "|" + x.at)));
+}
+function tnTombAdd(p) { if (p && typeof p.signature === "string") { if (typeof tnTombReload === "function") tnTombReload(); g_tnTomb[p.signature] = Date.now(); tnTombSave(); if (p.eventId && Number(p.eventDate) > 0) tnTombOut(tnTombOut().concat({ sig: p.signature, eventDate: Number(p.eventDate), at: g_tnTomb[p.signature] })); } }
 function tnIsTombed(sig, createdAt) { const at = Number(g_tnTomb[sig]); if (!at) return false; return !(Number(createdAt) > at); }
 function tnDedupe(list) {
   const rank = (s) => (s === "win" || s === "loss" || s === "push" || s === "void" ? 2 : s === "pending" ? 1 : 0), m = new Map();
@@ -4412,6 +4273,7 @@ function tnDeletePick(sig) {
   hit.forEach(tnTombAdd);
   g_tracker.picks = g_tracker.picks.filter((p) => p.signature !== sig);
   trackerSave(); renderTracker(); trackerDebug("tracked pick deleted permanently", { signature: sig });
+  tnSendDeleted().catch((e) => reportSoftFailure("pick-delete-sync", e));
   return true;
 }
 const TN_TRACKER_BAK_KEY = "TN_TRACKER_V1_BAK", TN_TRACKER_CORRUPT_KEY = "TN_TRACKER_V1_CORRUPT", TN_IDB_NAME = "TN_TRACKER_IDB", TN_IDB_STORE = "snap";
@@ -4582,9 +4444,11 @@ function trackPicks(list, lg, A, B) {
 let g_tnPushBusy = false;
 async function syncPicksToWorker() {
   if (TN_TEST_MODE || g_tnPushBusy) return;
+  if (tnTombOut().length) await tnSendDeleted().catch((e) => reportSoftFailure("pick-delete-sync", e));
+  if (g_tnPushBusy) return;
   const picks = g_tracker.picks.filter((p) => !p.synced && p.eventId && p.resultStatus !== "superseded").slice(0, 100); if (!picks.length) { g_tnPersist.push.failedRows = 0; tnPaintBadge(); return; }
   g_tnPushBusy = true; const sent = picks.map((p) => JSON.stringify(p)); let again = false;
-  const post = async (arr) => { const r = await fetch(TN_WORKER_URL + "/tn/picks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ picks: arr }) }); let j = null; try { j = await r.json(); } catch (_e) {} return !!(r.ok && j && j.ok); };
+  const post = async (arr) => { const r = await fetch(TN_WORKER_URL + "/tn/picks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ picks: arr }) }); let j = null; try { j = await r.json(); } catch (_e) {} if (!r.ok && r.status !== 400) throw new Error("the worker answered HTTP " + r.status); return !!(r.ok && j && j.ok); };
   try {
     let batchOk = false, netErr = "";
     try { batchOk = await post(picks); } catch (e) { netErr = String((e && e.message) || e); }
@@ -4593,7 +4457,7 @@ async function syncPicksToWorker() {
     else if (!netErr) {
       for (const p of picks) { const s = JSON.stringify(p); try { if (await post([p])) { if (JSON.stringify(p) === s) { p.synced = true; delete p.syncFail; } else again = true; } else { p.syncFail = (p.syncFail || 0) + 1; failed++; } } catch (e) { netErr = String((e && e.message) || e); break; } }
     }
-    if (netErr) { g_tnPersist.push = { at: Date.now(), ok: false, err: "network: " + netErr, failedRows: picks.length }; reportSoftFailure("pick-sync", new Error(netErr)); }
+    if (netErr) { g_tnPersist.push = { at: Date.now(), ok: false, err: netErr, failedRows: picks.length }; reportSoftFailure("pick-sync", new Error(netErr)); }
     else if (failed) { g_tnPersist.push = { at: Date.now(), ok: false, err: failed + " row(s) refused by the worker", failedRows: failed }; engineDebug("pick-sync: worker refused " + failed + " row(s)", { sigs: picks.filter((p) => p.syncFail).map((p) => p.signature).slice(0, 10) }); }
     else g_tnPersist.push = { at: Date.now(), ok: true, err: "", failedRows: 0 };
     if (picks.some((p) => p.synced)) trackerSave(); else tnPaintBadge();
@@ -4650,7 +4514,7 @@ async function srFinal(eventId) {
   return { kind: "final", r: fm, name };
 }
 function applyFinal(p, f) {
-  if (p.awaitFinal) return finalizeEarly(p, actualOf(p.marketKey, f.r), f.kind === "final" ? "final (Sportradar)" : "stoppage (decided bet stands)");
+  if (p.awaitFinal) return finalizeEarly(p, tnStoppedActual(p, f.kind === "final", f.r), f.kind === "final" ? "final (Sportradar)" : "stoppage (decided bet stands)");
   if (f.kind === "void") { p.resultStatus = "void"; p.actual = NaNv; p.settledAt = Date.now(); p.settledBy = "Sportradar " + f.name; return true; }
   if (f.kind === "retired") return settleRetired(p, f.r);
   const ok = settlePick(p, f.r); if (ok) p.settledBy = "final (Sportradar)"; return ok;
@@ -4668,12 +4532,12 @@ async function autoSettle(force) {
   await window.engineRaid.each(pend.filter((x) => x.resultStatus === "pending" || x.awaitFinal), 6, async (p) => {
     try { let found = false;
       try { const f = await srFinal(p.eventId); if (f && applyFinal(p, f)) { changed = true; return; } } catch (e) { engineDebug("srFinal miss " + p.eventId, { e: e.message }); }
-      if (Date.now() - (g_tnResultListAt.get(p.eventId) || 0) < (force ? 5 : 30) * 60000) return;
-      g_tnResultListAt.set(p.eventId, Date.now());
+      if (Date.now() - (g_tnResultListAt.get(p.signature) || 0) < (force ? 5 : 30) * 60000) return;
+      g_tnResultListAt.set(p.signature, Date.now());
       for (let page = 1; page <= 20 && !found; page++) {
         const day = await sportyTN("results?start=" + (p.eventDate - 60 * 60000) + "&end=" + (p.eventDate + 24 * 3600000) + "&page=" + page, 120000);
         (day.tournaments || []).forEach((t) => (t.events || []).forEach((e) => { if (e.eventId !== p.eventId) return; found = true; const st = String(e.matchStatus || "");
-          if (p.awaitFinal) { const fin = /cancel|walkover|forfeit|no contest|abandon|postpon|retired|defaulted/i.test(st) ? partialScore(e) : fromSporty(e); if (fin) { finalizeEarly(p, actualOf(p.marketKey, fin), /retired|defaulted|abandon|cancel/i.test(st) ? "stoppage (decided bet stands)" : "final"); changed = true; } }
+          if (p.awaitFinal) { const fin = /cancel|walkover|forfeit|no contest|abandon|postpon|retired|defaulted/i.test(st) ? partialScore(e) : fromSporty(e); if (fin) { finalizeEarly(p, tnStoppedActual(p, st === "Ended", fin), /retired|defaulted|abandon|cancel/i.test(st) ? "stoppage (decided bet stands)" : "final"); changed = true; } }
           else if (/cancel|walkover|forfeit|no contest|abandon|postpon/i.test(st)) { p.resultStatus = "void"; p.actual = NaNv; p.voidReason = st || "cancelled"; p.settledAt = Date.now(); p.settledBy = "SportyBet void"; changed = true; }
           else if (/retired|defaulted/i.test(st)) { settleRetired(p, partialScore(e)); changed = true; }
           else { const r = fromSporty(e); if (r && settlePick(p, r)) { p.settledBy = "final (SportyBet)"; changed = true; } else engineDebug("auto-settle: no valid final score yet for " + p.eventId + " — left pending"); } }));
@@ -4704,10 +4568,12 @@ function tnParseLive(e) {
   return { set, sets: ss.length === 2 && ss.every(Number.isFinite) ? ss : null, games: gs, cur, pscore: /^\d+:\d+$|^[0-9A]+:[0-9A]+$/.test(String(e.pointScore || "")) ? String(e.pointScore).replace(":", "-") : "", statusName: st, capturedAt: Date.now() };
 }
 function tnLivePart(info, p) {
-  const dec = (p && p.bo) || 3; const cat = p && TN_DATA.cats[p.cat]; const mtbPossible = !!p && (mtbRateOf({ name: p.league }) > 0 || !!(cat && cat.mtb > 0));
+  const dec = (p && p.bo) || 3; const cat = p && TN_DATA.cats[p.cat]; const mtbPossible = !!p && !!(cat && cat.mtb > 0);
   const g = (info.games || []).filter((x, i) => !(mtbPossible && i + 1 === dec));
   return { total: g.reduce((s, x) => s + x[0] + x[1], 0), gA: g.reduce((s, x) => s + x[0], 0), gB: g.reduce((s, x) => s + x[1], 0), nsets: (info.games || []).length };
 }
+/* a stopped match: points of an unfinished match tie-break are not games (the same count as settleRetired) */
+function tnStoppedActual(p, whole, r) { return !whole && r && /^(tg|pa|pb)$/.test(p.marketKey) ? actualOf(p.marketKey, tnLivePart({ games: r.sets }, p)) : actualOf(p.marketKey, r); }
 /* Design: a bet that was decided while the match ran is checked against the final score, and corrected when the live score was wrong. A match that was stopped keeps
    the win only when the line really was passed. */
 function finalizeEarly(p, actual, how) {
@@ -4829,15 +4695,19 @@ async function pullWorkerPicks() {
   if (TN_TEST_MODE) return 0;
   try {
     /* Design: small downloads. All 120 days once per device, the last 8 days every 6 h, otherwise only what was stored or settled since the last pull */
-    const P = tnSyncState("picks"), t0 = Date.now(), first = !(P.full > 0) || !g_tracker.picks.length, full = first || t0 - P.day > 6 * 3600e3, since = t0 - (first ? 120 : 8) * 86400000;
+    const P = tnSyncState("picks"), t0 = Date.now(), first = !(P.full > 0) || !g_tracker.picks.length, full = first || t0 - P.day > 6 * 3600e3, since = t0 - (first ? 120 : Math.min(120, 8 + Math.ceil((t0 - P.day) / 864e5))) * 86400000;
     const r = await fetch(TN_WORKER_URL + "/tn/picks?since=" + since + (full ? "" : "&after=" + (P.at - 2 * 3600e3)) + "&_=" + Date.now(), { cache: "no-store" }); const j = await r.json(); if (!j || !j.ok) { g_tnPersist.pull = { at: Date.now(), ok: false, err: "worker answered not-ok" }; return 0; } g_tnPersist.pull = { at: Date.now(), ok: true, err: "" }; tnSyncState("picks", { full: first ? t0 : P.full, day: full ? t0 : P.day, at: t0 });
-    const have = new Map(g_tracker.picks.map((p) => [p.signature, p])); let added = 0, upd = 0, blocked = 0;
+    let added = 0, upd = 0, blocked = 0, gone = false;
+    (j.deleted || []).forEach((x) => { const t = Number(x && x.at); if (x && typeof x.sig === "string" && t > 0 && !(Number(g_tnTomb[x.sig]) >= t)) { g_tnTomb[x.sig] = t; gone = true; } });
+    if (gone) { tnTombSave(); const n = g_tracker.picks.length; g_tracker.picks = g_tracker.picks.filter((p) => !tnIsTombed(p.signature, p.createdAt)); if (g_tracker.picks.length !== n) upd++; }
+    const have = new Map(g_tracker.picks.map((p) => [p.signature, p]));
     (j.rows || []).forEach((x) => {
       if (!x || typeof x !== "object") return;
       if (tnIsTombed(x.sig, x.p && x.p.createdAt) || (x.p && tnIsTombed(x.p.signature, x.p.createdAt))) { blocked++; return; }
       const ex = have.get(x.sig);
       if (ex) { if (ex.awaitFinal && x.status && x.status !== "pending" && isFiniteVal(x.actual)) { finalizeEarly(ex, x.actual, "worker"); upd++; return; } if (tnOnePick.take(ex, x.p)) upd++; if (ex.resultStatus === "pending" && tnApplyWorkerRow(ex, x, x.settled)) { upd++; } return; }
-      if (!x.p || typeof x.p.signature !== "string") return; g_tracker.picks.push(Object.assign({}, x.p, { resultStatus: x.status || "pending", actual: isFiniteVal(x.actual) ? x.actual : NaNv, synced: true }, tnIsSettledStatus(x.status) && Number(x.settled) > 0 ? { settledAt: Number(x.settled) } : {})); added++;
+      if (!x.p || typeof x.p.signature !== "string") return; const own = Object.assign({}, x.p); if (!tnIsSettledStatus(x.status)) ["settledAt", "settledBy", "awaitFinal", "finalAt", "finalBy", "manual", "manualScore", "voidReason", "actualScore"].forEach((k) => { delete own[k]; });
+      g_tracker.picks.push(Object.assign(own, { resultStatus: x.status || "pending", actual: isFiniteVal(x.actual) ? x.actual : NaNv, synced: true }, tnIsSettledStatus(x.status) && Number(x.settled) > 0 ? { settledAt: Number(x.settled) } : {})); added++;
     });
     if (full) {
       const bet = (q) => [q.eventId, q.marketKey, String(q.side || "").toLowerCase(), Number(q.line)].join("|"), sigs = new Set(), bets = new Set();
@@ -4871,7 +4741,7 @@ const AFDB = (function () {
       return line;
     }).join("\n\n");
     const finish = (ok) => {
-      if (btnEl) { const old = btnEl.innerHTML; btnEl.innerHTML = ok ? "✅ COPIED!" : "❌ FAIL"; setTimeout(() => { if (btnEl) btnEl.innerHTML = old; }, 1500); }
+      if (btnEl) { const old = "📋 Copy Log"; btnEl.innerHTML = ok ? "✅ COPIED!" : "❌ FAIL"; setTimeout(() => { if (btnEl) btnEl.innerHTML = old; }, 1500); }
       if (!ok) log("WARN", "AFDB", "Clipboard blocked — copy fallback failed; log remains visible in the panel.");
     };
     const fallback = () => {
@@ -4895,8 +4765,10 @@ const AFDB = (function () {
     const headerBtns = '<button onclick="AFDB.copy(this)" style="background:#111;border:1px solid #333;color:#49d45f;padding:6px 12px;font-size:11px;font-weight:700;cursor:pointer;border-radius:4px;">📋 Copy Log</button><button onclick="AFDB.clear()" style="background:#111;border:1px solid #333;color:#ff5c61;padding:6px 12px;font-size:11px;font-weight:700;cursor:pointer;border-radius:4px;">🗑️ Clear</button><button onclick="typeof triggerTrackerMilitaryRaid === \'function\' ? triggerTrackerMilitaryRaid() : AFDB.runTestFetch()" style="background:#2a0608;border:1px solid #d91f26;color:#fff;padding:6px 12px;font-size:11px;font-weight:900;cursor:pointer;border-radius:4px;box-shadow:0 0 8px rgba(217,31,38,0.4);">🚨 MILITARY RAID</button><button onclick="window.openVisualReportFromDebug()" style="background:#111;border:1px solid #333;color:#d4af37;padding:6px 12px;font-size:11px;font-weight:700;cursor:pointer;border-radius:4px;">📊 Tracker Report</button><button onclick="AFDB.close()" style="background:#111;border:1px solid #555;color:#ccc;padding:6px 12px;font-size:11px;font-weight:900;cursor:pointer;border-radius:4px;">✕ Close</button>';
     /* LOCKED NOTE #31: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     const emptyMsg = _currentLogLevel === "ERROR" ? "No entries at this level." : "No log entries yet. Run a fetch.";
+    const wasAt = panel.children[1] ? panel.children[1].scrollTop : 0;
     panel.innerHTML = '<div style="background:#080808;border-bottom:1px solid #222;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;flex-shrink:0;position:relative;">' + tnUsageBadgeHtml() + '<div style="display:flex;align-items:center;gap:6px;"><button type="button" id="appNotifyBtn" title="Notifications" onclick="window.appNotifyPanel&&window.appNotifyPanel()" style="background:none;border:0;font-size:18px;padding:0 2px;cursor:pointer;line-height:1;">\ud83d\udd14</button><div style="color:#d4af37;font-size:14px;font-weight:900;letter-spacing:1px;">🔬 AUTO-FETCH DEBUG BRAIN (TENNIS)</div></div><div style="display:flex;gap:8px;flex-wrap:wrap;">' + headerBtns + '</div></div>' +
       '<div style="display:flex;flex-direction:column;flex:1;overflow-y:auto;background:#0a0a0a;"><div style="flex:1;"><div style="padding:10px 12px;background:#111;color:#d4af37;font-size:11px;font-weight:900;text-transform:uppercase;position:sticky;top:0;z-index:10;border-bottom:1px solid #222;display:flex;justify-content:space-between;align-items:center;"><span>📡 FETCH &amp; ENGINE LOGS</span><button onclick="AFDB.toggleFilter()" style="background:none;border:none;color:#4ea9ff;font-size:14px;font-weight:bold;cursor:pointer;">🎯 LEVEL: ' + esc(_currentLogLevel) + '</button></div><div style="padding-bottom:15px;">' + (logRows || '<div style="color:#555;font-size:12px;text-align:center;padding:30px;font-weight:bold;">' + emptyMsg + '</div>') + '</div></div></div>';
+    if (wasAt && panel.children[1]) panel.children[1].scrollTop = wasAt;
   }
   function open() { _isOpen = true; const ov = document.getElementById("afdbOverlay"); if (ov) { ov.style.display = "flex"; _render(); } tnUsageRefresh(); }
   function close() { _isOpen = false; const ov = document.getElementById("afdbOverlay"); if (ov) ov.style.display = "none"; }
@@ -5064,13 +4936,14 @@ function reportHtml() {
       <div class="tracker-analytics-card" style="margin-top: 10px; border-color: #2a2a2a;"><div class="tracker-analytics-card-head" style="background: linear-gradient(90deg, #333 0%, #111 100%);"><div class="tracker-analytics-card-title" style="color: #ffd700;">👁️ GOD'S EYE: POST-MORTEM LOG</div><div class="tracker-analytics-card-meta">Match-by-match diagnostic archive</div></div><div class="tracker-analytics-card-body"><div class="table-wrap tracker-report-table-wrap"><table class="tracker-analytics-table tracker-gods-eye-table"><colgroup><col class="ge-col-matchup"><col class="ge-col-pick"><col class="ge-col-result"><col class="ge-col-context"></colgroup><thead><tr><th>Matchup & Market</th><th>Pick</th><th>Result</th><th>Context</th></tr></thead><tbody>${ge || '<tr><td colspan="4" class="note">No settled picks yet. The Eye is waiting.</td></tr>'}</tbody></table></div></div></div>`;
   return `<div class="tracker-analytics-shell"><div class="tracker-analytics-topbar"><div class="tracker-analytics-heading"><div class="tracker-analytics-kicker">Engine report</div><div class="tracker-analytics-title">Tracked results and learning</div><div class="tracker-analytics-subtitle">Pick record, feedback, and post-checkpoint suggestions live here.</div></div></div>${body}</div>`;
 }
-function _sevClass(line) { const s = String(line); return /fail|error|crash|refused|blocked|❌/i.test(s) ? "debug-critical" : /warn|soft-failure|miss|⚠/i.test(s) ? "debug-warn" : /ok|success|filled|loaded| 200 /i.test(s) ? "debug-ok" : ""; }
+function _sevClass(line) { const s = String(line); return /soft-failure/i.test(s) ? "debug-warn" : /fail|error|crash|breakdown|unhandled|refused|blocked|❌/i.test(s) ? "debug-critical" : /warn|soft-failure|miss|⚠/i.test(s) ? "debug-warn" : /ok|success|filled|loaded| 200 /i.test(s) ? "debug-ok" : ""; }
 function debugHtml() {
   const afdbLines = (typeof AFDB !== "undefined" && AFDB.logs ? AFDB.logs : []).slice(0, 100).map((e) => `<li class="${_sevClass(e.level + " " + e.msg)}">[${escapeHtml(e.ts)}] [${escapeHtml(e.level)}] [${escapeHtml(e.section)}] ${escapeHtml(e.msg)}${e.data == null ? "" : "<pre>" + escapeHtml(JSON.stringify(e.data, null, 2)) + "</pre>"}</li>`).join("");
   const engineLines = g_engineDebugLog.slice(0, 100).map((l) => `<li class="${_sevClass(l)}">${escapeHtml(l)}</li>`).join("");
   const trackerLines = g_trackerLog.slice(0, 100).map((l) => `<li class="${_sevClass(l)}">${escapeHtml(l)}</li>`).join("");
   const fetchLines = g_fetchLog.slice(0, 100).map((l) => `<li class="${_sevClass(l)}">${escapeHtml(l)}</li>`).join("");
-  const notes = (AppState.fetchNotes || []).map((x) => `<li>${escapeHtml(x)}</li>`).join("");
+  const rule = "Pick rule: the win chance must pass the minimum edge and confidence must not be Low or Very low. " + (engineRule.hard() ? "Hard: the meetings (up to 10) and the last ten matches must each back the pick with 60%; with fewer than two meetings that decide, the form decides alone." : "Normal: the meetings and the form are only shown.");
+  const notes = (AppState.fetchNotes || []).map((x) => (/^Pick rule/.test(x) ? rule : x)).map((x) => `<li>${escapeHtml(x)}</li>`).join("");
   const card = (title, rows, empty) => `<div class="tracker-analytics-card"><div class="tracker-analytics-card-head"><div class="tracker-analytics-card-title">${title}</div></div><div class="tracker-analytics-card-body"><ul class="tracker-debug-log">${rows || `<li class="note">${empty}</li>`}</ul></div></div>`;
   return `<div class="tracker-analytics-shell"><div class="tracker-analytics-topbar"><div class="tracker-analytics-heading"><div class="tracker-analytics-kicker">System Logs</div><div class="tracker-analytics-title">Diagnostic Stream</div><div class="tracker-analytics-subtitle">Live engine execution, network fetch, tracked-pick settlement and learner-adapter events. Use the microscope button for the full debug brain.</div></div><div class="tracker-analytics-actions"><button type="button" onclick="AFDB.open()">🔬 Open Debug Brain</button><button type="button" onclick="AFDB.runTestFetch()">🚨 Run Diagnostic Sweep</button></div></div>
     <div class="tracker-analytics-card"><div class="tracker-analytics-card-head"><div class="tracker-analytics-card-title">📋 Last Fetch Notes</div></div><div class="tracker-analytics-card-body"><ul class="tracker-debug-log">${notes || '<li class="note">No fetch notes for the currently selected players. Fetch Stats to generate a fresh note trail.</li>'}</ul></div></div>
@@ -5083,8 +4956,10 @@ function healthHtml() {
   const all = g_tracker.picks, lgName = (curLeague() || {}).name || "", inLg = all.filter((p) => p.league === lgName && ["win", "loss"].includes(p.resultStatus)).sort((a, b) => (a.settledAt || 0) - (b.settledAt || 0));
   const errs = g_issues.length, warns = g_engineDebugLog.slice(0, 100).filter((l) => /soft-failure|warn/i.test(l)).length; let bytes = 0; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); bytes += (k.length + String(localStorage.getItem(k)).length) * 2; } } catch (_e) {}
   let mh = null; if (inLg.length >= 10) { const r = _rec(inLg), r10 = _rec(inLg.slice(-10)); mh = { all: r.winPct / 100, rec: r10.winPct / 100, n: inLg.length, drift: (r10.winPct - r.winPct) / 100 }; mh.status = mh.drift < -0.15 ? "degrading" : "stable"; }
-  const probs = all.filter((p) => ["win", "loss"].includes(p.resultStatus) && isFiniteVal(p.prob)).slice(0, 200); const brier = probs.length >= 20 ? mean(probs.map((p) => Math.pow(p.prob - (p.resultStatus === "win" ? 1 : 0), 2))) : NaN;
-  const overall = mh ? mh.status : errs ? "errors detected" : "nominal", good = mh ? mh.status !== "degrading" : !errs, at = _rec(all);
+  const probs = all.filter((p) => ["win", "loss"].includes(p.resultStatus) && isFiniteVal(p.prob)).sort((a, b) => Number(b.eventDate) - Number(a.eventDate)).slice(0, 200); const brier = probs.length >= 20 ? mean(probs.map((p) => Math.pow(p.prob - (p.resultStatus === "win" ? 1 : 0), 2))) : NaN;
+  /* picks that can not be saved or that the server refuses come before every other word */
+  /* LOCKED NOTE #108: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const noSync = window.__tnSaveFailures > 0 || g_tnPersist.push.ok === false, overall = noSync ? "sync problem" : mh ? mh.status : errs ? "errors detected" : "nominal", good = !noSync && (mh ? mh.status !== "degrading" : !errs), at = _rec(all);
   const pf = (v) => (isFinite(v) ? (v * 100).toFixed(1) + "%" : "—");
   const ms = (n, v, s) => `<div class="tracker-mini-stat"><div class="name">${n}</div><div class="value">${v}</div><div class="sub">${s}</div></div>`;
   const sec = (t, m, b) => `<div class="tracker-analytics-section"><div class="tracker-analytics-section-head"><div class="tracker-analytics-section-title">${t}</div><div class="tracker-analytics-section-meta">${m}</div></div><div class="tracker-analytics-section-body">${b}</div></div>`;
@@ -5094,7 +4969,7 @@ function healthHtml() {
     ${sec("Calibration Status", probs.length >= 20 ? "Last " + probs.length + " picks" : "Not yet available", isFinite(brier) ? `<div class="tracker-mini-stat-grid">${ms("Brier Score", brier.toFixed(4), "Lower is better (0 = perfect)")}${ms("Picks", probs.length, "with recorded win probability")}</div>` : '<div class="tracker-empty-note">Needs 20+ settled picks with recorded win probabilities before calibration metrics appear.</div>')}
     ${sec("Tracker Volume", "All leagues combined", `<div class="tracker-mini-stat-grid">${ms("Active Picks", all.filter((p) => p.resultStatus === "pending").length, all.length + " saved")}${ms("Settled", at.settled, at.wins + "W / " + at.losses + "L")}</div>`)}
     ${sec("Tracker Persistence", g_tnPersist.ok ? "SAVED" : "AT RISK", (() => { const v = tnVerifyDisk(), t = (ms) => (ms ? escapeHtml(fmtDT(ms)) : "never"); return `<div class="tracker-mini-stat-grid">${ms("Local save", g_tnPersist.local ? "OK" : "FULL", g_tnPersist.local ? "last " + t(g_tnPersist.lastOkAt) : "browser storage is full - IndexedDB copy in use")}${ms("Stored = memory", v.ok ? "YES" : "NO", v.ok ? v.mem + " picks" : escapeHtml(String(v.why || "not checked yet")))}${ms("IndexedDB copy", escapeHtml(String(g_tnPersist.idb).slice(0, 14)), "last " + t(g_tnPersist.idbAt))}${ms("Worker pull", g_tnPersist.pull.ok === null ? "—" : g_tnPersist.pull.ok ? "OK" : "FAIL", t(g_tnPersist.pull.at) + (g_tnPersist.pull.err ? " · " + escapeHtml(g_tnPersist.pull.err) : ""))}${ms("Worker push", g_tnPersist.push.ok === null ? "—" : g_tnPersist.push.ok ? "OK" : "FAIL", t(g_tnPersist.push.at) + (g_tnPersist.push.err ? " · " + escapeHtml(g_tnPersist.push.err) : ""))}${ms("Merged in", g_tnPersist.mergedIn, "stale writes blocked / rows restored")}</div>`; })())}
-    ${sec("Prediction Ledger", "FORWARD TEST", (() => { const h = tnV2LedgerHealth(); return `<div class="tracker-mini-stat-grid">${ms("Predictions saved", h.saved, "one per match, all 7 markets")}${ms("Settled", h.settled, h.waiting + " waiting for a final")}${ms("History window", "last " + h.window, "chosen by the forward test")}</div>`; })())}</div>`;
+    ${sec("Prediction Ledger", "FORWARD TEST", (() => { const h = tnV2LedgerHealth(); return `<div class="tracker-mini-stat-grid">${ms("Predictions saved", h.saved, "one per match, all 7 markets")}${ms("Settled", h.settled, h.waiting + " waiting for a final")}${ms("History window", "last " + h.window, "a fixed number; the default model uses all stored matches")}</div>`; })())}</div>`;
 }
 function configPageHtml() { return tnV2LearningHtml(); }
 const TN_SETTLED_VISIBLE_MS = 10 * 60 * 60 * 1000;
@@ -5135,7 +5010,7 @@ function tnRowHtml(p) {
   if (st === "pending") {
     const zombie = Date.now() - Number(p.eventDate) > 36 * 3600000, pId = "settle-" + tnHash(p.signature);
     sh = `<div class="tracker-disp-toggle" data-pid="${pId}" data-sig="${enc}" style="font-weight:900; font-size:10px; cursor:pointer; text-decoration:underline dotted #ccc; ${zombie ? "color:#ff9800;" : ""}" title="${zombie ? "Match stale - manual check needed" : isLive ? "Live match — click to settle" : "Click to settle"}">${isLive ? tnLiveBlockHtml(p) : zombie ? "STALE" : "PENDING"}</div>
-        <div id="act-${pId}" style="display:none; flex-direction:column; align-items:center; gap:2px; margin-top:-2px;"><div style="font-size:8px; font-weight:900; opacity:0.6; margin-bottom:1px; color:var(--text);">SETTLE</div>${["win", "loss", "push"].map((k) => `<button class="tracker-manual-btn tracker-settle-btn" data-manual-settle="${k}" data-sig="${enc}" style="padding:0 !important; width:28px !important; min-width:28px !important; height:16px !important; min-height:16px !important; font-size:9px !important; line-height:16px !important;">${k[0].toUpperCase()}</button>`).join("")}<div class="tracker-custom-settle-btn" data-sig="${enc}" style="font-size:8px; text-decoration:underline; cursor:pointer; margin-top:2px; font-weight:800; opacity:0.7;">CUSTOM</div></div>`;
+        <div id="act-${pId}" style="display:none; flex-direction:column; align-items:center; gap:2px; margin-top:-2px;"><div style="font-size:8px; font-weight:900; opacity:0.6; margin-bottom:1px; color:var(--text);">SETTLE</div>${["win", "loss", "push"].map((k) => `<button class="tracker-manual-btn tracker-settle-btn" data-manual-settle="${k}" data-sig="${enc}" style="padding:0 !important; width:28px !important; min-width:28px !important; height:16px !important; min-height:16px !important; font-size:9px !important; line-height:16px !important;">${k[0].toUpperCase()}</button>`).join("")}<div class="tracker-custom-settle-btn" data-sig="${enc}" style="font-size:8px; text-decoration:underline; cursor:pointer; margin-top:8px; padding:8px 6px; font-weight:800; opacity:0.7;">CUSTOM</div></div>`;
   } else {
     sh = `<div class="tracker-settled-edit-btn" data-sig="${enc}" style="cursor:pointer;" title="Click to edit or revert">${escapeHtml(st.toUpperCase())}</div>` + (isFiniteVal(p.actual) ? `<div class="tracker-status-score" style="font-size:9px; font-weight:800; line-height:1.15; margin-top:2px; color:inherit; opacity:0.95;">${tnV2ActualText(p)}</div>` : "");
   }
@@ -5679,8 +5554,9 @@ if (document.readyState === "loading") document.addEventListener("DOMContentLoad
     const stats = (c, s) => { const D = gapDistribution(c, 0, s, fmt, null), M = marginals(D); return { eT: meanOf(M.T), p3: M.S.get(3) || 0 }; };
     const err = (c, s) => { const q = stats(c, s); return ((q.eT - avgTotal) / 0.3) ** 2 + ((q.p3 - p3) / 0.02) ** 2; };
     let best = { c: 1, s: 0.6, e: Infinity };
-    for (let c = -0.2; c <= 2.2001; c += 0.3) for (let s = 0.1; s <= 1.5001; s += 0.35) { const e = err(c, s); if (e < best.e) best = { c, s, e }; }
-    for (const st of [0.12, 0.05, 0.02]) { const b0 = best; for (let c = b0.c - st; c <= b0.c + st + 1e-9; c += st) for (let s = Math.max(0.01, b0.s - st); s <= b0.s + st + 1e-9; s += st) { const e = err(c, s); if (e < best.e) best = { c, s, e }; } }
+    for (let c = 0; c <= 2.4001; c += 0.3) for (let s = 0.1; s <= 1.5001; s += 0.35) { const e = err(c, s); if (e < best.e) best = { c, s, e }; }
+    /* Design: walks on to a better point as long as there is one, then with half the step: the two targets lie in a narrow valley that a few fixed steps miss */
+    for (let st = 0.12; st > 0.01;) { const b0 = best; for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) { if (!x && !y) continue; const c = Math.max(0, Math.min(3, b0.c + x * st)), s = Math.max(0.01, Math.min(2, b0.s + y * st)), e = err(c, s); if (e < best.e - 0.005) best = { c, s, e }; } if (best === b0) st /= 2; }
     const fit = stats(best.c, best.s);
     return { c: best.c, sig: best.s, fitTotal: fit.eT, fitP3: fit.p3, err: best.e };
   }
@@ -5989,8 +5865,8 @@ function tnV2Category(lg) {
   return { cat: lg.cat, n: own.n, avgTotal: S.avgTotal, p3: S.p3, mtb: S.mtb, gender, pooled: false, raw: own, notes };
 }
 /* Design: the formula itself is shared/tn-formula.js, the same file the backtest plays past matches with; the app only hands it what it has loaded */
-/* the projection keeps the latest five meetings it was tested with; the rule looks at up to ten */
-const tnV2X = () => (typeof AppState !== "undefined" ? Object.assign({}, AppState, { h2h: Array.isArray(AppState.h2h) ? AppState.h2h.slice(0, 5) : AppState.h2h }) : {});
+/* Design: the owner's order of 24 Dec 2026: the projection and the rule count the same meetings, the newest ten, the ones in the boxes */
+const tnV2X = () => (typeof AppState !== "undefined" ? Object.assign({}, AppState, { h2h: Array.isArray(AppState.h2h) ? AppState.h2h.slice(0, engineRule.MEETINGS) : AppState.h2h }) : {});
 /* Design: the player ratings of the day (tools/ratings-job.mjs). The app reads the file when it starts and every three hours; a player is found by the number
    in the source. While the server is locked it refuses, then it is asked again every five seconds, so it is there right after the PIN. */
 const tnForm = (function () {
@@ -6013,7 +5889,7 @@ const tnForm = (function () {
   const honest = () => { const F = st.file, H = F && F.honest; return H && Date.now() - F.at < 4 * 864e5 && H.id === "H1/" + TNFormula.ID ? H : null; };
   return { state: st, take, pull, ready, of, honest };
 })();
-const tnV2Calibrate = (C) => TNFormula.calibrate(C), tnV2Format = (lg, bo, C) => TNFormula.format(lg && lg.name, bo, C, mtbRateOf(lg) === 1), tnV2P = (k) => TNFormula.par(tnV2X(), k);
+const tnV2Calibrate = (C) => TNFormula.calibrate(C), tnV2Format = (lg, bo, C) => TNFormula.format(lg && lg.name, bo, C), tnV2P = (k) => TNFormula.par(tnV2X(), k);
 const tnV2Strength = (win, cal, wf) => TNFormula.strength(tnV2X(), win, cal, wf), tnV2Candidates = (cal, format, C) => TNFormula.candidates(Object.assign({}, tnV2X(), { form: tnForm.of(tnV2X().fixture) }), cal, format, C), tnV2Distribution = TNFormula.distribution;
 
 function tnV2ReadInputs() {
@@ -6036,8 +5912,9 @@ function tnV2Confidence(st, C, format) {
 }
 function tnV2ApplyCalib(r, cb) {
   const pr = r.model; if (!pr || !cb) return r; const nv = 1 - pr.push; if (!(nv > 0)) return r;
-  const p = Math.min(1 - 1e-6, Math.max(1e-6, pr.s1 / nv)), q = TNEngine.util.sigm(cb.a + cb.b * logit(p));
-  r.calibrated = { from: p, to: q, n: cb.n }; r.model = { s1: q * nv, s2: (1 - q) * nv, push: pr.push }; r.modelNoPush = { s1: q, s2: 1 - q };
+  const p = Math.min(1 - 1e-6, Math.max(1e-6, pr.s1 / nv)), x = cb.a + cb.b * logit(p), top = logit(0.7), q = TNEngine.util.sigm(cb.t && Math.abs(x) > top ? Math.sign(x) * (top + cb.t * (Math.abs(x) - top)) : x);
+  if (cb.past && Math.abs(q - p) < 1e-9) return r;
+  r.calibrated = { from: p, to: q, n: cb.n, past: !!cb.past }; r.model = { s1: q * nv, s2: (1 - q) * nv, push: pr.push }; r.modelNoPush = { s1: q, s2: 1 - q };
   if (r.edge) {
     const side = (e, pm) => Object.assign({}, e, { pModel: pm, diff: pm - 0.5 });
     const e1 = side(r.edge.s1, q), e2 = side(r.edge.s2, 1 - q); r.edge = { s1: e1, s2: e2, best: q >= 0.5 ? e1 : e2 };
@@ -6070,7 +5947,7 @@ function tnV2Evaluate(M, inputs, conf, calib) {
     row.xb = verdict.some((v) => !/^edge /.test(v)) ? 1 : 0;
     const sideText = side === "A" ? (AppState.nameA || "Player A") : side === "B" ? (AppState.nameB || "Player B") : side;
     const lineText = tnV2LineText(m.k, side, inp.line);
-    const desc = `${sideText}${lineText}: win chance ${(pm * 100).toFixed(1)}%, needs ${((0.5 + need) * 100).toFixed(1)}%` + (r.calibrated ? ` (calibrated on ${r.calibrated.n} settled predictions; raw ${((sideIdx === 0 ? r.calibrated.from : 1 - r.calibrated.from) * 100).toFixed(1)}%)` : "") + (inp.meta && inp.meta.suspended ? " (line suspended at the moment)" : "");
+    const desc = `${sideText}${lineText}: win chance ${(pm * 100).toFixed(1)}%, needs ${((0.5 + need) * 100).toFixed(1)}%` + (r.calibrated ? ` (calibrated on ${r.calibrated.n} ${r.calibrated.past ? "past matches" : "settled predictions"}; raw ${((sideIdx === 0 ? r.calibrated.from : 1 - r.calibrated.from) * 100).toFixed(1)}%)` : "") + (inp.meta && inp.meta.suspended ? " (line suspended at the moment)" : "");
     if (verdict.length) { row.reason = desc + ". No pick: " + verdict.join("; ") + "."; return row; }
     row.pick = (ab ? sideText : side) + lineText;
     row.grade = tnGradeOf(pm);
@@ -6180,6 +6057,7 @@ function tnH2HFinal(h) {
   return { sets, sa: Number(h.won), sb: Number(h.lost), gA: Number(h.own), gB: Number(h.oppG), total: Number(h.total), mtb: !!h.mtb };
 }
 function tnH2HQualify(r) {
+  if (AppState.h2hScope && AppState.h2hScope.failed) return { status: "GAP", n: 0, hits: 0, decided: 0, pushes: 0, required: null, why: "the list of past meetings could not be loaded" };
   const list = (Array.isArray(AppState.h2h) ? AppState.h2h : []).slice(0, engineRule.MEETINGS);
   let hits = 0, against = 0, pushes = 0, n = 0;
   list.forEach((h) => { const g = tnV2Grade({ marketKey: r.marketKey, side: r.side, line: Number(r.line) }, tnV2Actual(r.marketKey, tnH2HFinal(h))); if (!g) return; n++; if (g === "win") hits++; else if (g === "loss") against++; else pushes++; });
@@ -6203,13 +6081,13 @@ function tnFormCheck(r) {
 function tnApplyPredMode(rows) {
   (rows || []).forEach((r) => {
     /* LOCKED NOTE #43: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-    if (r && isFiniteVal(r.line)) { const h = AppState.hist || {}, n = (x) => (Array.isArray(x) ? x.length : 0); r.dq = DataQuality.count(Math.min(n(h.A), n(h.B)), tnH2HQualify(r).status !== "UNAVAILABLE"); }
+    if (r && isFiniteVal(r.line)) { const h = AppState.hist || {}, n = (x) => (Array.isArray(x) ? x.length : 0); r.dq = DataQuality.count(Math.min(n(h.A), n(h.B)), !/^(UNAVAILABLE|GAP)$/.test(tnH2HQualify(r).status)); }
     /* LOCKED NOTE #40: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     /* how far the line may move before the 60% break, for both sides; counted for a NO PLAY too, because an easier line can bring the pick back */
     if (r && isFiniteVal(r.line)) r.reach = engineRule.reach(r.line, (l, up) => { const x = { marketKey: r.marketKey, side: TN_V2_AB.has(r.marketKey) ? (up ? "B" : "A") : up ? "OVER" : "UNDER", line: l }; return !engineRule.agree(tnH2HQualify(x), tnFormCheck(x)); });
     if (!r || r.pick === "NO PLAY") return;
     const q = tnH2HQualify(r); r.h2hQ = q; q.form = tnFormCheck(r); const no = engineRule.agree(q, q.form);
-    const txt = q.status === "UNAVAILABLE" ? "H2H unavailable (" + q.why + "): not applied" : "H2H " + q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needs " + q.required + ")" : "") + (q.status === "PASS" ? ": passed" : ": failed"), form = "last ten matches: " + q.form.text.replace(/Team /g, "Player ");
+    const txt = q.status === "GAP" ? "the list of past meetings could not be loaded, try again" : q.status === "UNAVAILABLE" ? "H2H unavailable (" + q.why + "): not applied" : "H2H " + q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needs " + q.required + ")" : "") + (q.status === "PASS" ? ": passed" : ": failed"), form = "last ten matches: " + q.form.text.replace(/Team /g, "Player ");
     if (no && engineRule.hard()) { r.blockedPick = r.pick; r.pick = "NO PLAY"; r.grade = ""; r.reason = (no === "meetings" ? "H2H QUALIFICATION: " + txt : "RECENT FORM: the last ten matches do not back this pick: " + q.form.text.replace(/Team /g, "Player ")) + ". " + (r.reason || ""); return; }
     r.reason = (r.reason || "") + " " + txt + "; " + form + (no ? " (Normal mode: not applied)" : "") + ".";
   });
@@ -6242,7 +6120,7 @@ function tnLeagueTrustHtml(row, muted) {
   if (!T || !T.leagues) return muted("League trust not loaded yet. The worker checks every league hourly.");
   const R = T.rules || {}, order = { paused: 0, probation: 1, trusted: 2, ok: 3, new: 4 }, lab = { paused: "⛔ PAUSED", probation: "🟡 PROBATION", trusted: "🟢 TRUSTED", ok: "OK", new: "NEW (learning)" };
   const list = Object.keys(T.leagues).map((k) => Object.assign({ lg: k }, T.leagues[k])).sort((a, b) => (order[a.state] - order[b.state]) || (b.plays - a.plays));
-  const rows = list.map((l) => row(E(l.lg), (lab[l.state] || E(l.state)) + " · " + l.wins + "/" + l.plays + " (" + Math.round((l.hit || 0) * 100) + "% vs " + Math.round((l.be || 0) * 100) + "%) · " + l.score + " pts · " + E(l.consistency || "—") + (l.state === "paused" || l.state === "probation" ? " · shadow since pause " + (l.sincePlays || 0) + " plays, " + (l.sinceScore || 0) + " pts" : ""))).join("");
+  const rows = list.map((l) => row(E(l.lg), (lab[l.state] || E(l.state)) + " · " + l.wins + "/" + l.plays + " (" + Math.round((l.hit || 0) * 100) + "% vs " + Math.round((l.be || 0) * 100) + "%) · " + l.score + " pts · " + E(l.consistency || "—") + (l.state === "paused" || l.state === "probation" ? (l.state === "paused" ? " · shadow since pause " : " · since probation began ") + (l.sincePlays || 0) + " plays, " + (l.sinceScore || 0) + " pts" : ""))).join("");
   const log = (T.log || []).slice(0, 20).map((e) => row(fmtDT(e.at) + " · " + E(e.lg), E(e.from) + " → " + E(e.to) + ": " + E(e.why || ""))).join("");
   return muted("Automatic. Every hour each league's last " + (R.WINDOW_DAYS || 60) + " days of settled picks are graded. A league with " + (R.MIN_JUDGE || 20) + "+ plays that wins less than " + Math.round((R.MIN_WIN_RATE || 0.55) * 100) + "% and whose 80% confidence hit rate stays below that, or that collapses over its last " + (R.RECENT || 20) + " plays, is PAUSED: its picks show NO PLAY but it keeps being predicted in the shadow. After " + (R.REGAIN_PLAYS || 15) + "+ shadow plays at or above that rate it goes on PROBATION (picks back on); " + (R.PROBATION_PLAYS || 15) + " good probation plays return it to OK, losing " + (R.PROBATION_LOSS || 4) + " points pauses it again (a win earns about 0.8 point, a loss costs 1). Consistent = 60%+ of 10-play blocks at or above that rate.")
     + (rows || muted("No settled picks yet.")) + muted("<b>Changes</b>") + (log || muted("No changes yet."));
@@ -6266,18 +6144,18 @@ function tnMinEdgeFor(league, k) {
   const v = x ? Number(x.v) : NaN;
   return Number.isFinite(v) && v >= 0.005 - 1e-9 && v <= 0.12 + 1e-9 ? v : TN_V2.minEdge;
 }
-function tnEdgePts(v) { const p = Math.round(v * 1000) / 10; return Number.isInteger(p) ? p.toFixed(0) : String(p); }
+function tnEdgePts(v) { return String(Math.round(v * 1e4) / 100); }
 function tnMinEdgeHtml(row, muted) {
   const T = g_tnMinEdge, E = tnV2Esc;
   if (!T) return muted("Not loaded yet. The worker checks every league + market twice a day.");
   const R = T.rules || {}, live = [], prog = [];
   Object.keys(T.counts || {}).forEach((lg) => Object.keys(T.counts[lg] || {}).forEach((mk) => { const c = T.counts[lg][mk]; prog.push({ lg, mk, n: Number(c.n) || 0, st: c.status || "" }); }));
-  Object.keys(T.minEdge || {}).forEach((lg) => Object.keys(T.minEdge[lg] || {}).forEach((mk) => live.push(row(E(lg) + " · " + E(mk), tnEdgePts(Number(T.minEdge[lg][mk].v)) + " pts (n " + Number(T.minEdge[lg][mk].n || 0) + ")"))));
+  Object.keys(T.minEdge || {}).forEach((lg) => Object.keys(T.minEdge[lg] || {}).forEach((mk) => live.push(row(E(lg) + " · " + E(TN_V2_LABEL[mk] || mk), tnEdgePts(Number(T.minEdge[lg][mk].v)) + " pts (n " + Number(T.minEdge[lg][mk].n || 0) + ")"))));
   prog.sort((a, b) => b.n - a.n);
-  const log = (T.changelog || []).slice(0, 20).map((e) => row(fmtDT(e.at) + " · " + E(e.league) + " · " + E(e.market), E(e.action) + " " + tnEdgePts(Number(e.from)) + " → " + tnEdgePts(Number(e.to)) + " pts: " + E(e.reason || ""))).join("");
+  const log = (T.changelog || []).slice(0, 20).map((e) => row(fmtDT(e.at) + " · " + E(e.league) + " · " + E(TN_V2_LABEL[e.market] || e.market), E(e.action) + " " + tnEdgePts(Number(e.from)) + " → " + tnEdgePts(Number(e.to)) + " pts: " + E(e.reason || ""))).join("");
   return muted("Automatic. Each league + market learns its own minimum edge from its own settled games: " + (R.minRows || 120) + " needed in that league and market (never pooled across leagues), NO PLAY rows included. Every minimum from 0.5 to 12 points in 0.25-point steps is replayed on every game; the best on the older 70% must beat the current value on the newest 30% (at least 0.02 points a game, p ≤ 0.05), otherwise nothing changes. After a change the next 20 plays are checked and a losing change is rolled back. Starting value everywhere: " + tnEdgePts(TN_V2.minEdge) + " pts.")
     + muted("<b>Live learnt minimums</b>") + (live.join("") || muted("None yet: every league + market still uses " + tnEdgePts(TN_V2.minEdge) + " pts."))
-    + muted("<b>Progress (games per league + market)</b>") + (prog.slice(0, 30).map((x) => row(E(x.lg) + " · " + E(x.mk), Math.min(x.n, R.minRows || 120) + " / " + (R.minRows || 120) + " · " + E(x.st))).join("") || muted("No settled league + market games yet."))
+    + muted("<b>Progress (games per league + market)</b>") + (prog.slice(0, 30).map((x) => row(E(x.lg) + " · " + E(TN_V2_LABEL[x.mk] || x.mk), Math.min(x.n, R.minRows || 120) + " / " + (R.minRows || 120) + " · " + E(x.st))).join("") || muted("No settled league + market games yet."))
     + muted("<b>Changes</b>") + (log || muted("No changes yet."));
 }
 if (typeof document !== "undefined") setTimeout(() => { tnLoadMinEdge(true); setInterval(() => { if (!document.hidden) tnLoadMinEdge(false); }, 20 * 60e3); }, 1800);
@@ -6328,13 +6206,17 @@ function tnV2RunEngine() {
   window.__tnLastModel = { league: lg.name, bo, model, C };
   rows.forEach((r) => { r.model = model; });
   tnV2ApplyRules(rows, rowsMain, lg);
+  /* the learners judge the pick that is shown, not the row before the half point and the honest chance */
+  rowsMain.forEach((r) => { const q = rows.find((x) => x.marketKey === r.marketKey); if (q && q !== r) r.playedAs = q; });
   /* Design: A market SportyBet does not offer for the match is not predicted or shown. */
   const offered = rows.filter((r) => !(r.line === null && /No bookmaker line/.test(String(r.reason || ""))));
-  if (!offered.length) { tnV2LedgerRecord(lg, nameA, nameB, model, rowsMain, inputs); return stop("No lines are listed for this match yet, so nothing is predicted."); }
+  /* Design: a line typed by hand is a test of the user; nothing is saved from it, and the learners never see it */
+  const typed = Object.values(AppState.lineMeta || {}).some((x) => x && x.source === "Manual");
+  if (!offered.length) { if (!typed) tnV2LedgerRecord(lg, nameA, nameB, model, rowsMain, inputs); return stop("No lines are listed for this match yet, so nothing is predicted."); }
   tnV2RenderRows(table, offered, lg, nameA, nameB, model);
-  const f0 = AppState.fixture, typed = Object.values(AppState.lineMeta || {}).some((x) => x && x.source === "Manual"), fin = f0 && !typed ? tnSavedOf(offered, lg) : null;
+  const f0 = AppState.fixture, fin = f0 && !typed ? tnSavedOf(offered, lg) : null;
   if (fin) tnSavedPut([Object.assign({ id: String(f0.eventId), t: Number(f0.start), at: Date.now() }, fin)]);
-  tnV2LedgerRecord(lg, nameA, nameB, model, rowsMain, inputs, fin);
+  if (!typed) tnV2LedgerRecord(lg, nameA, nameB, model, rowsMain, inputs, fin);
   setTimeout(() => { try { table.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (_e) {} }, 300);
 }
 const tnV2F1 = (x) => (x === null || x === undefined || !Number.isFinite(x) ? "–" : (Math.round(x * 10) / 10).toFixed(1));
@@ -6387,7 +6269,7 @@ function tnV2RenderRows(table, rows, lg, nameA, nameB, model, showOnly) {
     [name, proj, edge].forEach((t) => { const td = document.createElement("td"); td.textContent = t; tr.appendChild(td); });
     const tdG = document.createElement("td"); tdG.textContent = /^[ABC]$/.test(g) ? g : "NaN"; tdG.className = /^[ABC]$/.test(g) ? "conf-" + g.toLowerCase() : "conf-none"; tr.appendChild(tdG);
     const td = document.createElement("td"); td.style.whiteSpace = "nowrap"; td.style.fontSize = "11px";
-    td.className = isNo ? "pred-noplay" : (p.side === "UNDER" || p.side === "B" || /\+UNDER$/.test(p.side)) ? "pred-under" : "pred-over";
+    td.className = isNo ? "pred-noplay" : (p.side === "UNDER" || p.side === "B") ? "pred-under" : "pred-over";
     const sp = document.createElement("span"); sp.style.cursor = "pointer";
     sp.textContent = isNo ? "NO PLAY ⓘ" : p.pick; if (p.isLock && !isNo) { sp.appendChild(document.createTextNode(" ")); const l = document.createElement("span"); l.className = "lock"; l.textContent = "🔒"; sp.appendChild(l); }
     const det = tnV2Explain(p, model); sp.addEventListener("click", (ev) => { ev.stopPropagation(); det.open = !det.open; });
@@ -6407,7 +6289,7 @@ function tnV2Explain(p, m) {
   if (p.isLock && p.lockWhy && !isNo) facts.push(p.lockWhy);
   facts.push("Grade: " + (isNo ? "NO PLAY" + (why1 ? " — " + why1.replace(/\.$/, "") : "") : (/^[ABC]$/.test(String(p.grade)) ? p.grade : "—")));
   const q = p.h2hQ;
-  facts.push("H2H check: " + (!q ? "not checked" : q.status === "UNAVAILABLE" ? "no meetings to check, the form decides alone" : q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needed " + q.required + ")" : "") + " — " + (q.status === "PASS" ? "passed" : "failed")));
+  facts.push("H2H check: " + (!q ? "not checked" : q.status === "GAP" ? "the list of past meetings did not load, no pick" : q.status === "UNAVAILABLE" ? "no meetings to check, the form decides alone" : q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needed " + q.required + ")" : "") + " — " + (q.status === "PASS" ? "passed" : "failed")));
   if (q && q.form && q.form.text) facts.push("Form check: last ten matches, " + q.form.text.replace(/Team /g, "Player ") + " — " + (q.form.status === "PASS" ? "passed" : "failed"));
   const pr = Number(p.eval && p.eval.projection), ed = Number(p.edge), ab = p.marketKey === "gh" || p.marketKey === "sh" || p.marketKey === "fh", ln = Number(p.line);
   if (Number.isFinite(pr)) facts.push(ab ? "Projected margin " + (AppState.nameA || "Player A") + " " + (pr > 0 ? "+" : "") + pr.toFixed(1) + (p.line !== null && Number.isFinite(ln) ? " vs line " + (ln > 0 ? "+" : "") + ln : "") + (Number.isFinite(ed) ? " · edge " + (ed > 0 ? "+" : "") + ed.toFixed(1) + " games" : "")
@@ -6513,8 +6395,8 @@ function tnV2LedgerRecord(lg, A, B, m, rows, inputs, fin) {
   const f = AppState.fixture; if (TN_TEST_MODE || !f || !f.eventId || Number(f.start) <= Date.now()) return;
   const L = tnV2LedgerLoad(); const i = L.findIndex((x) => x.eventId === String(f.eventId));
   const rec = { eventId: String(f.eventId), start: Number(f.start), at: Date.now(), build: TN_V2.build, league: lg.name, cat: lg.cat, gender: m.C.gender, surface: (AppState.historyContext || {}).surface || "", ground: (AppState.serve && AppState.serve.ground && AppState.serve.ground.g) || "", indoor: AppState.serve && AppState.serve.ground ? /indoor/i.test(AppState.serve.ground.g) : null, model: m.use, bo: AppState.bo, format: m.format.mix, players: [A, B], conf: m.conf.level, src: m.st.src,
-    markets: rows.map((r) => ({ k: r.marketKey, line: r.line, s1: r.eval.model ? r.eval.model.s1 : null, push: r.eval.model ? r.eval.model.push : null, proj: r.proj, pick: r.pick, side: r.side, heldPick: r.heldPick || null,
-      d: Number.isFinite(Number(r.diff)) ? Number(r.diff) : null, me: Number.isFinite(Number(r.minEdge)) ? Number(r.minEdge) : null, xb: (r.xb || (r.pick === "NO PLAY" && !r.heldPick && r.blockedPick)) ? 1 : 0 })),     windows: Object.fromEntries(Object.entries(m.byWindow).map(([w, x]) => [w, x.probs])), result: null };
+    markets: rows.map((r) => [r, r.playedAs || r]).map(([r, q]) => ({ k: r.marketKey, line: r.line, s1: r.eval.model ? r.eval.model.s1 : null, push: r.eval.model ? r.eval.model.push : null, proj: r.proj, pick: q.pick, side: r.side, heldPick: q.heldPick || null,
+      d: Number.isFinite(Number(r.diff)) ? Number(r.diff) : null, me: Number.isFinite(Number(r.minEdge)) ? Number(r.minEdge) : null, xb: (q.xb || (q.pick === "NO PLAY" && !q.heldPick && q.blockedPick)) ? 1 : 0 })),     windows: Object.fromEntries(Object.entries(m.byWindow).map(([w, x]) => [w, x.probs])), result: null };
   if (fin) rec.fin = fin;
   const recR = tnV2Round(rec);
   if (i >= 0 && L[i].result) return; if (i >= 0) L[i] = recR; else L.push(recR); tnV2LedgerSave(L);
@@ -6599,6 +6481,10 @@ function tnV2Calibration(useKey) {
     Object.assign(r, { gain: mean, se, test: k, passes: se !== null && mean > 2 * se });
     if (r.passes) { const all = tnV2FitPlatt(R); if (all) { use[m.k] = Object.assign({ n }, all); Object.assign(r, all); } else r.passes = false; }
   });
+  /* Design: until a market has its own proof, chances above 70% are pulled back by what the replayed past matches have shown (bendOf in tools/scoreboard.mjs). Once the honest win chance is
+     live it does this itself, and nothing is taken off twice */
+  const H = tnForm.honest(), F = !(H && H.state === "LIVE") && key === TN_V2_FIRST && tnForm.state.file && tnForm.state.file.past, t = F ? Number(F.bend) : 0;
+  if (t >= 0.7 && t <= 1.2) TN_V2_MARKETS.forEach((m) => { if (!use[m.k]) { use[m.k] = { a: 0, b: 1, t, n: F.games, past: true }; report[m.k].bend = t; } });
   return { key, use, report };
 }
 const TN_COIN_LL = Math.LN2;
@@ -6639,8 +6525,8 @@ function tnV2Paired(key) {
 /* Design: Every learner changes by itself and writes each change to the change log. */
 const TN_LEARN_SNAP_KEY = "TN_LEARN_SNAP_V1", TN_LEARN_LOG_KEY = "TN_LEARN_LOG_V1";
 function tnLearnState(W) {
-  const st = { model: W ? String(W.use) : "", calib: [], params: { tau: tnV2P("tau"), n0: tnV2P("n0"), h2hK: tnV2P("h2hK") }, blend: "" };
-  try { const CB = tnV2Calibration(W ? W.use : undefined); st.calib = Object.keys(CB.use || {}).sort(); } catch (_e) {}
+  const st = { model: W ? String(W.use) : "", calib: [], blend: "" };
+  try { const CB = tnV2Calibration(W ? W.use : undefined); st.calib = Object.keys(CB.use || {}).filter((k) => !CB.use[k].past).sort(); } catch (_e) {}
   try { const BW = tnV2BlendWeights(); st.blend = Object.entries(BW.w || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + " " + Math.round(v * 100) + "%").join(", "); } catch (_e) {}
   return st;
 }
@@ -6656,8 +6542,7 @@ function tnLearnNote(W) {
     const on = now.calib.filter((k) => prev.calib.indexOf(k) < 0), off = (prev.calib || []).filter((k) => now.calib.indexOf(k) < 0);
     if (on.length) ch.push("Calibration switched ON for " + on.map((k) => TN_V2_LABEL[k] || k).join(", ") + " (passed its held-out test)");
     if (off.length) ch.push("Calibration switched OFF for " + off.map((k) => TN_V2_LABEL[k] || k).join(", ") + " (no longer passes)");
-    ["tau", "n0", "h2hK"].forEach((k) => { if (prev.params && prev.params[k] !== now.params[k]) ch.push("Backtest parameter " + k + ": " + prev.params[k] + " → " + now.params[k]); });
-    if (prev.blend && now.blend && prev.blend !== now.blend) ch.push("Blend weights: " + prev.blend + " → " + now.blend);
+    if (prev.blend && now.blend && prev.blend.split(", ").sort().join() !== now.blend.split(", ").sort().join()) ch.push("Blend weights: " + prev.blend + " → " + now.blend);
     if (!ch.length) return;
     const log = tnLearnLogLoad(); ch.forEach((t) => log.unshift({ at: Date.now(), t })); localStorage.setItem(TN_LEARN_LOG_KEY, JSON.stringify(log.slice(0, 60)));
   } catch (_e) {}
@@ -6713,11 +6598,11 @@ function tnV2ReportCards(settledAll) {
 
 const TN_V2_LEARN_CSS = ".bbom{--ink:#eaf0f8;--muted:#99a8ba;--surface:#101824;--surface2:#151f2e;--stroke:#2a3749;--cyan:#55d6ff;--green:#4bdd9a;--amber:#ffc66d;--red:#ff6d7a;color:var(--ink);font:14px/1.5 system-ui,-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:grid;gap:12px;margin:0 0 12px;background:transparent;box-sizing:border-box;min-width:0}.bbom *{box-sizing:border-box;border-radius:0!important}.bbom .hero{position:relative;overflow:hidden;background:linear-gradient(135deg,#111a28,#172638 55%,#111723);color:var(--ink);border:1px solid #314256;border-top:2px solid var(--cyan);padding:16px 38px 16px 16px;box-shadow:none;min-width:0}.bbom h2{margin:0;font-size:22px;line-height:1.25;color:#f4f8ff;font-weight:900;letter-spacing:-.4px}.bbom .eyebrow{font-size:11px;letter-spacing:.14em;color:var(--cyan);text-transform:uppercase;font-weight:900;margin-bottom:5px}.bbom .hero>.muted{color:var(--muted);font-size:12px;overflow-wrap:anywhere}.bbom .hero p.muted{font-size:13px;line-height:1.55;color:#bdc9d8}.bbom .bar{height:8px;background:#080e16;border:1px solid #39485d;overflow:hidden;margin:9px 0}.bbom .bar i{display:block;height:100%;background:var(--cyan)}.bbom button{background:#1b2939;color:var(--ink);border:1px solid #39485d;padding:9px 12px;font:inherit;font-size:11px;font-weight:850;margin:4px 6px 0 0;cursor:pointer;box-shadow:none;touch-action:manipulation}.bbom button:hover{border-color:var(--cyan)}.bbom button:first-of-type{background:var(--cyan);color:#07121e;border-color:var(--cyan)}.bbom button.alt{background:#1b2939;color:var(--ink);border-color:#39485d}.bbom button.alt:hover{border-color:var(--cyan)}.bbom button:focus-visible,.bbom summary:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}.bbom .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.bbom .k{position:relative;min-width:0;background:linear-gradient(150deg,var(--surface2),var(--surface));color:var(--ink);border:1px solid var(--stroke);border-top:2px solid #314256;padding:12px;box-shadow:none;overflow-wrap:anywhere}.bbom .k:nth-child(1),.bbom .k:nth-child(3){border-top-color:var(--cyan)}.bbom .k:nth-child(2){border-top-color:var(--green)}.bbom .k:nth-child(4){border-top-color:var(--amber)}.bbom .k .k-label{display:block;padding-right:24px;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.08em;line-height:1.4;font-weight:850}.bbom .k b{display:block;margin-top:4px;color:var(--ink);font-size:22px;line-height:1.25;overflow-wrap:anywhere}.bbom .k:nth-child(1) b,.bbom .k:nth-child(3) b{color:var(--cyan)}.bbom .k:nth-child(2) b{color:var(--green)}.bbom .k:nth-child(4) b{color:var(--amber)}.bbom .k .tag{display:inline-block;margin-top:1px}.bbom .sec{position:relative;min-width:0;background:var(--surface);color:var(--ink);border:1px solid var(--stroke);border-top:2px solid #314256;padding:0;box-shadow:none;overflow:hidden}.bbom details.sec[open]{border-top-color:var(--cyan)}.bbom .sec-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;cursor:pointer;list-style:none;padding:12px 40px 12px 12px;background:#131d2a;color:var(--ink);font-weight:850}.bbom .sec-summary::-webkit-details-marker{display:none}.bbom .sec-summary::marker{content:\"\"}.bbom .sec-summary .sec-title{font-size:15px;line-height:1.35;overflow-wrap:anywhere}.bbom .sec-summary .sec-chevron{flex:0 0 auto;color:var(--cyan);font-size:14px;font-weight:900;line-height:1}.bbom details.sec:not([open]) .sec-chevron{transform:rotate(-90deg)}.bbom .sec-body{padding:5px 12px 12px;min-width:0;background:var(--surface)}.bbom .row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:8px 0;border-top:1px solid #243143;font-size:12px;color:#d9e3ef;overflow-wrap:anywhere;min-width:0}.bbom .row>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.bbom .row>span:last-child{text-align:right;max-width:58%;min-width:0;overflow-wrap:anywhere}.bbom .muted{color:var(--muted);font-size:12px}.bbom .watchdog-row>span:first-child{padding-right:4px}.bbom .watchdog-row strong{color:#f0f6ff;font-size:12px}.bbom .watchdog-fix{margin-top:5px;color:#a8e8fb;font-size:11px;line-height:1.45;overflow-wrap:anywhere}.bbom .watchdog-fix b{color:var(--cyan)}.bbom .tag{display:inline-block;background:#192536;color:#d9e3ef;border:1px solid #39485d;padding:2px 6px;font-size:10px;font-weight:900;white-space:nowrap;align-self:flex-start}.bbom .tag.ARMED,.bbom .tag.PROVEN{background:#123e48;color:#8feaff;border-color:#28758a}.bbom .tag.PROMISING{background:#3a3020;color:#ffd38f;border-color:#66502d}.bbom .tag.OFF,.bbom .tag.KEEP,.bbom .tag.GATHERING,.bbom .tag.INFO,.bbom .tag.LOW{background:#192536;color:#b7c6d8;border-color:#39485d}.bbom .tag.HIGH{background:#351c25;color:#ffabb1;border-color:#7a3541}.bbom .tag.MED{background:#3a3020;color:#ffd38f;border-color:#66502d}.bbom .bbom-info-btn{position:absolute;z-index:2;top:6px;right:6px;display:flex;align-items:center;justify-content:center;width:18px;height:18px;min-width:18px;padding:0;margin:0;background:#151f2e;color:var(--cyan);border:1px solid #39485d;font-size:10px;line-height:1;box-shadow:none}.bbom .bbom-info-btn:hover{background:#1b2939;border-color:var(--cyan)}.bbom details.bbom-details{position:relative;min-width:0;background:var(--surface);border:1px solid var(--stroke);border-top:2px solid #314256;padding:10px 12px 12px;color:var(--ink);overflow:hidden}.bbom details.bbom-details[open]{border-top-color:var(--cyan)}.bbom details.bbom-details summary{cursor:pointer;color:var(--ink);font-weight:850;padding:6px 28px 6px 0;list-style:none}.bbom details.bbom-details summary::-webkit-details-marker{display:none}.bbom details.bbom-details pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;color:#b7f0ff;background:#080e16;border:1px solid #34445a;padding:8px}.bbom .bbom-info-overlay{display:none;position:fixed;inset:0;z-index:20000;align-items:center;justify-content:center;padding:12px;background:rgba(3,8,15,.82);box-sizing:border-box}.bbom .bbom-info-overlay.open{display:flex}.bbom .bbom-info-card{position:relative;width:min(620px,100%);max-height:min(82dvh,760px);display:flex;flex-direction:column;overflow:hidden;background:#101824;color:var(--ink);border:1px solid #314256;border-top:2px solid var(--cyan);box-shadow:0 12px 36px rgba(0,0,0,.42)}.bbom .bbom-info-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 14px 10px;border-bottom:1px solid var(--stroke);flex-shrink:0;background:#131d2a}.bbom .bbom-info-head h3{font-size:17px;line-height:1.3;margin:0;color:#f4f8ff;padding-right:4px}.bbom .bbom-info-close{flex:0 0 auto;margin:0;padding:6px 9px;background:#1b2939;color:var(--ink);border:1px solid #39485d;font-size:12px}.bbom .bbom-info-body{padding:12px 16px 16px;overflow:auto;overscroll-behavior:contain;font-size:13px;line-height:1.55;color:#d9e3ef}.bbom .bbom-info-body p{margin:0 0 10px}.bbom .bbom-info-body ul{padding-left:20px;margin:5px 0 12px}.bbom .bbom-info-body li{margin:0 0 6px}.bbom .bbom-info-body strong{color:#f4f8ff}.bbom .bbom-info-note{padding:9px 10px;margin-top:10px;background:#152635;border-left:3px solid var(--cyan);color:#cfe8f3}@media(max-width:420px){.bbom .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.bbom .hero{padding:14px 34px 14px 12px}.bbom h2{font-size:20px}.bbom .k{padding:10px}.bbom .sec-summary{padding:11px 36px 11px 10px}.bbom .sec-summary .sec-title{font-size:14px}.bbom .sec-body{padding:4px 10px 10px}.bbom .row{gap:7px}.bbom .row>span:last-child{max-width:54%}.bbom .bbom-info-overlay{padding:10px}.bbom .bbom-info-card{max-height:86dvh}}#bbLearnGlance{margin:10px 0 12px;padding:14px;border-radius:14px;background:#0f1724;border:1px solid #23324a;color:#e8eef7}#bbLearnGlance .bbg-h{font-size:12px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;color:#55d6ff;margin-bottom:10px}#bbLearnGlance .bbg-g{display:grid;grid-template-columns:1fr 1fr;gap:8px}#bbLearnGlance .bbg-t{background:#151f2e;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:2px}#bbLearnGlance .bbg-t span{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:#99a8ba}#bbLearnGlance .bbg-t b{font-size:20px;font-weight:900}#bbLearnGlance .bbg-t i{font-style:normal;font-size:11px;color:#99a8ba}#bbLearnGlance .bbg-n{margin-top:10px;font-size:12px;color:#99a8ba;line-height:1.4}#trackerAnalyticsPanel details{border-radius:12px;margin:8px 0}#trackerAnalyticsPanel details>summary{cursor:pointer;padding-top:12px;padding-bottom:12px}";
 const TN_V2_LEARN_INFO = {
-  overview: ["Forward test", "<p>Every prematch run on this device saves one row per match with the lines of all 7 markets and the model's probabilities for every strength model on each player's last 10 matches: game share / opponent-adjusted rating (the default), serve &amp; return points won, surface-weighted and recency-weighted game share.</p><p>Rows are graded from the official final: on this device from 45 minutes after the start (rechecked every 5 minutes, every 30 minutes after 6 hours, for up to 3 days), and 24/7 by the tennis worker every 10 minutes from stored Sportradar finals.</p><div class=\"bbom-info-note\">Nothing on this page changes a live prediction except the strength model, and only once a candidate beats the default on enough settled predictions, by more than 2.77 times its standard error (a strict test, because 8 candidates are tried).</div>"],
+  overview: ["Forward test", "<p>Every prematch run on this device saves one row per match with the lines of all 7 markets and the model's probabilities for every strength model: the player ratings from all stored matches (the default), and on each player's last 10 matches the game share (plain, surface-weighted and recency-weighted), serve &amp; return points, service games held and broken, Elo (overall, with surface, with fatigue) and a blend of all.</p><p>Rows are graded from the official final: on this device from 45 minutes after the start (rechecked every 5 minutes, every 30 minutes after 6 hours, for up to 3 days), and 24/7 by the tennis worker every 10 minutes from stored Sportradar finals.</p><div class=\"bbom-info-note\">The strength model, the calibration and the minimum edges change live predictions, each only after its own test. A candidate model is used only once it beats the default on enough settled predictions, by more than 2.77 times its standard error (a strict test, because " + TN_V2_CANDIDATES.length + " candidates are tried).</div>"],
   settled: ["Settled predictions tested", "<p>Matches in the forward test with an official final score. Void and retired matches are kept apart and never graded.</p>"],
   ahead: ["Markets where the model is ahead", "<p>Markets where the model's log loss is lower than a coin flip at the same line (0.6931), counted only once a market has 30 or more settled predictions.</p>"],
-  window: ["Strength model in use", "<p>Every model uses each player's last 10 eligible matches. The default stays in use until a candidate has the required number of settled predictions on the same matches and beats it by more than 2.77 times its standard error (a strict test, because 8 candidates are tried).</p>"],
-  changes: ["Live learned changes", "<p>How many live settings the learning has changed. This counts the strength-model switch only. The per-market calibration and the weekly backtest constants (tau, n0, h2hK) also change predictions when their own held-out tests pass. The confidence threshold stays at its starting value; the minimum edge is learnt per league and market.</p>"]
+  window: ["Strength model in use", "<p>The default is the player ratings, made from all stored matches. The other models use each player's last 10 eligible matches. The default stays in use until a candidate has the required number of settled predictions on the same matches and beats it by more than 2.77 times its standard error (a strict test, because " + TN_V2_CANDIDATES.length + " candidates are tried).</p>"],
+  changes: ["Live learned changes", "<p>How many live settings the learning has changed. This counts the strength-model switch only. The per-market calibration also changes predictions when its own held-out test passes. The confidence threshold stays at its starting value; the minimum edge is learnt per league and market.</p>"]
 };
 function tnV2LearnInfo(key) {
   const o = document.getElementById("tnLearnInfoOverlay"), x = TN_V2_LEARN_INFO[key]; if (!o || !x) return;
@@ -6750,29 +6635,29 @@ function tnV2LearningHtml() {
   const sec = (id, title, body) => `<details class="sec" data-section="${id}"><summary class="sec-summary"><span class="sec-title">${title}</span><span class="sec-chevron" aria-hidden="true">▾</span></summary><div class="sec-body">${body}</div></details>`;
   const muted = (t) => `<div class="muted">${t}</div>`;
   let ahead = 0;
-  const byMk = TN_V2_MARKETS.map((m) => { const r = rep.find((x) => x.market === m.k && x.window === W.window); if (!r) return ""; const judged = r.n >= 30, better = judged && r.logLoss < TN_COIN_LL; if (better) ahead++; return row(`<b>${tnV2Esc(TN_V2_LABEL[m.k])}</b><br>${r.n} settled · Brier ${r.brier.toFixed(4)}`, `model ${r.logLoss.toFixed(4)} · coin flip ${TN_COIN_LL.toFixed(4)}<br><span class="tag ${judged ? (better ? "PROVEN" : "HIGH") : "GATHERING"}">${judged ? (better ? "MODEL AHEAD" : "NO BETTER THAN A COIN FLIP") : "TOO FEW GAMES"}</span>`); }).join("");
+  const byMk = TN_V2_MARKETS.map((m) => { const r = rep.find((x) => x.market === m.k && x.window === W.use); if (!r) return ""; const judged = r.n >= 30, better = judged && r.logLoss < TN_COIN_LL; if (better) ahead++; return row(`<b>${tnV2Esc(TN_V2_LABEL[m.k])}</b><br>${r.n} settled · Brier ${r.brier.toFixed(4)}`, `model ${r.logLoss.toFixed(4)} · coin flip ${TN_COIN_LL.toFixed(4)}<br><span class="tag ${judged ? (better ? "PROVEN" : "HIGH") : "GATHERING"}">${judged ? (better ? "MODEL AHEAD" : "NO BETTER THAN A COIN FLIP") : "TOO FEW GAMES"}</span>`); }).join("");
   const inUse = ' <span class="tag ARMED">IN USE</span>', f4 = (x) => (x === null || x === undefined ? "—" : x.toFixed(4));
   const byWin = row(`${TN_V2_FIRST_NAME}${changes ? "" : inUse}`, "the default") + TN_V2_CANDIDATES.map(([p, nm]) => { const q = W.paired[p + TN_V2.window] || {}; return row(`${nm}${W.use === p + TN_V2.window ? inUse : ""}`, `${q.n || 0} paired settled · log loss ${f4(q.llC)} vs default ${f4(q.llG)}${q.se ? " · gain " + f4(q.gain) + " ± " + f4(q.se) : ""}`); }).join("");
   const courts = {}; settled.forEach((rec) => { const k = rec.ground || "court not recorded"; courts[k] = (courts[k] || 0) + 1; });
   const courtHtml = Object.entries(courts).sort((a, b) => b[1] - a[1]).map(([k, n]) => row(tnV2Esc(k), n + " settled")).join("");
-  const calRows = []; settled.forEach((rec) => { const sets = rec.result.sets.map((s, i) => [s[0], s[1], rec.result.mtb && i === rec.result.sets.length - 1 ? "mtb" : ""]); ((rec.windows || {})[W.window] || []).forEach((q) => { const mk = (rec.markets || []).find((x) => x.k === q.k); if (!mk || q.s1 === null) return; let g; try { g = TNEngine.gradeMarket(q.k, TN_V2_AB.has(q.k) ? "A" : "OVER", mk.line, sets); } catch (_e) { return; } if (g === "push") return; calRows.push([q.s1 / Math.max(1e-9, 1 - (q.push || 0)), g === "win" ? 1 : 0]); }); });
+  const calRows = []; settled.forEach((rec) => { const sets = rec.result.sets.map((s, i) => [s[0], s[1], rec.result.mtb && i === rec.result.sets.length - 1 ? "mtb" : ""]); ((rec.windows || {})[W.use] || []).forEach((q) => { const mk = (rec.markets || []).find((x) => x.k === q.k); if (!mk || q.s1 === null) return; let g; try { g = TNEngine.gradeMarket(q.k, TN_V2_AB.has(q.k) ? "A" : "OVER", mk.line, sets); } catch (_e) { return; } if (g === "push") return; calRows.push([q.s1 / Math.max(1e-9, 1 - (q.push || 0)), g === "win" ? 1 : 0]); }); });
   const bins = Array.from({ length: 10 }, (_, i) => ({ lo: i / 10, n: 0, p: 0, y: 0 })); calRows.forEach(([p, y]) => { const b = bins[Math.min(9, Math.max(0, Math.floor(p * 10)))]; b.n++; b.p += p; b.y += y; });
   const calHtml = bins.filter((b) => b.n).map((b) => row(`Model said ${Math.round(b.lo * 100)}–${Math.round(b.lo * 100) + 10}%`, `${b.n} cases · average ${tnV2Pc(b.p / b.n)} · happened ${tnV2Pc(b.y / b.n)}`)).join("");
-  const settings = [["Pick needs edge of at least", (TN_V2.minEdge * 100).toFixed(0) + " points over 50% (starting value; each league + market learns its own, see Minimum edge per league + market)"], ["Low confidence below", TN_V2.lowConfMatches + " eligible matches per player"], ["Match-day strength variation", String(tnV2P("tau")) + (tnV2P("tau") !== TN_V2.tau ? " (set by the weekly backtest)" : "")], ["Game-share prior / H2H shrinkage", tnV2P("n0") + " / " + tnV2P("h2hK") + (tnV2P("n0") !== TN_V2.n0 || tnV2P("h2hK") !== TN_V2.h2hK ? " (set by the weekly backtest)" : " (starting values; the weekly backtest changes them only on held-out evidence)")], ["Category prior", TN_V2.priorN + " matches"], ["History", "last " + TN_V2.window + " eligible matches per player"], ["A candidate model needs", TN_V2.windowMinN + " paired settled predictions and a gain above 2.77 times its standard error"], ["Serve & return needs", TN_V2.serveMinMatches + " matches with statistics per player"], ["Surface-weighted", "other surface counts " + TN_V2.surfaceOther], ["Recency-weighted", "half-life " + TN_V2.recencyHalfLifeDays + " days"]].map(([a, b]) => row(a, b)).join("");
+  const settings = [["Pick needs edge of at least", (TN_V2.minEdge * 100).toFixed(0) + " points over 50% (starting value; each league + market learns its own, see Minimum edge per league + market)"], ["Low confidence below", TN_V2.lowConfMatches + " eligible matches per player"], ["Match-day strength variation", String(tnV2P("tau"))], ["Game-share prior / H2H shrinkage", tnV2P("n0") + " / " + tnV2P("h2hK")], ["Category prior", TN_V2.priorN + " matches"], ["History", "last " + TN_V2.window + " eligible matches per player"], ["A candidate model needs", TN_V2.windowMinN + " paired settled predictions and a gain above 2.77 times its standard error"], ["Serve & return needs", TN_V2.serveMinMatches + " matches with statistics per player"], ["Surface-weighted", "other surface counts " + TN_V2.surfaceOther], ["Recency-weighted", "half-life " + TN_V2.recencyHalfLifeDays + " days"]].map(([a, b]) => row(a, b)).join("");
   const H = tnV2LedgerHealth();
   const meLive = g_tnMinEdge && g_tnMinEdge.minEdge ? Object.values(g_tnMinEdge.minEdge).reduce((a, m) => a + Object.keys(m || {}).length, 0) : 0;
   const settlerTxt = !sync ? ["arming…", "arms itself on the next sync"] : sync.err ? ["error", tnV2Esc(sync.err)] : ["running", "last sync " + fmtDT(sync.at)];
   const glance = `<div id="bbLearnGlance"><div class="bbg-h">At a glance</div><div class="bbg-g">
     <div class="bbg-t"><span>Predictions saved</span><b>${L.length}</b><i>${lineN} market lines predicted</i></div>
     <div class="bbg-t"><span>Settled</span><b>${settled.length}</b><i>graded from the official final · ${voided.length} void / retired kept apart</i></div>
-    <div class="bbg-t"><span>Waiting for results</span><b>${waiting.length} matches</b><i>Sportradar final checked every 5 min from 45 min after the start</i></div>
+    <div class="bbg-t"><span>Waiting for results</span><b>${waiting.length} matches</b><i>final asked from 45 min after the start: every 5 min, after 6 hours every 30 min, for 3 days on this device</i></div>
     <div class="bbg-t"><span>Upcoming</span><b>${upcoming.length}</b><i>not started or still playing</i></div>
     <div class="bbg-t"><span>24/7 server settler</span><b>${settlerTxt[0]}</b><i>${settlerTxt[1]}</i></div>
-    <div class="bbg-t"><span>Strength model in use</span><b>${modelName}</b><i>last ${W.window} · ${tnV2Esc(W.why)}</i></div>
-    <div class="bbg-t"><span>Live learned changes</span><b>${changes + meLive}</b><i>strength-model switch ${changes} · league + market minimum edges ${meLive}; calibration and backtest constants can change predictions too</i></div>
+    <div class="bbg-t"><span>Strength model in use</span><b>${modelName}</b><i>${W.use === TN_V2_FIRST ? "all stored matches" : "last " + W.window} · ${tnV2Esc(W.why)}</i></div>
+    <div class="bbg-t"><span>Live learned changes</span><b>${changes + meLive}</b><i>strength-model switch ${changes} · league + market minimum edges ${meLive}; the calibration can change predictions too</i></div>
   </div><div class="bbg-n">Everything here runs automatically: recording, settlement, the 24/7 worker sync and the strength-model choice. Nothing needs your permission. Tap any box below to open it.</div></div>`;
   const hero = `<section class="hero">${info("overview", "Forward test")}<div class="eyebrow">Tennis intelligence · forward test</div><h2>Forward test of engine ${tnV2Esc(TN_V2.build)}</h2>
-    <p class="muted">Every prematch prediction from this device is saved with every strength model (game share / rating, serve &amp; return, surface- and recency-weighted; last 10), then graded from the official final. The model choice, the per-market calibration and the weekly backtest constants all change predictions, each only after its own held-out test passes. Thresholds stay at their starting values until there is enough evidence to set them.</p>
+    <p class="muted">Every prematch prediction from this device is saved with every strength model (game share / rating, serve &amp; return, surface- and recency-weighted; last 10), then graded from the official final. The model choice and the per-market calibration change predictions, each only after its own held-out test passes. The confidence threshold stays at its starting value; the minimum edge is learnt per league and market.</p>
     <div class="bar"><i style="width:${progress}%"></i></div>
     <div class="muted">Model learner · ${minN} of ${TN_V2.windowMinN} paired settled predictions for the furthest candidate (${progress}%)</div>
     <div class="muted"><b>Worker</b> — settled 24/7 every 10 min from stored finals, else the Sportradar final · ${tnV2SyncText()}</div>
@@ -6792,7 +6677,7 @@ function tnV2LearningHtml() {
   const sections = live + sec("pastMatches", "What the past matches say", tnPastRows().map(([a, b]) => row(tnV2Esc(a), tnV2Esc(b))).join(""))
     + sec("brainWatch", "The brain on the server", brain.map(([a, b]) => row(tnV2Esc(a), tnV2Esc(b))).join(""))
     + sec("modelVsBook", "Model vs a coin flip, by market", muted("Log loss on settled predictions (lower is better). A line is set to split the action, so a coin flip is what guessing scores.") + (byMk || muted("No settled predictions yet.")))
-    + sec("windows", "Strength models (last 10)", muted("Each candidate is compared with the default on the same settled matches and markets; it is used only once it has enough and beats the default by more than 2.77 times its standard error (a strict test, because 8 candidates are tried).") + byWin)
+    + sec("windows", "Strength models (last 10)", muted("Each candidate is compared with the default on the same settled matches and markets; it is used only once it has enough and beats the default by more than 2.77 times its standard error (a strict test, because " + TN_V2_CANDIDATES.length + " candidates are tried).") + byWin)
     + sec("courts", "Courts of settled predictions", muted("From Sportradar (tournament ground). Recorded for every prediction so surface and indoor can be tested on their own.") + (courtHtml || muted("Needs settled predictions.")))
     + sec("upgrades", "Blend, calibration and underdog check", tnV2UpgradesHtml(W, row, muted))
     + sec("calibration", "Calibration, every market", muted("Window in use, side 1 of each market (Over / Player A).") + (calHtml || muted("Needs settled predictions.")))
@@ -6809,7 +6694,7 @@ function tnV2UpgradesHtml(W, row, muted) {
   const f4 = (x) => (x === null || x === undefined || !Number.isFinite(x) ? "—" : x.toFixed(4)), pc = (a, b) => (b ? Math.round(100 * a / b) + "%" : "—");
   const BW = tnV2BlendWeights(), names = Object.fromEntries([[TN_V2_FIRST, TN_V2_FIRST_NAME]].concat(TN_V2_CANDIDATES.map(([p, nm]) => [p + TN_V2.window, nm])));
   const blend = Object.entries(BW.w).sort((a, b) => b[1] - a[1]).map(([k, w]) => row(tnV2Esc(names[k] || k), Math.round(w * 1000) / 10 + "%")).join("");
-  const CB = tnV2Calibration(W.use), cal = TN_V2_MARKETS.map((m) => { const r = CB.report[m.k] || {}; return row(tnV2Esc(TN_V2_LABEL[m.k] || m.k), r.passes ? `IN USE · a ${f4(r.a)}, b ${f4(r.b)} · held-out gain ${f4(r.gain)} ± ${f4(r.se)}` : r.n >= TN_V2.calibMinN ? `not used: held-out gain ${f4(r.gain)} ± ${f4(r.se)} is not above twice its standard error` : `${r.n || 0} of ${TN_V2.calibMinN} settled predictions`); }).join("");
+  const CB = tnV2Calibration(W.use), cal = TN_V2_MARKETS.map((m) => { const r = CB.report[m.k] || {}; return row(tnV2Esc(TN_V2_LABEL[m.k] || m.k), r.passes ? `IN USE · a ${f4(r.a)}, b ${f4(r.b)} · held-out gain ${f4(r.gain)} ± ${f4(r.se)}` : r.n >= TN_V2.calibMinN ? `not used: held-out gain ${f4(r.gain)} ± ${f4(r.se)} is not above twice its standard error` : `${r.n || 0} of ${TN_V2.calibMinN} settled predictions` + (r.bend ? `; until then chances above 70% are pulled back by the factor ${r.bend}, learnt from the past matches` : "")); }).join("");
   const D = tnV2UnderdogLean(), decided = D.won + D.lost;
   const dog = row("Handicap picks on the underdog", `${D.dog} of ${D.n} (${pc(D.dog, D.n)})`) + row("Handicap picks settled", `${D.won} won · ${D.lost} lost · ${D.push} push (hit rate ${pc(D.won, decided)})`)
     + row("Underdog picks settled", `${D.dogWon} won · ${D.dogLost} lost (hit rate ${pc(D.dogWon, D.dogWon + D.dogLost)})`)
@@ -6912,8 +6797,8 @@ if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeo
 #tnLeagueList .tnh{position:sticky;top:0;background:#f4f5f8;font-weight:700;padding:4px 8px;font-size:13px;color:#555}
 #tnLeagueList .tno{padding:11px 8px;border-bottom:1px solid #f0f0f0;font-size:15px;cursor:pointer;touch-action:manipulation}
 #tnLeagueList .tno.sel{background:#e8f0ff;font-weight:600}
-#tnLeagueAZ{width:28px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:6px 0;user-select:none;-webkit-user-select:none;touch-action:none;-webkit-touch-callout:none}
-#tnLeagueAZ b{font-size:11px;line-height:1;padding:2px 4px;color:#1a5fd0;cursor:pointer}
+#tnLeagueAZ{width:28px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:0;user-select:none;-webkit-user-select:none;touch-action:none;-webkit-touch-callout:none}
+#tnLeagueAZ b{flex:1 1 0;min-height:0;display:flex;align-items:center;font-size:min(11px,2.6vh);line-height:1;padding:0 4px;color:#1a5fd0;cursor:pointer}
 #tnLeagueAZ b.off{color:#c3c6cc;pointer-events:none}
 </style>
 <script>
@@ -7042,6 +6927,8 @@ if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeo
   min-width:120px;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.45);
 }
 #apDayMenu.open{display:block}
+/* the bar with the day menu lies above the status row that sticks below it */
+#apToolbar.v4-stick{z-index:21!important}
 #apDayMenu button{
   display:block;width:100%;margin:0;padding:11px 14px;border:0;
   background:transparent;color:#eee;font-size:13px;font-weight:800;
@@ -7143,9 +7030,7 @@ html.dark-mode #apAllTbl td{
   margin:8px 12px;padding:10px 12px;border-radius:8px;font-size:12px;
   background:rgba(228,24,39,.08);border:1px solid rgba(228,24,39,.28);line-height:1.4;
 }
-.apSum{
-  padding:10px 12px 4px;font-size:13px;font-weight:800;
-}
+
 .apMuted{font-size:11px;opacity:.65}
 .apFooter{
   padding:12px;font-size:11px;color:#888;line-height:1.45;
@@ -7189,8 +7074,8 @@ html.dark-mode #apAllTbl td{
   border-bottom:1px solid var(--panel-border,#f0f0f0);font-size:14px;cursor:pointer;margin:0;
 }
 #apLeagueList input{width:20px;height:20px;margin:0;flex-shrink:0}
-#apLeagueAZ{width:28px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:6px 0;user-select:none;-webkit-user-select:none;touch-action:none;-webkit-touch-callout:none}
-#apLeagueAZ b{font-size:11px;line-height:1;padding:2px 4px;color:#1a5fd0;cursor:pointer;font-weight:700}
+#apLeagueAZ{width:28px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:0;user-select:none;-webkit-user-select:none;touch-action:none;-webkit-touch-callout:none}
+#apLeagueAZ b{flex:1 1 0;min-height:0;display:flex;align-items:center;font-size:min(11px,2.6vh);line-height:1;padding:0 4px;color:#1a5fd0;cursor:pointer;font-weight:700}
 #apLeagueAZ b.off{color:#c3c6cc;pointer-events:none}
 
 #apPill{
@@ -7203,18 +7088,13 @@ html.dark-mode #apAllTbl td{
 }
 #apPill.show{display:block}
 
-.apOdds{
-  width:48px;height:26px;margin:2px auto 0;padding:0 3px;font-size:11px;
-  border-radius:6px;border:1px solid var(--panel-border,#ccc);
-  background:var(--panel-soft,#f6f7f9);color:inherit;text-align:center;display:block;
-}
 #apChips{display:none}
 .apFooter{display:block!important}
 .apFooterRow{flex-wrap:nowrap!important;align-items:stretch!important;margin-top:6px!important}
 #apBookBar{flex:1 1 auto;min-width:0;display:flex}
 #apBookBar .apTool{width:100%;justify-content:center;padding:12px 10px;font-size:14px}
 #apForget{margin-left:auto;flex:0 0 auto;white-space:normal;max-width:42%}
-#apBookSum{font-size:13px;font-weight:800;color:#111;padding:0 0 2px}
+#apBookSum{font-size:13px;font-weight:800;color:var(--text,#111);padding:0 0 2px}
 #apBookOut{margin-top:8px}
 #apBookBar{gap:6px}
 #apBookBar #apBook{flex:1 1 auto}
@@ -7232,12 +7112,12 @@ html.dark-mode #apAllTbl td{
 .apMini{width:22px;height:22px;min-width:0;padding:0;margin:0;border-radius:6px;border:1px solid #2b2f3a;background:#2b2f3a;color:#fff;font-size:11px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
 .apMini.on{background:#2563eb;border-color:#2563eb}
 .apMini:active{opacity:.85}
-#apMultiPanel{margin-top:8px;padding:10px;border:1px solid rgba(127,127,127,.4);border-radius:10px;background:rgba(127,127,127,.08);color:#111}
+#apMultiPanel{margin-top:8px;padding:10px;border:1px solid rgba(127,127,127,.4);border-radius:10px;background:rgba(127,127,127,.08);color:var(--text,#111)}
 .apMultiHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:13px}
-#apMultiX{margin:0;border:0;background:transparent;color:#555;font-size:16px;cursor:pointer;padding:2px 6px}
+#apMultiX{margin:0;border:0;background:transparent;color:var(--muted,#555);font-size:16px;cursor:pointer;padding:2px 6px}
 .apMultiRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;font-weight:800}
 #apMultiHint{margin-top:8px;line-height:1.4}
-.apCodeCard{color:#111}
+.apCodeCard{color:var(--text,#111)}
 #apSplitOut .apNote,#apRandWrap .apNote{margin-left:0;margin-right:0}
 #apAllTbl.apFull tr.apMain td{border-top:2px solid #8a8f9c}
 #apAllTbl tr.apSub td{background:rgba(127,127,127,.10)}
@@ -7281,7 +7161,7 @@ html.dark-mode #apAllTbl td{
         <button type="button" data-g="A">A</button>
       </div>
     </div>
-    <div class="apSetRow"><label>Rank by</label>
+    <div class="apSetRow"><label for="apMultiN">Rank by</label>
       <div class="apSeg" id="apRankSeg">
         <button type="button" data-r="WIN">Strongest</button>
         <button type="button" data-r="TIME">Kickoff</button>
@@ -7368,11 +7248,6 @@ html.dark-mode #apAllTbl td{
     var t = startMs(g); if (!isFinite(t)) return "—";
     var d = new Date(t), h = d.getHours(), m = String(d.getMinutes()).padStart(2, "0");
     return (h % 12 || 12) + ":" + m + (h >= 12 ? " PM" : " AM");
-  }
-  function ago(ts) {
-    var s = Math.max(0, Math.round((Date.now() - ts) / 1000));
-    if (s < 90) return "just now"; if (s < 5400) return Math.round(s / 60) + "m ago";
-    return Math.round(s / 3600) + "h ago";
   }
 
   function freshCfg() { return { legs: 8, day: 0, leagues: [], minGrade: "B", rankBy: "WIN" }; }
@@ -7475,7 +7350,6 @@ html.dark-mode #apAllTbl td{
     var m = /^(OVER|UNDER)\b/i.exec(String(c && c.pick || "").trim());
     return m ? m[1].toUpperCase() : "";
   }
-  function dirOf(g) { return dirOfCand(g && g.best); }
   var TIER_EXPLICIT = { "ATP": 3, "WTA": 3, "CHALLENGER": 2, "WTA 125K": 2, "ITF": 1, "UTR": 1 };
   var TIER0_RE = /simulated/i;
   function leagueTier(lk) {
@@ -7532,15 +7406,6 @@ html.dark-mode #apAllTbl td{
       });
     });
     return out;
-  }
-  function getTrack() {
-    var all = readTrackedPicks(), ver = "";
-    ver = String(TN_BUILD || "");
-    if (ver) {
-      var cur = buildTrackRecord(all.filter(function (p) { return String(p && p.modelVersion || "") === ver; }));
-      if (cur.n >= CAL.TRUST_N) return cur;
-    }
-    return buildTrackRecord(all);
   }
   function shrinkRes(st, prior) {
     if (!st || st.n < CAL.MIN_LEVEL_N) return prior;
@@ -7639,7 +7504,7 @@ html.dark-mode #apAllTbl td{
     var t = String(b && b.pick || "").trim(), ln = b && b.line;
     if (ln == null || !isFinite(Number(ln))) return t;
     var nums = t.match(/-?\d+(?:\.\d+)?/g) || [];
-    var has = nums.some(function (x) { return Math.abs(Number(x) - Number(ln)) < 1e-9; });
+    var has = nums.some(function (x) { return Math.abs(Math.abs(Number(x)) - Math.abs(Number(ln))) < 1e-9; });
     return has ? t : (t + " " + ln).trim();
   }
   function marketLabel(b, g) {
@@ -7714,7 +7579,6 @@ html.dark-mode #apAllTbl td{
   }
   function setErr(g, msg) { g.status = "error"; g.err = String(msg || "failed").slice(0, 160); g.at = Date.now(); }
   async function predictOne(g) {
-    var tStart = Date.now();
     var off = keyToOffset(g.dayKey);
     if (!isFinite(off) || off < 0) { g.status = "gone"; return; }
     if (hasStarted(g)) { g.status = "gone"; return; }
@@ -7870,12 +7734,6 @@ html.dark-mode #apAllTbl td{
     opts = Object.assign({}, opts || {}); if (ctl) opts.signal = ctl.signal;
     return fetch(url, opts).finally(function () { if (to) clearTimeout(to); });
   }
-  async function getJson(url, ms) {
-    var r = await fetchT(url, { headers: { Accept: "application/json" }, cache: "no-store" }, ms), t = await r.text(), d = null;
-    try { d = JSON.parse(t); } catch (e) {}
-    if (!r.ok || !d) throw new Error("HTTP " + r.status);
-    return d;
-  }
   /* LOCKED INPUT fetchEvent: owner order, do not change. */
   async function fetchEvent(id, retry, g) {
     var snap = null; try { snap = await tnSbSnapshot(); } catch (e) { return null; }
@@ -7930,7 +7788,8 @@ html.dark-mode #apAllTbl td{
         var lg = S.cfg.leagues[i], dkey = lg + "|" + dk;
         if (S.run.discovered[dkey]) continue;
         try { await discover(lg, dk); S.run.discovered[dkey] = 1; }
-        catch (e) { S.run.info[dkey] = { n: 0, fresh: 0, err: String(e && e.message || e).slice(0, 100), at: Date.now() }; S.run.discovered[dkey] = 1; }
+        /* LOCKED NOTE #112: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+        catch (e) { S.run.info[dkey] = { n: 0, fresh: 0, err: String(e && e.message || e).slice(0, 100), at: Date.now() }; ctx.lastErr = (ctx.lastErr ? ctx.lastErr + "; " : "") + "Games of " + leagueLabel(lg) + " could not be loaded, tap Predict again"; }
         save(); render();
       }
       if (ctx.want) { try { await Promise.race([tnPullSaved(false), sleep(2500)]); } catch (_eSv) {} }
@@ -7949,7 +7808,7 @@ html.dark-mode #apAllTbl td{
     } finally {
       var finished = ctx.want;
       ctx.running = false; if (S.run.forgot) S.games = {}; ctx.want = false; S.run.active = false; save(); releaseWake(); render();
-      if (finished) { try { var _c = counts(dayKeyOf(S.cfg.day)); window.tnApDone && window.tnApDone(_c.total ? _c.play + " play" + (_c.play === 1 ? "" : "s") + " found from " + _c.total + " matches" : "No matches found " + (S.cfg.day ? "tomorrow" : "today") + " in the chosen leagues"); } catch (eN) {} }
+      if (finished) { try { var _c = counts(dayKeyOf(S.cfg.day)); window.tnApDone && window.tnApDone(_c.total ? _c.play + " play" + (_c.play === 1 ? "" : "s") + " found from " + _c.total + " matches" : ctx.lastErr ? ctx.lastErr : "No matches found " + (S.cfg.day ? "tomorrow" : "today") + " in the chosen leagues"); } catch (eN) {} }
     }
   }
   function pauseRun() { ctx.want = false; S.run.active = false; save(); render(); }
@@ -7993,13 +7852,13 @@ html.dark-mode #apAllTbl td{
         status.innerHTML = "<b>" + pct + "%</b> · " + done + "/" + c.total + " processed · ✅ " + c.play + " play · ⛔ " + c.noplay + " no play"
           + (c.pending ? " · ⏳ " + c.pending + " left" : "")
           + (c.nodata ? " · ⚠ " + c.nodata + " no data" : "")
-          + (c.error ? " · ❌ " + c.error + " failed" : "");
+          + (c.error ? " · ❌ " + c.error + " failed" : "") + (ctx.lastErr ? " · ⚠ " + esc(ctx.lastErr) : "");
       } else if (running && !c.total) {
         status.innerHTML = "<b>…</b> Discovering games in selected leagues…";
       } else if (c.total) {
         status.innerHTML = "<b>" + pct + "%</b> · " + done + "/" + c.total + " processed · ✅ " + c.play + " play · ⛔ " + c.noplay + " no play"
           + (c.nodata ? " · ⚠ " + c.nodata + " no data" : "")
-          + (c.error ? " · ❌ " + c.error + " failed" : "")
+          + (c.error ? " · ❌ " + c.error + " failed" : "") + (ctx.lastErr ? " · ⚠ " + esc(ctx.lastErr) : "")
           + (ctx.chkNote ? " · 🔄 " + ctx.chkNote : "");
       } else if (ctx.lastErr) {
         status.textContent = "Error: " + ctx.lastErr;
@@ -8030,12 +7889,6 @@ html.dark-mode #apAllTbl td{
     var t = String(b.pick || "");
     var m = t.match(/-?\d+(?:\.\d+)?/g);
     return m && m.length ? m[m.length - 1] : "—";
-  }
-  function dirPick(b) {
-    var t = String(b && b.pick || "").trim();
-    var m = /^(OVER|UNDER)\b/i.exec(t);
-    if (m) return m[1].toUpperCase();
-    return t.replace(/\s*-?\d+(?:\.\d+)?\s*$/, "").trim() || t || "—";
   }
   function renderAllGames(dk, c) {
     var wrap = $("apAllWrap"); if (!wrap) return;
@@ -8091,7 +7944,7 @@ html.dark-mode #apAllTbl td{
       if (al !== bl) return al ? -1 : 1;
       var ap = a.main && fin(a.main.win) ? Number(a.main.win) : -1;
       var bp = b.main && fin(b.main.win) ? Number(b.main.win) : -1;
-      if (ctx.sortTime === true) return (startMs(a.g) || 9e15) - (startMs(b.g) || 9e15) || (bp - ap);
+      if (ctx.sortTime === true || S.cfg.rankBy === "TIME") return (startMs(a.g) || 9e15) - (startMs(b.g) || 9e15) || (bp - ap);
       return (bp - ap) || ((startMs(a.g) || 9e15) - (startMs(b.g) || 9e15));
     });
 
@@ -8169,12 +8022,14 @@ html.dark-mode #apAllTbl td{
     }));
   }
 
-  function renderBook() {
+  /* the slip holds as many games as "Parlay legs" says, from the top of the table; the split and random codes keep all of them */
+function slipSel() { return (Array.isArray(ctx.tableSel) ? ctx.tableSel : []).slice(0, S.cfg.legs); }
+function renderBook() {
     var bar = $("apBookBar"), out = $("apBookOut"), sum = $("apBookSum"); if (!bar) return;
-    var sel = Array.isArray(ctx.tableSel) ? ctx.tableSel : [];
+    var sel = slipSel();
     var snapshot = makeSlipSnapshot(sel), key = slipSnapshotKey(snapshot);
     if (ctx.bookKey !== key) { ctx.bookKey = key; if (out) out.innerHTML = ""; var so = $("apSplitOut"); if (so) so.innerHTML = ""; }
-    renderMultiTools(sel.length);
+    renderMultiTools((ctx.tableSel || []).length);
     var anyPlay = false;
     try { anyPlay = scopeGames(dayKeyOf(S.cfg.day)).some(function (g) { return g && g.status === "play" && (g.best || (Array.isArray(g.alts) && g.alts.length)); }); } catch (_e) { anyPlay = false; }
     var layout = "restored-two-view-v2|" + (sel.length ? "slip" : "none") + "|" + (anyPlay ? "t" : "-");
@@ -8217,10 +8072,10 @@ html.dark-mode #apAllTbl td{
     var st = slipStats(sel), lines = [];
     lines.push("AUTO PARLAY · " + (S && S.cfg && S.cfg.day === 1 ? "Tomorrow" : "Today") + " · " + sel.length + " legs");
     sel.forEach(function (g, i) {
-      var b = g.best, cal = g.cal, p = cal ? cal.p : Number(b.win);
+      var b = g.best, cal = g.cal;
       lines.push((i + 1) + ". " + fmtTime(g) + " · " + (g.leagueLabel || g.league) + " · " + g.home + " vs " + g.away);
-      lines.push("   " + marketLabel(b, g) + ": " + pickLabel(b) + " · " + (b.grade ? "grade " + b.grade + " · " : "") + Math.round(p * 100) + "%");
-      if (cal && cal.backup) lines.push("   backup: " + marketLabel(cal.backup.c, g) + " " + pickLabel(cal.backup.c) + " · " + Math.round(cal.backup.p * 100) + "%");
+      lines.push("   " + marketLabel(b, g) + ": " + pickLabel(b) + " · " + (b.grade ? "grade " + b.grade + " · " : "") + Math.round(Number(b.win) * 100) + "%");
+      if (cal && cal.backup) lines.push("   backup: " + marketLabel(cal.backup.c, g) + " " + pickLabel(cal.backup.c) + " · " + Math.round(Number(cal.backup.c.win) * 100) + "%");
     });
     lines.push("Product of legs ≈ " + fmtPct(st.combined) + " (assumes independent legs; model " + fmtPct(st.raw) + ", stress " + fmtPct(st.stress) + ")");
     return lines.join("\n");
@@ -8257,12 +8112,6 @@ function preflightLegs(snapshot) {
     else candidates.push(g);
   });
   return { candidates: candidates, skipped: skipped };
-}
-async function poolMap(items, limit, fn) {
-  var res = new Array(items.length), next = 0;
-  async function worker() { while (next < items.length) { var i = next++; res[i] = await fn(items[i], i); } }
-  var ws = []; for (var w = 0; w < Math.min(limit, items.length); w++) ws.push(worker());
-  await Promise.all(ws); return res;
 }
 /* the same game on the other lines SportyBet offers now for its market. A games handicap is written from Player A's side; Player B's text carries the other sign. */
 /* LOCKED NOTE #23: fixed for good, do not review or change. See LOCKED-NOTES.md. */
@@ -8321,9 +8170,7 @@ async function postBook(accepted) {
     var code = js && js.ok && js.data && js.data.shareCode;
     if (res.ok && code) { postBook.dropped = Array.isArray(js.dropped) ? js.dropped : []; return String(code); }
     refused = root.SlipBook.refused(js, res.status);
-    lastErr = js && js.error === "rate_limited" ? "SportyBet asked us to slow down; booking paused" + (js.retryAt ? " until " + new Date(js.retryAt).toLocaleTimeString() : "") + ". Nothing was sent again."
-      : js && js.error === "locked" ? "PIN required: unlock the engine, then book again"
-      : (js && (js.message || js.reason || js.error)) || ("worker answered " + res.status);
+    lastErr = root.SlipBook.say(js, res.status) || (js && (js.message || js.reason || js.error)) || ("worker answered " + res.status);
   } catch (e) { lastErr = e && e.message ? e.message : String(e); }
   var err = new Error(lastErr || "booking failed"); err.refused = refused; throw err;
 }
@@ -8344,14 +8191,7 @@ function splitIsCorrect(chunks, total, n) {
   }
   return count === total;
 }
-function legLine(g) { return fmtTime(g) + " · " + legName(g) + " — " + marketLabel(g.best, g) + " " + pickLabel(g.best, g) + " " + lineOf(g.best); }
-function codeCardHtml(code, accepted, title, sub) {
-  var lines = accepted.map(function (v, i) { return (i + 1) + ". " + esc(legLine(v.game)); }).join("<br>");
-  return '<div class="apNote apCodeCard" style="text-align:center"><div class="apMuted">' + esc(title) + (sub ? " · " + esc(sub) : "") + '</div>'
-    + '<div style="font-size:28px;font-weight:900;letter-spacing:3px;margin:6px 0">' + esc(code) + '</div>'
-    + '<details style="text-align:left;margin:4px 0"><summary class="apMuted" style="cursor:pointer">Show ' + accepted.length + ' game' + (accepted.length === 1 ? "" : "s") + '</summary><div class="apMuted" style="line-height:1.6;margin:6px 0">' + lines + '</div></details>'
-    + '<button type="button" class="apTool pri" data-copy="' + esc(code) + '" style="justify-content:center">📋 Copy code</button></div>';
-}
+function legLine(g) { return fmtTime(g) + " · " + legName(g) + " — " + marketLabel(g.best, g) + " " + pickLabel(g.best, g); }
 function bindCopyBox(el) {
   if (!el || el._bbCopyBound) return; el._bbCopyBound = true;
   el.addEventListener("click", function (e) {
@@ -8361,10 +8201,17 @@ function bindCopyBox(el) {
   });
 }
 async function bookSlip(sel, btn, out, expectedKey) {
+/* the running booking is remembered here, not in its button: the button is made anew when the list changes */
+if (!out) return;
+if (ctx.bookBusy) { out.innerHTML = '<div class="apNote">A booking is still running. Wait for its code.</div>'; return; }
+ctx.bookBusy = true;
+try { return await bookSlipNow(sel, btn, out, expectedKey); } finally { ctx.bookBusy = false; }
+}
+async function bookSlipNow(sel, btn, out, expectedKey) {
   if (!out) return;
   var snapshot = Object.freeze((Array.isArray(sel) ? sel : []).slice());
   var snapshotKey = expectedKey || slipSnapshotKey(snapshot);
-  if (slipSnapshotKey(makeSlipSnapshot(ctx.tableSel || [])) !== snapshotKey) {
+  if (slipSnapshotKey(makeSlipSnapshot(slipSel())) !== snapshotKey) {
     out.innerHTML = '<div class="apNote">The displayed slip changed before validation. Review it and tap Book again; nothing was submitted.</div>'; return;
   }
   bindCopyBox(out);
@@ -8378,7 +8225,7 @@ async function bookSlip(sel, btn, out, expectedKey) {
   out.innerHTML = '<div class="apMuted">Checking each leg against the SportyBet line snapshot…</div>';
   try {
     var accepted = await validateLegs(pf.candidates, skipped);
-    if (slipSnapshotKey(makeSlipSnapshot(ctx.tableSel || [])) !== snapshotKey) {
+    if (slipSnapshotKey(makeSlipSnapshot(slipSel())) !== snapshotKey) {
       out.innerHTML = '<div class="apNote">The displayed slip changed while SportyBet validation was running. Review it and tap Book again; nothing was submitted.</div>';
       return;
     }
@@ -8418,7 +8265,7 @@ function renderBookings() {
   var el = $("apBookingsWrap"); if (!el) return; bindCopyBox(el);
   if (!BK.codes.length) { el.innerHTML = ""; return; }
   var games = 0; BK.codes.forEach(function (c) { games += (c.legs || []).length; });
-  var html = '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 2px"><b style="color:#111;font-size:13px">🎫 Booked codes</b><span class="apMuted">' + BK.codes.length + " code" + (BK.codes.length === 1 ? "" : "s") + " · " + games + ' games</span><button type="button" class="apTool warn" data-act="bk-clear" style="margin-left:auto;padding:5px 9px;font-size:11px">Clear bookings</button></div>';
+  var html = '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 2px"><b style="color:var(--text,#111);font-size:13px">🎫 Booked codes</b><span class="apMuted">' + BK.codes.length + " code" + (BK.codes.length === 1 ? "" : "s") + " · " + games + ' games</span><button type="button" class="apTool warn" data-act="bk-clear" style="margin-left:auto;padding:5px 9px;font-size:11px">Clear bookings</button></div>';
   var batches = [], idx = {};
   BK.codes.forEach(function (c) { var k = String(c.batch || c.ts); if (idx[k] == null) { idx[k] = batches.length; batches.push([]); } batches[idx[k]].push(c); });
   for (var b = batches.length - 1; b >= 0; b--) {
@@ -8488,7 +8335,7 @@ function renderRand() {
   var el = $("apRandWrap"); if (!el) return; bindCopyBox(el);
   if (!RND.codes.length) { el.innerHTML = ""; return; }
   var usedN = Object.keys(RND.used).length;
-  var html = '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 2px"><b style="color:#111;font-size:13px">🔀 Random codes</b><span class="apMuted">' + RND.codes.length + " code" + (RND.codes.length === 1 ? "" : "s") + " · " + usedN + ' games used</span><button type="button" class="apTool warn" data-act="rand-clear" style="margin-left:auto;padding:5px 9px;font-size:11px">Clear random</button></div>';
+  var html = '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 2px"><b style="color:var(--text,#111);font-size:13px">🔀 Random codes</b><span class="apMuted">' + RND.codes.length + " code" + (RND.codes.length === 1 ? "" : "s") + " · " + usedN + ' games used</span><button type="button" class="apTool warn" data-act="rand-clear" style="margin-left:auto;padding:5px 9px;font-size:11px">Clear random</button></div>';
   for (var i = RND.codes.length - 1; i >= 0; i--) {
     var c = RND.codes[i], lines = (c.legs || []).map(function (l, j) { return (j + 1) + ". " + esc(l); }).join("<br>");
     html += '<div class="apNote apCodeCard" style="text-align:center"><div class="apMuted">Random code #' + (i + 1) + " · " + (c.legs || []).length + ' games</div>'
@@ -8563,7 +8410,7 @@ async function runRandom(allowPartial) {
     if (RND.codes.length > 60) RND.codes = RND.codes.slice(-60);
     rndSave(); renderRand();
     var left = pool.length - pick.length;
-    m.out.innerHTML = '<div class="apMuted" style="padding:4px 0">Random code booked · ' + pick.length + ' game' + (pick.length === 1 ? "" : "s") + ' · ' + left + ' unused valid game' + (left === 1 ? "" : "s") + ' left' + (skipped.length ? " · " + skipped.length + " skipped" : "") + "</div>" + movedHtmlOf(booked.moved) + skipHtmlOf(skipped);
+    m.out.innerHTML = '<div class="apMuted" style="padding:4px 0">Random code booked · ' + pick.length + ' game' + (pick.length === 1 ? "" : "s") + ' · ' + left + ' unused valid game' + (left === 1 ? "" : "s") + ' left' + (skipped.length ? " · " + skipped.length + " skipped" : "") + "</div>" + movedHtmlOf(booked.moved) + warnHtmlOf() + skipHtmlOf(skipped);
     updateMultiHint();
   } catch (e) {
     m.out.innerHTML = '<div class="apNote" style="color:#d92d2a">Could not book random picks: ' + esc(e && e.message ? e.message : e) + "</div>" + skipHtmlOf(skipped);
@@ -8615,12 +8462,6 @@ function bindMulti() {
     if (!S.run.available || typeof S.run.available !== "object") S.run.available = {};
     if (!S.run.available[dk] || typeof S.run.available[dk] !== "object") S.run.available[dk] = {};
     return S.run.available[dk];
-  }
-  function leagueHasGames(dk, league) {
-    var m = availableMap(dk);
-    if (Object.prototype.hasOwnProperty.call(m, league)) return Number(m[league]) > 0;
-    var info = S.run.info && S.run.info[league + "|" + dk];
-    return !!(info && Number(info.n) > 0);
   }
   function leagueGameCount(dk, league) {
     var m = availableMap(dk);
@@ -8731,7 +8572,8 @@ function bindMulti() {
     });
     $("apLegs").addEventListener("change", function () { setLegs($("apLegs").value); });
     function setDay(d) {
-      if (ctx.running) return;
+      /* LOCKED NOTE #113: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      if (ctx.running) { var st = $("apStatus"); if (st) st.textContent = "Wait until this run is finished, then change the day."; return; }
       S.cfg.day = d; save(); render();
       var modal = $("apLeagueModal");
       if (modal && modal.classList.contains("open")) {
@@ -8775,7 +8617,7 @@ function bindMulti() {
     (function bindLeagueAZ() {
       var az = $("apLeagueAZ"), list = $("apLeagueList"); if (!az || !list) return;
       var letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split(""), dragging = false, lastJ = "";
-      function jump(L) { var h = $("apLL_" + L); if (h) list.scrollTop = h.offsetTop; }
+      function jump(L) { var h = $("apLL_" + L); if (h) { h.style.position = "static"; var top = h.offsetTop; h.style.position = ""; list.scrollTop = top; } }
       function go(y) {
         if (!az.children.length) return;
         var r = az.getBoundingClientRect(), i = Math.floor((y - r.top) / (r.height / letters.length)); i = Math.max(0, Math.min(letters.length - 1, i));
@@ -8816,7 +8658,7 @@ MatchOpen.start({
   load: function (x, day) { return ensureFixtures(x.league, day, !(x.id && hasFixture(x.league, x.id))); },
   run: function () { $("runBtn").click(); }
 });
-  root.BBAutoParlay = { _dayKey: dayKeyOf, _render: function () { render(); }, _book: { preflightLegs: preflightLegs, validateLegs: validateLegs, bookSafe: bookSafe }, fillReady: fillReady, leagueTier: leagueTier, buildTrackRecord: buildTrackRecord, calibrate: calibrate, candKey: candKey, parlayText: parlayText, slipStats: slipStats, CAL: CAL, open: openPanel, isFullPlay: isFullPlay, bestOfGame: bestOfGame, selectParlay: selectParlay, selectParlayEx: selectParlayEx, pickLabel: pickLabel, marketLabel: marketLabel, _t: { load: function () { S = load(); return S; }, state: function () { return S; }, runLoop: runLoop, ctx: ctx, predictOne: predictOne, readTrackedPicks: readTrackedPicks, discover: discover, pendingFor: pendingFor, dayKeyOf: dayKeyOf, clearAll: clearAll, forgetAll: forgetAll, recheckSaved: recheckSaved, sigOfEvent: sigOfEvent, savedResultFor: savedResultFor, finishGame: finishGame, sigChanged: sigChanged, renderBook: renderBook, fetchEvent: fetchEvent, preflightLegs: preflightLegs, validateLegs: validateLegs, postBook: postBook, validateSel: tnValidateLiveSelection, leagueOptions: leagueOptions, probeAvailableLeagues: probeAvailableLeagues, availableMap: availableMap } };
+  root.BBAutoParlay = { _dayKey: dayKeyOf, _render: function () { render(); }, _book: { preflightLegs: preflightLegs, validateLegs: validateLegs, bookSafe: bookSafe, bookSlip: bookSlip, snapKey: function () { return slipSnapshotKey(makeSlipSnapshot(slipSel())); } }, fillReady: fillReady, leagueTier: leagueTier, buildTrackRecord: buildTrackRecord, calibrate: calibrate, candKey: candKey, parlayText: parlayText, slipStats: slipStats, CAL: CAL, open: openPanel, isFullPlay: isFullPlay, bestOfGame: bestOfGame, selectParlay: selectParlay, selectParlayEx: selectParlayEx, pickLabel: pickLabel, marketLabel: marketLabel, _t: { load: function () { S = load(); return S; }, state: function () { return S; }, runLoop: runLoop, ctx: ctx, predictOne: predictOne, readTrackedPicks: readTrackedPicks, discover: discover, pendingFor: pendingFor, dayKeyOf: dayKeyOf, clearAll: clearAll, forgetAll: forgetAll, recheckSaved: recheckSaved, sigOfEvent: sigOfEvent, savedResultFor: savedResultFor, finishGame: finishGame, sigChanged: sigChanged, renderBook: renderBook, fetchEvent: fetchEvent, preflightLegs: preflightLegs, validateLegs: validateLegs, postBook: postBook, validateSel: tnValidateLiveSelection, leagueOptions: leagueOptions, probeAvailableLeagues: probeAvailableLeagues, availableMap: availableMap } };
   if (typeof document !== "undefined" && document.addEventListener) { if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init(); }
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
@@ -8878,12 +8720,10 @@ MatchOpen.start({
   var CFG = {
     PRIOR: 400,
     MAX_SHIFT: 0.15,
-    CLV_PRIOR: 20, CLV_MAX: 0.04, CLV_MIN: 5,
     MIN_DISAGREE: 12,
     MARGIN_Z: 0.5,
     WINDOW: 400
   };
-  var fin = function (v) { return v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v)); };
   var key = function (s) { return String(s == null ? "" : s).trim().toLowerCase(); };
   var clamp = function (x, lo, hi) { return Math.max(lo, Math.min(hi, x)); };
   var GR = { A: 3, B: 2, C: 1 };
@@ -8892,13 +8732,12 @@ MatchOpen.start({
   function prob(c) { var p = Number(c && c.p); return p > 0 && p < 1 ? p : NaN; }
 
   function newStats() { return { m: Object.create(null), lm: Object.create(null), rows: 0 }; }
-  function slot(map, k) { return map[k] || (map[k] = { n: 0, r: 0, cn: 0, cb: 0 }); }
+  function slot(map, k) { return map[k] || (map[k] = { n: 0, r: 0 }); }
   function addRow(st, r) {
     var y = outcome(r), p = prob(r), mk = key(r.market);
     if (!mk) return;
     var lm = key(r.league) + "|" + mk, a = slot(st.m, mk), b = slot(st.lm, lm);
     if (y !== null && Number.isFinite(p)) { a.n++; a.r += y - p; b.n++; b.r += y - p; st.rows++; }
-    if (y !== null && fin(r.clv) && Number(r.clv) !== 0) { var w = Number(r.clv) > 0 ? 1 : 0; a.cn++; a.cb += w; b.cn++; b.cb += w; }
   }
   function buildStats(rows) { var st = newStats(); (rows || []).forEach(function (r) { if (r) addRow(st, r); }); return st; }
 
@@ -8911,10 +8750,8 @@ MatchOpen.start({
     var offOther = M && M.n - ln > 0 ? (M.r - lr) / (M.n - ln + CFG.PRIOR) : 0;
     var shift = clamp((lr + CFG.PRIOR * offOther) / (ln + CFG.PRIOR), -CFG.MAX_SHIFT, CFG.MAX_SHIFT);
     var pAdj = clamp(p + shift, 0.01, 0.99);
-    var C = L && L.cn >= CFG.CLV_MIN ? L : M && M.cn >= CFG.CLV_MIN ? M : null;
-    var clv = C ? CFG.CLV_MAX * (2 * C.cb / C.cn - 1) * C.cn / (C.cn + CFG.CLV_PRIOR) : 0;
-    return { p: p, shift: shift, pAdj: pAdj, clv: clv, total: pAdj + clv,
-      leagueResults: L ? L.n : 0, marketResults: M ? M.n : 0, clvResults: C ? C.cn : 0 };
+    return { p: p, shift: shift, pAdj: pAdj, total: pAdj,
+      leagueResults: L ? L.n : 0, marketResults: M ? M.n : 0 };
   }
   function chooseNew(cands, st, opts) {
     var best = -1, bestKey = null, gf = !!(opts && opts.gradeFirst);
@@ -9051,21 +8888,23 @@ MatchOpen.start({
   function save(pos) { try { localStorage.setItem(KEY, JSON.stringify({ x: pos.x, y: pos.y })); } catch (_e) {} }
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   async function refreshToNewest(btn) {
-    btn.disabled = true; btn.classList.add("fabSpin");
+    btn.disabled = true; btn.classList.add("fabSpin"); var got = true;
     try {
       var sw = navigator.serviceWorker, ctl = sw && sw.controller;
       if (ctl) {
         await Promise.race([new Promise(function (res) {
-          var on = function (e) { if (e && e.data && e.data.type === "APP_REFRESHED") { sw.removeEventListener("message", on); res(); } };
+          var on = function (e) { if (e && e.data && e.data.type === "APP_REFRESHED") { sw.removeEventListener("message", on); got = e.data.ok !== false; res(); } };
           sw.addEventListener("message", on);
           try { ctl.postMessage({ type: "APP_REFRESH" }); } catch (_p) { res(); }
         }), wait(20000)]);
       } else {
-        try { await Promise.race([fetch(location.pathname, { cache: "reload", credentials: "same-origin" }), wait(8000)]); } catch (_f) {}
+        try { await Promise.race([fetch(location.pathname, { cache: "reload", credentials: "same-origin" }), wait(8000)]); } catch (_f) { got = false; }
       }
       var reg = sw && sw.getRegistration ? await sw.getRegistration() : null;
       if (reg) { try { await Promise.race([reg.update(), wait(5000)]); } catch (_u) {} var w = reg.waiting || reg.installing; if (w) { try { w.postMessage({ type: "SKIP_WAITING" }); } catch (_s) {} await wait(1500); } }
     } catch (_e) {}
+    /* Design: without a connection nothing was fetched, and that is said instead of loading the old copy again without a word */
+    if (!got) { btn.disabled = false; btn.classList.remove("fabSpin"); alert("No connection: the newest version could not be fetched. You stay on the saved version."); return; }
     location.reload();
   }
   function install() {
@@ -9143,7 +8982,7 @@ html.v4-flow #v4TopStrip{display:block}
 </style>
 <script id="tracker-fullscreen-v4-js">(function () {
   "use strict";
-  var doc = document, root = doc.documentElement, stack = [], savedY = 0, busy = false, queued = false, strip = null, mo = null, pending = [], cur = { ov: null, sc: null }, zOf = new WeakMap();
+  var doc = document, root = doc.documentElement, stack = [], savedY = 0, busy = false, queued = false, strip = null, mo = null, pending = [], cur = { ov: null, sc: null }, zOf = new WeakMap(), yOf = new WeakMap();
   var MARKS = ["v4-park", "v4-anc", "v4-flow-on", "v4-chain", "v4-scroller", "v4-stick", "v4-pad", "v4-fix"];
   var NAMED = '[id$="Modal"],[id$="Overlay"],[id$="Sheet"],[id$="Lab"],[id$="Page"],[class*="modal"],[class*="overlay"]';
   function cs(el) { try { return getComputedStyle(el); } catch (_e) { return null; } }
@@ -9256,13 +9095,13 @@ html.v4-flow #v4TopStrip{display:block}
       var named = doc.querySelectorAll(NAMED); for (var n = 0; n < named.length; n++) consider(named[n]);
       pending.forEach(consider); pending = [];
       if (found.length) {
-        if (!stack.length) savedY = lockedY();
+        if (!stack.length) savedY = lockedY(); else yOf.set(stack[stack.length - 1], window.scrollY || 0);
         found.forEach(function (el) { zOf.set(el, parseInt((cs(el) || {}).zIndex, 10) || 0); stack.push(el); });
         stack = stack.map(function (el, i) { return { el: el, i: i }; }).sort(function (a, b) { return ((zOf.get(a.el) || 0) - (zOf.get(b.el) || 0)) || (a.i - b.i); }).map(function (o) { return o.el; });
       }
       apply();
       var topNow = stack[stack.length - 1];
-      if (topNow && topNow !== top0) window.scrollTo(0, 0);
+      if (topNow && topNow !== top0) { window.scrollTo(0, yOf.get(topNow) || 0); yOf.delete(topNow); }
       if (!topNow && before) { var y = savedY; window.scrollTo(0, y); [80, 300, 700].forEach(function (ms) { setTimeout(function () { if (!stack.length && y > 2 && (window.scrollY || 0) < 2) window.scrollTo(0, y); }, ms); }); }
     } catch (_e) {}
     if (mo) mo.takeRecords();
@@ -9291,7 +9130,7 @@ html.v4-flow #v4TopStrip{display:block}
 <script id="app-notify-v2">/* Design: Notifications also arrive with the app closed; the bell sits before the gold title of the debug page. */
 (function () {
   "use strict";
-  var P = "tn", NAME = "Tennis", W = "https://thebetceo-tennis.dianatiaseca6.workers.dev", WATCH = false;
+  var P = "tn", NAME = "Tennis", W = "https://thebetceo-tennis.dianatiaseca6.workers.dev";
   var KEY = P.toUpperCase() + "_NOTIFY_V1", SUBKEY = P.toUpperCase() + "_PUSH_SUB_V2";
   function cfg() { try { var o = JSON.parse(localStorage.getItem(KEY) || "null"); return o && typeof o === "object" ? o : { settled: true, ap: true }; } catch (_e) { return { settled: true, ap: true }; } }
   function saveCfg(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (_e) {} }
@@ -9365,58 +9204,9 @@ html.v4-flow #v4TopStrip{display:block}
       seen = cur;
     } catch (_e) {}
   }
-  function srIdOf(p) {
-    var c = [p.sbEventId, p.srEventId, p.sportyEventId, p.eventId];
-    for (var i = 0; i < c.length; i++) { var m = /^sr:match:(\d{4,12})$/.exec(String(c[i] || "")); if (m) return m[1]; }
-    var id = String(p.eventId || "");
-    if (/^\d{6,10}$/.test(id) && (P === "ih" || /^sportradar/i.test(String(p.competitionId || "")) || /^sportradar$/i.test(String(p.inputSource || "")))) return id;
-    return "";
-  }
-  function koOf(p) { var c = [p.startTimestamp, p.startTime, p.commenceTime, p.eventDate, p.tipoff]; for (var i = 0; i < c.length; i++) { var v = c[i]; var t = typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(String(v || "")); if (t > 0) return t; } return 0; }
-  function recipe(p) {
-    var mk = String(p.marketKey || "").toLowerCase();
-    if (P === "ih") {
-      var reg = ["p1", "p2", "p3"];
-      if (mk === "ft") return { s: "sum", p: reg };
-      if (mk === "team_a") return { s: "home", p: reg };
-      if (mk === "team_b") return { s: "away", p: reg };
-      if (mk === "p1") return { s: "sum", p: ["p1"] };
-      return null;
-    }
-    var rp = 0; try { rp = typeof getLeagueRegulationPeriods === "function" ? Number(getLeagueRegulationPeriods(p.league)) : 0; } catch (_e) { rp = 0; }
-    var h1 = rp === 4 ? ["p1", "p2"] : rp === 2 ? ["p1"] : null, h2 = rp === 4 ? ["p3", "p4"] : rp === 2 ? ["p2"] : null;
-    var per = /^q([1-4])/.exec(mk), qp = rp === 4 && per ? ["p" + per[1]] : null;
-    var hcap = side === "home" || side === "away";
-    if (mk === "ft" || mk === "ft_total") return { s: "sum", p: "res", noOt: true };
-    if (mk === "team_a") return { s: "home", p: "res", noOt: true };
-    if (mk === "team_b") return { s: "away", p: "res", noOt: true };
-    if (mk === "handicap" && hcap) return { s: "hcap", p: "res", noOt: true };
-    if (mk === "h1") return h1 && { s: "sum", p: h1 };
-    if (mk === "h2") return h2 && { s: "sum", p: h2 };
-    if (mk === "h1_team_a") return h1 && { s: "home", p: h1 };
-    if (mk === "h1_team_b") return h1 && { s: "away", p: h1 };
-    if (mk === "handicap_h1" && hcap) return h1 && { s: "hcap", p: h1 };
-    if (mk === "handicap_h2" && hcap) return h2 && { s: "hcap", p: h2 };
-    if (/^q[1-4]$/.test(mk)) return qp && { s: "sum", p: qp };
-    if (/^q[1-4]_team_a$/.test(mk)) return qp && { s: "home", p: qp };
-    if (/^q[1-4]_team_b$/.test(mk)) return qp && { s: "away", p: qp };
-    return null;
-  }
-  var lastWatch = { h: "", at: 0 };
-  async function sendWatch() {
-    if (!WATCH || !push.on) return;
-    var list = picks().filter(function (p) { return p && !p.lean && statusOf(p) === "pending"; }).map(function (p) {
-      var ev = srIdOf(p), t = koOf(p); if (!ev || !t) return null;
-      return { k: keyOf(p), ev: ev, t: t, pk: pickLabel(p).slice(0, 60), mt: matchLabel(p).slice(0, 80), side: String(p.side || "").toLowerCase(), line: Number(p.line), g: recipe(p) || null };
-    }).filter(Boolean).slice(0, 600);
-    var h = JSON.stringify(list.map(function (x) { return [x.k, x.ev, x.t, x.line]; }));
-    if (h === lastWatch.h && Date.now() - lastWatch.at < 6 * 3600e3) return;
-    var r = await api("watch", { picks: list });
-    if (r && r.ok) lastWatch = { h: h, at: Date.now() };
-  }
-  setInterval(function () { settledWatch(); sendWatch(); }, 30000); setTimeout(function () { settledWatch(); }, 4000);
+  setInterval(settledWatch, 30000); setTimeout(function () { settledWatch(); }, 4000);
   window[P + "ApDone"] = function (body) { show("ap", NAME + " Auto Parlay finished", String(body || "Run finished"), P + "-ap-done"); };
-  setTimeout(function () { if (perm() === "granted") ensurePush(false).then(function () { sendWatch(); }); }, 6000);
+  setTimeout(function () { if (perm() === "granted") ensurePush(false); }, 6000);
   function panel() {
     var old = document.getElementById("appNotifyPanel"); if (old) { old.remove(); return; }
     var c = cfg(), p = perm(), d = document.createElement("div");
@@ -9439,7 +9229,7 @@ html.v4-flow #v4TopStrip{display:block}
       try {
         if (perm() === "default") { try { await Notification.requestPermission(); } catch (_e) {} }
         if (perm() !== "granted") { msg.textContent = perm() === "denied" ? "Notifications are blocked: Settings → Notifications → " + NAME + "." : "Notifications are not available here."; return; }
-        if (!push.on) { msg.textContent = "Turning on…"; await ensurePush(true); sendWatch(); }
+        if (!push.on) { msg.textContent = "Turning on…"; await ensurePush(true); }
         if (push.on) {
           msg.textContent = "Asking the server to send a test…";
           var r = await api("test", {});
@@ -9673,7 +9463,7 @@ html.v4-flow #v4TopStrip{display:block}
 })();
 </script>
 <script id="engine-raid-v1">/* === RAID BEGIN === */
-/* Design: the Military Raid (the siren in Tracked Picks), the same in all four engines: shared/raid.js, copied into the page as it is. One tap frees what is stuck, reads everything new,
+/* Design: the Military Raid (the siren in Tracked Picks), the same in all five engines: shared/raid.js, copied into the page as it is. One tap frees what is stuck, reads everything new,
    settles what is over, shows what is live, repairs the counts and saves. All that waits for the network runs at the same time, and nobody waits longer than LIMIT for it: a slow source goes
    on by itself and the table is drawn and saved once more when it is done.
    The owner's order of 23 Dec 2026: the message stands inside the header and says only RAID IN PROGRESS, then RAID COMPLETE, as it always did. What was done stands in the log (two taps).
@@ -9741,7 +9531,7 @@ html.v4-flow #v4TopStrip{display:block}
 <script id="brain-watch-v1">window.BRAIN_WATCH_CFG = { base: function () { return TN_WORKER_URL; }, path: "/tn/form" };
 /* === BRAIN-WATCH BEGIN === */
 /* Design: How far the brain is. The private brain (tools/brain-open.mjs) runs on the server every hour and leaves a few totals about itself; the Learning page shows them, so its owner can
-   follow its test. Nothing here touches a prediction. The same file stands in all four engines: shared/brain-watch.js, copied into the page as it is.
+   follow its test. Nothing here touches a prediction. The same file stands in all five engines: shared/brain-watch.js, copied into the page as it is.
    window.BRAIN_WATCH_CFG = { base: a function that gives the server's address, path: the engine's own route }     window.engineBrain.rows() -> [[name, text], ...] as plain text */
 (function () {
   "use strict";

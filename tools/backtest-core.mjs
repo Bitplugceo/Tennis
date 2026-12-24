@@ -24,7 +24,7 @@ export function start(m, cats, gen) {
   return { C, cal: F.calibrate(C), format: F.format(m.cat + " - " + m.name, m.bo, C, false) };
 }
 
-/* the app's ways, as [name, (x) => { c, d, s }]; the first one plays */
+/* the app's ways, as [name, (x) => { c, d, s }]; the first one played until 23 Dec 2026, the player ratings, which play now, are put in front by backtest-job.mjs */
 const same = (x, y) => Object.assign({}, x, y), way = (name, params, fn) => [name, (x) => fn(same(x, { params }))];
 const st = (x, wf, win) => { const r = F.strength(x, win || F.CFG.window, x.cal, wf), tau = F.par(x, "tau"); return { c: x.cal.c, d: r.d, s: Math.sqrt(r.seD * r.seD + tau * tau) }; };
 const age = (half) => (x) => (v) => Math.pow(0.5, Math.max(0, x.now - v.t) / (half * 864e5)), floor = (w) => (x) => (v) => (surf(v.g) === surf(x.ground) && (v.g & 8) === (x.ground & 8) ? 1 : w);
@@ -35,6 +35,7 @@ export const WAYS = [
   ["half ratings, half Elo", (x) => { const e = elo(x, x.elo); return e ? { c: x.cal.c, d: (e.d + x.base.d) / 2, s: x.base.s } : x.base; }],
   way("tau 0.2", { tau: 0.2 }, st), way("tau 0.5", { tau: 0.5 }, st), way("tau 0.65", { tau: 0.65 }, st), way("n0 2", { n0: 2 }, st), way("n0 8", { n0: 8 }, st), way("h2hK 4", { h2hK: 4 }, st), way("h2hK 16", { h2hK: 16 }, st), ["no head-to-head", (x) => st(same(x, { h2h: [] }))],
   ["last five", (x) => st(same(x, { ratings: null }), null, 5)], ["last twenty", (x) => st(same(x, { ratings: null }), null, 20)],
+  ["only the newest five meetings", (x) => st(same(x, { h2h: (x.h2h || []).slice(0, 5) }))],
 ].map(([name, make]) => ({ name, make }));
 
 /* walks through all matches in order of time and hands over each one the app would have had, with everything it would have known */
@@ -43,7 +44,7 @@ export function* walk(rows, tours, opt = {}) {
   const level = (c) => (/^(atp|wta)$/i.test(c) ? "main" : /challenger|125k/i.test(c) ? "challenger" : /itf/i.test(c) ? "itf" : "other");
   const learn = (m) => {
     for (const [me, op, w, l, home] of [[m.h, m.a, m.gA, m.gB, true], [m.a, m.h, m.gB, m.gA, false]]) { const L = get(hist, me); L.unshift({ id: m.id, t: m.t * 1000, gW: w - (m.mtb && (home ? m.sa > m.sb : m.sb > m.sa) ? 1 : 0), gL: l - (m.mtb && (home ? m.sb > m.sa : m.sa > m.sb) ? 1 : 0), op, cat: m.cat, gender: m.gender, bo: m.bo, g: m.surface, retired: m.retired, home }); if (L.length > 1 && L[0].t < L[1].t) L.sort((x, y) => y.t - x.t); if (L.length > 50) L.length = 50; }
-    if (m.retired) return; done.push(m); if (m.app) try { elos[m.gender].update({ t: Math.max(m.t, elos[m.gender].last || 0), a: m.h, b: m.a, winner: m.sa > m.sb ? "a" : "b", surface: surf(m.surface) === "carpet" ? "hard" : surf(m.surface) || null, level: level(m.cat), slam: false }); elos[m.gender].last = Math.max(m.t, elos[m.gender].last || 0); } catch (_e) { /* out of order: left out */ }
+    if (m.retired) return; done.push(m); if (m.app) try { const pool = elos[m.gender], at = Math.max(m.t * 1000, pool.last || 0); pool.update({ t: at, a: m.h, b: m.a, winner: m.sa > m.sb ? "a" : "b", surface: surf(m.surface) === "carpet" ? "hard" : surf(m.surface) || null, level: level(m.cat), slam: /(australian open|french open|roland garros|us open|wimbledon)/i.test(m.name) && !/qualif/i.test(m.name) }); pool.last = at; } catch (_e) { /* out of order: left out */ }
   };
   for (const m of all) {
     while (n < late.length && late[n][0] <= m.t) learn(late[n++][1]);
@@ -53,7 +54,7 @@ export function* walk(rows, tours, opt = {}) {
     if (w !== week) { week = w; const L = []; for (let i = done.length - 1; i >= 0 && done[i].t >= m.t - 380 * DAY; i--) if (done[i].app && done[i].t >= m.t - 365 * DAY) L.push(Object.assign(scoreRow(done[i].row), { h: String(done[i].h), a: String(done[i].a), cat: done[i].cat, tn: GENDER[done[i].gender] })); ratings = fitRatings(L); }
     const S = start(m, cats, gen); if (!S) continue;
     const fits = (v) => !v.retired && v.bo === m.bo && v.cat === m.cat && v.gender === m.gender, A = (hist.get(m.h) || []).filter(fits), B = (hist.get(m.a) || []).filter(fits), pool = elos[m.gender], eA = pool.players.get(m.h), eB = pool.players.get(m.a), sk = { 1: "hard", 2: "clay", 3: "grass", 4: "hard" }[m.surface & 7];
-    yield { m, all: { A: hist.get(m.h) || [], B: hist.get(m.a) || [] }, X: { cal: S.cal, C: S.C, format: S.format, now: m.t * 1000, ground: m.surface, histFull: { A: A.slice(0, 20), B: B.slice(0, 20) }, h2h: A.filter((v) => v.op === m.a).slice(0, 5), ratings: ratings[String(m.h)] && ratings[String(m.a)] ? { A: ratings[String(m.h)], B: ratings[String(m.a)] } : null,
+    yield { m, all: { A: hist.get(m.h) || [], B: hist.get(m.a) || [] }, X: { cal: S.cal, C: S.C, format: S.format, now: m.t * 1000, ground: m.surface, histFull: { A: A.slice(0, 20), B: B.slice(0, 20) }, h2h: A.filter((v) => v.op === m.a).slice(0, 10), ratings: ratings[String(m.h)] && ratings[String(m.a)] ? { A: ratings[String(m.h)], B: ratings[String(m.a)] } : null,
       elo: eA && eB && eA.n >= 10 && eB.n >= 10 ? [eA.r, eB.r] : null, eloS: eA && eB && eA.n >= 10 && eB.n >= 10 && sk && eA.ns[sk] >= 5 && eB.ns[sk] >= 5 ? [(eA.r + eA.surf[sk]) / 2, (eB.r + eB.surf[sk]) / 2] : null } };
   }
 }

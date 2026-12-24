@@ -338,8 +338,9 @@
     const stats = (c, s) => { const D = gapDistribution(c, 0, s, fmt, null), M = marginals(D); return { eT: meanOf(M.T), p3: M.S.get(3) || 0 }; };
     const err = (c, s) => { const q = stats(c, s); return ((q.eT - avgTotal) / 0.3) ** 2 + ((q.p3 - p3) / 0.02) ** 2; };
     let best = { c: 1, s: 0.6, e: Infinity };
-    for (let c = -0.2; c <= 2.2001; c += 0.3) for (let s = 0.1; s <= 1.5001; s += 0.35) { const e = err(c, s); if (e < best.e) best = { c, s, e }; }
-    for (const st of [0.12, 0.05, 0.02]) { const b0 = best; for (let c = b0.c - st; c <= b0.c + st + 1e-9; c += st) for (let s = Math.max(0.01, b0.s - st); s <= b0.s + st + 1e-9; s += st) { const e = err(c, s); if (e < best.e) best = { c, s, e }; } }
+    for (let c = 0; c <= 2.4001; c += 0.3) for (let s = 0.1; s <= 1.5001; s += 0.35) { const e = err(c, s); if (e < best.e) best = { c, s, e }; }
+    /* Design: walks on to a better point as long as there is one, then with half the step: the two targets lie in a narrow valley that a few fixed steps miss */
+    for (let st = 0.12; st > 0.01;) { const b0 = best; for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) { if (!x && !y) continue; const c = Math.max(0, Math.min(3, b0.c + x * st)), s = Math.max(0.01, Math.min(2, b0.s + y * st)), e = err(c, s); if (e < best.e - 0.005) best = { c, s, e }; } if (best === b0) st /= 2; }
     const fit = stats(best.c, best.s);
     return { c: best.c, sig: best.s, fitTotal: fit.eT, fitP3: fit.p3, err: best.e };
   }

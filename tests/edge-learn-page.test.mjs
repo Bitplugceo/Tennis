@@ -18,8 +18,8 @@ const R = await page.evaluate(() => {
 ok(R.own === 0.05, "the learnt league + market uses its own 5 pts (" + R.own + ")");
 ok(R.otherMk === 0.03 && R.otherLg === 0.03 && R.none === 0.03, "other markets and leagues keep 3 pts (" + [R.otherMk, R.otherLg, R.none] + ")");
 ok(R.bad === 0.03, "an out-of-range stored value is ignored (" + R.bad + ")");
-ok(/never pooled across leagues/.test(R.html) && /ATP Challenger Lima · tg = 5 pts/.test(R.html) && /40 \/ 120/.test(R.html), "learner page section: live value, progress per league + market");
-ok(R.pts === "5.3" || R.pts === "5.2", "points text (" + R.pts + ")");
+ok(/never pooled across leagues/.test(R.html) && /ATP Challenger Lima · [A-Z][A-Za-z ]+ = 5 pts/.test(R.html) && /40 \/ 120/.test(R.html), "learner page section: live value, progress per league + market");
+ok(R.pts === "5.25", "points text (" + R.pts + ")");
 ok(errors.length === 0, "no page errors: " + errors.slice(0, 2).join(" | "));
 await browser.close();
 console.log("edge learner page tests: " + pass + " passed, " + fail + " failed"); if (fail) process.exit(1);

@@ -45,7 +45,7 @@ export function edgeGrid(R) {
   for (let i = 0; ; i++) { const c = round4(R.lo + i * R.step); if (c > R.hi + 1e-9) break; out.push(c); }
   return out;
 }
-const pts = (c) => (Math.round(c * 1000) / 10) + " pts";
+const pts = (c) => (Math.round(c * 1e4) / 100) + " pts";
 export function tuneEdge(rows, prev, now, R) {
   R = R || R0;
   const set = rows.slice().sort((a, b) => a.t - b.t), n = set.length, plays = set.filter((r) => r.play).length;

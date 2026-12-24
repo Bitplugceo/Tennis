@@ -113,9 +113,8 @@ export function settleRetiredRow(p, row, opt) {
 }
 export const STATIC_MTB_CATS = { "ITF": 0.2158, "Davis Cup": 0.0345, "ITF Men": 0.2941 };
 export function mtbPossibleOf(derivedCats) {
-  return (p) => { if (!p) return false; if (mtbLeague(p.league)) return true; const d = derivedCats && derivedCats[p.cat]; const m = d ? Number(d.mtb) : Number(STATIC_MTB_CATS[p.cat]); return m > 0; };
+  return (p) => { if (!p) return false; const d = derivedCats && derivedCats[p.cat]; const m = d ? Number(d.mtb) : Number(STATIC_MTB_CATS[p.cat]); return m > 0; };
 }
-export const mtbLeague = (name) => /qualif/i.test(String(name || "")) && /\bITF (?:M15|W15|M25|W35)(?:\+H)?\b/i.test(String(name || ""));
 
 export function settleFromRow(p, row, opt) {
   if (!row) return null;

@@ -18,6 +18,9 @@ const R = await page.evaluate(() => {
   return M.map(([k, line, sides]) => { const all = run(k, line, 6, 6, 6), a = run(k, line, 6, 5, 6), b = run(k, line, 6, 6, 5); return [k, all === true, count(k), run(k, line, 5, 6, 6) === false, a === !/A/.test(sides), b === !/B/.test(sides), run(k, line, null, 6, 6) === true, run(k, line, null, 0, 0) === false]; });
 });
 for (const [k, all, n, met, a, b, never, no] of R) { ok(k + ": six of ten everywhere, the pick stays", all, all); ok(k + ": ten meetings are read", n === 10, n); ok(k + ": the meetings stop it at five of ten", met); ok(k + ": the form of the right teams stops it at five of ten", a && b, [a, b]); ok(k + ": without meetings the form decides alone", never && no, [never, no]); }
+/* the projection, the rule and the boxes count the same meetings (owner's order of 24 Dec 2026) */
+const V = await page.evaluate(() => { AppState.h2h = Array.from({ length: 10 }, (_, i) => ({ t: i })); return tnV2X().h2h.map((x) => x.t).join(); });
+ok("the projection takes all ten meetings, not the newest five", V === "0,1,2,3,4,5,6,7,8,9", V);
 /* meetings that all ended exactly on the line say nothing: they are never called a FAIL, and the form decides alone */
 const P = await page.evaluate(() => { const m = (a, b) => ({ m: { sets: [[a, b], [a, b]] }, home: true, won: a > b ? 2 : 0, lost: a > b ? 0 : 2, own: 2 * a, oppG: 2 * b, total: 2 * (a + b), mtb: false }), ten = (x) => Array.from({ length: 10 }, () => x);
   const keep = (g) => { AppState.h2h = ten(m(6, 4)); AppState.hist = { A: ten(g ? m(7, 6) : m(6, 1)), B: ten(g ? m(6, 7) : m(1, 6)) }; return tnApplyPredMode([{ marketKey: "tg", side: "OVER", line: 20, pick: "OVER 20", grade: "A" }])[0].pick !== "NO PLAY"; };

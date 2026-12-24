@@ -77,7 +77,7 @@ const ok = (name, c, extra) => { if (c) pass++; else { fail++; console.log("  FA
     ok("never met, or once: the form decides alone; fewer than five matches: no play", on("never") && on("once") && off("neverNo") && off("few"), JSON.stringify([Q.never, Q.once, Q.neverNo, Q.few]));
     ok("a player's own games ask that player only; handicap and first set follow the same rule", on("one") && off("oneNo") && on("hcp") && off("hcpForm") && off("hcpMet") && on("hcpB") && on("set"), JSON.stringify([Q.one, Q.oneNo, Q.hcp, Q.hcpForm, Q.hcpMet, Q.hcpB, Q.set])); }
   ok("the page starts in Hard; Normal stops nothing", R.mode.join() === "Hard,Normal,meetings-form-1-n,true,Hard,meetings-form-1", R.mode.join());
-  ok("the projection keeps the five meetings it was tested with", R.five.join() === "5,10", R.five.join());
+  ok("the projection counts the same ten meetings as the rule and the boxes", R.five.join() === "10,10", R.five.join());
   ok("Hard mode H2H veto reaches the ledger's main-line row too", R.f && R.f.shown === "NO PLAY" && R.f.ledger === "NO PLAY", JSON.stringify(R.f));
   ok("no page errors", errors.length === 0, errors.join(" | "));
   await browser.close();

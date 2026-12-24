@@ -59,7 +59,7 @@ const one = (prep) => page.evaluate(async ({ G, prep }) => {
 }, { G, prep });
 const wipe = "g_tracker.picks.length = 0; ";
 const again = await one(wipe);
-ok("it comes from the saved prediction, without stats, requests or a new run", again.src === "saved" && again.status === "play" && again.stats === 0 && calls.filter((x) => !/^\/tn\/(picks|ledger)/.test(x)).length === 0, { again, calls });
+ok("it comes from the saved prediction, without stats, requests or a new run", again.src === "saved" && again.status === "play" && again.stats === 0 && calls.filter((x) => !/^\/tn\/(picks|ledger)|[?&]brain=1/.test(x)).length === 0, { again, calls });
 ok("the leg can be booked and carries no price", again.best && again.best.book && again.keys.length === 0 && again.sig, again);
 await page.evaluate(() => { window.__slow = 0; });
 const saved = await page.evaluate(() => JSON.stringify(tnSavedMap()));

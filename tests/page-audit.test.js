@@ -190,7 +190,7 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
   await page.evaluate(() => { const el = document.getElementById("aGH2H"); el.value = "7"; el.dispatchEvent(new Event("input", { bubbles: true })); });
   await page.waitForTimeout(300);
   const r25 = await page.evaluate(() => { const t = document.querySelector('.last5-label-note[data-count-for="aGH2H"]').textContent; const el = document.getElementById("aGH2H"); el.value = ""; el.dispatchEvent(new Event("input", { bubbles: true })); return t; });
-  ok(r25 === "1/5 USED", "one H2H meeting reads 1/5 USED (Issue 25): " + r25);
+  ok(r25 === "1/10 USED", "one H2H meeting reads 1/10 USED (Issue 25): " + r25);
 
   /* Issue 10: the Policy tag names the model in use */
   const r10 = await page.evaluate(() => {
