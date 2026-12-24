@@ -1,6 +1,6 @@
 /* TN-CB-FALLBACK-V1: while the SportyBet snapshot is old, Cloudbet tennis matches are served under their SportyBet
    identity (Sportradar match id = SportyBet event id) with SportyBet market ids, specifiers and outcome ids; only
-   Cloudbet keys checked live are used; SportyBet's own snapshot always wins. Run: node tests/cb-fallback.test.mjs */
+   Cloudbet keys checked live are used; Cloudbet's line stands before SportyBet's. Run: node tests/cb-fallback.test.mjs */
 import { buildSupplement, servedSnapshot, srCompactDay, srPair, snapshotAgeMs, SB_FRESH_MS } from "../worker/cb-fallback.js";
 import { VERIFIED_KEYS } from "../worker/cloudbet-map.js";
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL:", m); } };
@@ -38,11 +38,15 @@ ok(a && JSON.stringify(line(a, "gh").slice(0, 8)) === JSON.stringify(["gh", -3.5
 ok(b && JSON.stringify(line(b, "gh").slice(0, 8)) === JSON.stringify(["gh", 3.5, "187", "hcp=3.5", "1714", 1, "1715", 1]), "swapped players: handicap from Sportradar's home side (+3.5), open flags only: " + JSON.stringify(b && line(b, "gh")));
 const snap = { v: 2, at: now - 2 * 3600e3, pageAt: { 1: now - 2 * 3600e3 }, events: [{ id: "sr:match:77949394", t: t1, tid: "sr:tournament:46681", tn: "UTR Loughborough M01", L: [["tg", 21.5, "189", "total=21.5", "12", 1, "13", 1, 1, null]], M: { tg: [0, "main"] } }] };
 ok(snapshotAgeMs(snap, now) > SB_FRESH_MS, "a 2-hour-old snapshot counts as old");
-/* Design: Cloudbet is always the base; SportyBet's own copy of a match is used only while it is fresh */
+/* Design: Cloudbet's line first; SportyBet's copy gives only what Cloudbet does not list */
 const old = servedSnapshot(snap, sup, now), fresh = servedSnapshot(Object.assign({}, snap, { at: now - 10 * 60e3, pageAt: { 1: now - 10 * 60e3 } }), sup, now), none = servedSnapshot(null, sup, now);
 const same = (s) => s.events.filter((e) => e.id === "sr:match:77949394");
-ok(old.n === 2 && same(old).length === 1 && same(old)[0].src === "cloudbet", "SportyBet copy over 45 minutes old: the match comes from Cloudbet, once");
-ok(fresh.n === 2 && same(fresh).length === 1 && same(fresh)[0].src !== "cloudbet", "fresh SportyBet copy: its own match is kept, Cloudbet adds the other one");
+ok(old.n === 2 && same(old).length === 1 && same(old)[0].src === "cloudbet", "an old SportyBet copy: the match comes from Cloudbet, once");
+ok(fresh.n === 2 && same(fresh).length === 1 && same(fresh)[0].src === "cloudbet" && line(same(fresh)[0], "tg")[1] === 22.5, "a match both list: Cloudbet's line, also beside a SportyBet copy of just now");
+{ const s2 = JSON.parse(JSON.stringify(snap)); s2.events[0].L.push(["sh", -1.5, "188", "hcp=-1.5", "1714", 1, "1715", 1, 1, null]); s2.events[0].M.sh = [1, "main"];
+  const at = (min) => servedSnapshot(Object.assign({}, s2, { at: now - min * 60e3, pageAt: { 1: now - min * 60e3 } }), sup, now), x = same(at(10))[0], y = same(at(100))[0], n = a.L.length;
+  ok(x.src === "cloudbet" && x.L.length === n + 1 && line(x, "sh")[1] === -1.5 && line(x, "tg")[1] === 22.5 && line(x, "gh")[1] === -3.5, "a market only SportyBet lists is added while its copy is fresh, with its main line");
+  ok(y.L.length === n && !y.M.sh && a.L.length === n && !a.M.sh, "an old copy adds nothing, and the stored list is not changed"); }
 ok(none && none.n === 2, "no SportyBet copy at all: every Cloudbet match is served");
 ok(srPair(sr, "Phoenix Weir", "Ilias Hirani Worthington", t1 + 5 * 3600e3) === null, "a start more than 3 hours apart is not paired");
 /* TN-CB-KEYS-V1: the real Cloudbet answer of 21 Dec 2026 (UTR Loughborough, event 37763984, trimmed): period= repeats */

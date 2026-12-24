@@ -32,10 +32,10 @@
   "whole file": "d874ee68f61082a00232"
  },
  "worker/sb-lines.js": {
-  "whole file": "1b3e3696e696db963308"
+  "whole file": "e1079fd892de6557b559"
  },
  "worker/cb-fallback.js": {
-  "whole file": "3181b34fdc7443b69777"
+  "whole file": "d4c022d02659ce83ea2b"
  },
  "worker/cloudbet-map.js": {
   "whole file": "2d6c0da019daaab08dbe"
@@ -44,7 +44,7 @@
   "whole file": "e622974dc77c7f8568a8"
  },
  "worker/gate.js": {
-  "whole file": "26b99a5a266306212aa4"
+  "whole file": "2ac375cb01c64a2c1fb5"
  },
  "worker/sporty.js": {
   "refreshSnapshot": "a8540b28cfde568f4702",

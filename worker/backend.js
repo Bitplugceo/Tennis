@@ -35,7 +35,7 @@ function rowToSporty(r) {
 }
 async function sportyRoute(sub, request, url, env, ctx, json) {
   const sb = (body, extra) => json(Object.assign({ bizCode: 10000, data: body }, extra || {}));
-  const noSnap = () => json({ bizCode: -1, error: "no_snapshot", message: "The line snapshot has not been built yet (the cron builds it page by page, one SportyBet request at least 10 minutes apart)." }, 503);
+  const noSnap = () => json({ bizCode: -1, error: "no_snapshot", message: "The line snapshot has not been built yet (the cron builds it page by page, one SportyBet request at least 30 minutes apart)." }, 503);
   if (sub === "snapshot") {
     const text = await loadSnapshotText(env); if (!text) return noSnap();
     const have = Number(url.searchParams.get("have")), at = Number((/^\{[^{\[]*?"at":(\d+)/.exec(text) || [])[1]);

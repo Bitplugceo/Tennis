@@ -2,8 +2,9 @@
    change, rename, refactor or "fix" it unless the owner asks for that change in their own words.
    tests/locked-inputs.test.mjs fails, and the worker is not deployed, when it is changed. */
 /* Design: Cloudbet is the first source of fixtures and lines. The cron keeps a copy of Cloudbet's tennis lines at all
-   times, written under SportyBet's ids, and never waits for SportyBet. The SportyBet snapshot is a passive extra: its
-   line for a match is used only while it is fresh (SB_FRESH_MS); otherwise Cloudbet's line is used at once.
+   times, written under SportyBet's ids, and never waits for SportyBet. The SportyBet snapshot is a passive extra
+   (owner's order of 24 Dec 2026): it gives the matches Cloudbet does not list, and while it is fresh (SB_FRESH_MS) a
+   market Cloudbet does not list. Cloudbet's line always stands before it.
 
      1. Cloudbet tennis fixtures (with their markets) for today and the next two days.
      2. Each Cloudbet match is paired with its Sportradar match (Sportradar's fixture list, read through this worker):
@@ -25,7 +26,7 @@
 import { mapEvent, orient, nameScore } from "./cloudbet-map.js";
 import { leagueBlockReason, pickMain as sbPickMain, packEvent, lineOnlyEvent } from "./sb-lines.js";
 
-export const SB_FRESH_MS = 45 * 60e3;
+export const SB_FRESH_MS = 90 * 60e3;
 export const SUPPLEMENT_KEY = "sb/cb-supplement.json";
 export const SERVED_KEY = "sb/served.json";
 export const REBUILD_MS = 10 * 60e3;
@@ -110,6 +111,14 @@ export function keepMissing(sup, prev, now) {
   const have = new Set(sup.events.map((e) => e.id)), kept = (prev.events || []).filter((e) => !have.has(e.id) && e.t > now && now - Number(e.la || prev.at || 0) < KEEP_MS).map((e) => Object.assign({}, e, { la: e.la || prev.at }));
   const events = sup.events.concat(kept).sort((x, y) => x.t - y.t); return Object.assign({}, sup, { events, n: events.length, kept: kept.length });
 }
+/* Cloudbet's match with the markets only SportyBet lists, their main lines pointed to anew */
+function withMissing(c, e) {
+  const have = new Set((c.L || []).map((x) => x[0])), L = (c.L || []).slice(), M = Object.assign({}, c.M), to = new Map();
+  (e.L || []).forEach((x, i) => { if (!have.has(x[0])) { to.set(i, L.length); L.push(x); } });
+  if (!to.size) return c;
+  Object.entries(e.M || {}).forEach(([k, v]) => { if (!M[k] && to.has(v[0])) M[k] = [to.get(v[0]), v[1]]; });
+  return Object.assign({}, c, { L, M });
+}
 export function servedSnapshot(snap, sup, now) {
   if (!snap && !sup) return null;
   const cb = new Map((sup && sup.events || []).filter((e) => e.t > now).map((e) => [e.id, e])), tnByTid = {}, events = [];
@@ -117,9 +126,9 @@ export function servedSnapshot(snap, sup, now) {
   (snap && snap.events || []).forEach((e) => { if (e.tid && !tnByTid[e.tid]) tnByTid[e.tid] = e.tn; });
   (snap && snap.events || []).forEach((e) => {
     const c = cb.get(e.id), at = readAt(e);
-    if (c && !(now - at <= SB_FRESH_MS && (e.L || []).length)) return;
-    if (c) cb.delete(e.id);
-    events.push(Object.assign({}, lineOnlyEvent(e), { la: at }, c ? { cbId: c.cbId } : null));
+    /* LOCKED NOTE #50: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (!c) { events.push(Object.assign({}, lineOnlyEvent(e), { la: at })); return; }
+    if (now - at <= SB_FRESH_MS) cb.set(e.id, withMissing(c, lineOnlyEvent(e)));
   });
   const n = cb.size; cb.forEach((e) => events.push(Object.assign({}, e, { la: e.la || sup.at }, tnByTid[e.tid] ? { tn: tnByTid[e.tid] } : null)));
   events.sort((x, y) => x.t - y.t);

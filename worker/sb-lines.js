@@ -114,7 +114,7 @@ export function buildSnapshot(pages, meta) {
   return Object.assign({ ok: true, v: 2, at: Date.now(), n: list.length, skipped, issues: issues.slice(0, 50), events: list }, meta || {});
 }
 
-export const PAGE_KEEP_MS = 90 * 60e3;
+export const PAGE_KEEP_MS = 4 * 3600e3;
 export const START_GRACE_MS = 60 * 60e3; export function rawEventCount(body) {
   const d = body && body.data; const tours = Array.isArray(d) ? d : (d && Array.isArray(d.tournaments) ? d.tournaments : []);
   return tours.reduce((n, t) => n + ((t && t.events) || []).length, 0);
@@ -137,7 +137,7 @@ export function mergeSnapshotPage(prev, body, pageNum, at, size) {
   const skipped = {}; Object.values(skippedBy).forEach((o) => Object.entries(o || {}).forEach(([k, v]) => { skipped[k] = (skipped[k] || 0) + v; }));
   const times = Object.values(pageAt), have = Object.keys(pageAt).length;
   return { ok: true, v: 2, at: Math.min(...times), newestAt: Math.max(...times), n: events.length, skipped, skippedBy, issues, events,
-    pages: have, nPages, pageSize, totalNum, pageAt, partial: have < nPages, partialReason: have < nPages ? "pages " + have + " of " + nPages + " read so far (one page per read slot: at least 10 min apart, longer while SportyBet slows the gate)" : null,
+    pages: have, nPages, pageSize, totalNum, pageAt, partial: have < nPages, partialReason: have < nPages ? "pages " + have + " of " + nPages + " read so far (one page per read slot: at least 30 min apart, longer while SportyBet slows the gate)" : null,
     next: pageNum >= nPages ? 1 : pageNum + 1 };
 }
 
