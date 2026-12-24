@@ -218,13 +218,15 @@ async function tnPullSaved(force) {
 function tnSavedOf(rows, lg) {
   const n4 = (v) => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? Math.round(Number(v) * 1e4) / 1e4 : null);
   return { b: TN_V2.build, lg: lg.key, m: engineRule.tag(), p: tnLeaguePausedWhy(lg.name) ? 1 : 0, r: rows.filter((x) => x.line !== null && Number.isFinite(Number(x.line))).map((x) => {
-    const play = x.pick !== "NO PLAY", q = x.h2hQ, z = { k: x.marketKey, ln: Number(x.midLine !== undefined ? x.midLine : x.line), pl: Number(x.line), rc: x.reach || null, nd: n4(x.minEdge), pr: n4(x.proj), ed: n4(x.edge), d: n4(x.diff), sd: x.side || "", s: n4(x.pSide), pu: n4(x.push), pk: play ? x.pick : "", g: play ? x.grade : "", wy: String(x.reason || "").slice(0, 220) };
+    const play = x.pick !== "NO PLAY", q = x.h2hQ, z = { k: x.marketKey, ln: Number(x.midLine !== undefined ? x.midLine : x.line), pl: Number(x.line), rc: x.reach || null, dq: x.dq || null, nd: n4(x.minEdge), pr: n4(x.proj), ed: n4(x.edge), d: n4(x.diff), sd: x.side || "", s: n4(x.pSide), pu: n4(x.push), pk: play ? x.pick : "", g: play ? x.grade : "", wy: String(x.reason || "").slice(0, 220) };
     if (x.midLine !== undefined) Object.assign(z, { mp: x.midPick, md: n4(x.midDiff), st: x.bufferSteps });
     if (q) z.h = { status: q.status, hits: q.hits, decided: q.decided, required: q.required || null, form: q.form ? { status: q.form.status, text: q.form.text } : null };
     if (x.isLock) z.lk = 1;
     return z;
   }) };
 }
+/* a pick that was tracked before the DQ was saved shows that of its newest saved prediction */
+function tnDqOf(p) { if (!p || p.dq) return p && p.dq || null; const x = tnSavedMap()[p.eventId], r = x && Array.isArray(x.r) && x.r.find((y) => y.k === p.marketKey); return r && r.dq || null; }
 function tnSavedRows(ev, lg) {
   const now = Date.now(); if (!ev || !lg || !(Number(ev.t) > now)) return null;
   const x = tnSavedMap()[ev.id]; if (!x || x.b !== TN_V2.build || x.lg !== lg.key || x.m !== engineRule.tag() || now - Number(x.at) > TN_SAVED_MAX_AGE_MS || !!x.p !== !!tnLeaguePausedWhy(lg.name)) return null;
@@ -238,7 +240,7 @@ function tnSavedRows(ev, lg) {
     const listed = (ln) => L.all.find((y) => y.tnKey === m.k && y.marketId === q.marketId && Number(y.line) === ln), near = (ln) => { const y = listed(ln); return y && Object.assign({}, y, { line: Number(z.pl), specifier: tnHalfSpec(y.specifier, Number(z.pl)) }); };
     /* a .5 line made from a listed whole number is found again through that number */
     const leg = Number(z.pl) === Number(q.line) ? q : listed(Number(z.pl)) || near(Number(z.pl) - 0.5) || near(Number(z.pl) + 0.5); if (z.pk && !leg) return null;
-    const row = { marketKey: m.k, name: m.k === "pa" ? nA + " games" : m.k === "pb" ? nB + " games" : m.label, line: Number(z.pl), reach: z.rc || null, pick: z.pk || "NO PLAY", grade: z.g || "", side: z.sd, reason: z.wy, pSide: z.s, pRaw: z.s, prob: z.s === null ? NaN : z.s * (1 - (z.pu || 0)), push: z.pu || 0, diff: z.d, edge: z.ed === null ? NaN : z.ed, minEdge: z.nd, proj: z.pr, eval: { projection: z.pr, model: null }, h2hQ: z.h || null, isLock: !!z.lk, saved: true,
+    const row = { marketKey: m.k, name: m.k === "pa" ? nA + " games" : m.k === "pb" ? nB + " games" : m.label, line: Number(z.pl), reach: z.rc || null, dq: z.dq || null, pick: z.pk || "NO PLAY", grade: z.g || "", side: z.sd, reason: z.wy, pSide: z.s, pRaw: z.s, prob: z.s === null ? NaN : z.s * (1 - (z.pu || 0)), push: z.pu || 0, diff: z.d, edge: z.ed === null ? NaN : z.ed, minEdge: z.nd, proj: z.pr, eval: { projection: z.pr, model: null }, h2hQ: z.h || null, isLock: !!z.lk, saved: true,
       meta: { source: src, at: Number(ev.la) || null, verified: true, sb: { eventId: ev.id, marketId: q.marketId, specifier: q.specifier, line: q.line, o1: q.s1.outcomeId, o2: q.s2.outcomeId } } };
     if (leg && leg !== q) Object.assign(row, { midLine: Number(z.ln), midPick: z.mp, midDiff: z.md, bufferSteps: z.st, bufferVersion: "TN-BUFFER-LINE-V1", bufferSb: { marketId: leg.marketId, specifier: leg.specifier, line: Number(leg.line), o1: leg.s1.outcomeId, o2: leg.s2.outcomeId } });
     out.push(row);
@@ -276,6 +278,8 @@ function tnFormCheck(r) {
    Normal: both are only shown. The page and the background run always start in Hard. */
 function tnApplyPredMode(rows) {
   (rows || []).forEach((r) => {
+    /* LOCKED NOTE #43: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (r && isFiniteVal(r.line)) { const h = AppState.hist || {}, n = (x) => (Array.isArray(x) ? x.length : 0); r.dq = DataQuality.count(Math.min(n(h.A), n(h.B)), tnH2HQualify(r).status !== "UNAVAILABLE"); }
     /* LOCKED NOTE #40: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     /* how far the line may move before the 60% break, for both sides; counted for a NO PLAY too, because an easier line can bring the pick back */
     if (r && isFiniteVal(r.line)) r.reach = engineRule.reach(r.line, (l, up) => { const x = { marketKey: r.marketKey, side: TN_V2_AB.has(r.marketKey) ? (up ? "B" : "A") : up ? "OVER" : "UNDER", line: l }; return !engineRule.agree(tnH2HQualify(x), tnFormCheck(x)); });
@@ -848,14 +852,20 @@ function tnV2LearningHtml() {
     <div class="bar"><i style="width:${progress}%"></i></div>
     <div class="muted">Model learner · ${minN} of ${TN_V2.windowMinN} paired settled predictions for the furthest candidate (${progress}%)</div>
     <div class="muted"><b>Worker</b> — settled 24/7 every 10 min from stored finals, else the Sportradar final · ${tnV2SyncText()}</div>
-    <button type="button" onclick="Promise.all([tnV2LedgerSettle(), tnV2LedgerSync()]).then(()=>renderTracker())">Settle + sync now</button><button type="button" class="alt" onclick="tnV2ExportLedger()">Export ledger (.json)</button><button type="button" class="alt" onclick="copyText(tnV2LearningPageText())">Copy entire Learning page</button></section>`;
+    <button type="button" onclick="Promise.all([tnV2LedgerSettle(), tnV2LedgerSync()]).then(()=>renderTracker())">Settle + sync now</button><button type="button" class="alt" onclick="tnV2ExportLedger()">Export ledger (.json)</button><button type="button" class="alt" onclick="copyText(tnV2LearningPageText())">Copy entire Learning page</button><button type="button" class="alt" data-el="page">Download entire page (.txt)</button></section>`;
   const kpis = `<div class="grid">
     <div class="k">${info("settled", "Settled predictions tested")}<span class="k-label">Settled predictions tested</span><b>${settled.length}</b></div>
     <div class="k">${info("ahead", "Markets where the model is ahead")}<span class="k-label">Markets model ahead</span><b>${ahead} / ${TN_V2_MARKETS.length}</b></div>
     <div class="k">${info("window", "Strength model in use")}<span class="k-label">Strength model</span><b>${modelName}</b></div>
     <div class="k">${info("changes", "Live learned changes")}<span class="k-label">Policy</span><b><span class="tag ${changes ? "ARMED" : "OFF"}">${changes ? modelName.toUpperCase() : "DEFAULTS"}</span></b></div></div>`;
   let brain = []; try { brain = window.engineBrain.rows(); } catch (_e) { /* not loaded */ }
-  const sections = sec("pastMatches", "What the past matches say", tnPastRows().map(([a, b]) => row(tnV2Esc(a), tnV2Esc(b))).join(""))
+  /* LOCKED NOTE #45: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const ME = (g_tnMinEdge && g_tnMinEdge.minEdge) || {}, edges = Object.keys(ME).flatMap((l) => Object.keys(ME[l] || {}).map((m) => row(tnV2Esc(l) + " · " + tnV2Esc(TN_V2_LABEL[m] || m), tnEdgePts(Number(ME[l][m].v)) + " pts"))), heldL = Object.keys((g_tnTrust && g_tnTrust.leagues) || {}).filter((l) => g_tnTrust.leagues[l].state === "paused"), all = g_tracker.picks;
+  const live = sec("liveNow", "What is live now", row("Rule of the engine", engineRule.hard() ? "Hard: the meetings and the last ten matches must back a pick with 60%" : "Normal: both are only shown") + row("Strength model", modelName) + row("Learned minimum edges", edges.length || "none yet, the starting values play") + edges.slice(0, 20).join("") + row("Leagues on hold", heldL.length ? tnV2Esc(heldL.join(", ")) : "none") + muted("Nothing waits for you. A learned value goes live by itself once it has won on older and on unseen matches."))
+    + sec("dataSafety", "Data safety (backup &amp; restore)", row("Picks on this device", all.length) + muted("The backup file brings your tracked picks back on any phone. Restoring adds to what is there; it erases nothing.") + '<button type="button" class="alt" data-el="backup">Back up now</button><button type="button" class="alt" data-el="restore">Restore backup</button><button type="button" class="alt" data-el="csv">Picks (CSV)</button>')
+    + sec("edgeLab", "Edge Lab (line value, records, calibration, data quality)", row("Settled picks", all.filter((p) => /^(win|loss|push)$/.test(p.resultStatus)).length) + row("With a DQ badge", all.filter((p) => tnDqOf(p)).length) + '<button type="button" class="alt" data-el="open">Open full Edge Lab</button>')
+    + sec("settleCoverage", "Settlement coverage (waiting matches)", waiting.length ? waiting.slice(0, 40).map((x) => row(tnV2Esc((x.home || x.A || "?") + " vs " + (x.away || x.B || "?")), fmtDT(x.start))).join("") : muted("Nothing is waiting for settlement."));
+  const sections = live + sec("pastMatches", "What the past matches say", tnPastRows().map(([a, b]) => row(tnV2Esc(a), tnV2Esc(b))).join(""))
     + sec("brainWatch", "The brain on the server", brain.map(([a, b]) => row(tnV2Esc(a), tnV2Esc(b))).join(""))
     + sec("modelVsBook", "Model vs a coin flip, by market", muted("Log loss on settled predictions (lower is better). A line is set to split the action, so a coin flip is what guessing scores.") + (byMk || muted("No settled predictions yet.")))
     + sec("windows", "Strength models (last 10)", muted("Each candidate is compared with the default on the same settled matches and markets; it is used only once it has enough and beats the default by more than 2.77 times its standard error (a strict test, because 8 candidates are tried).") + byWin)

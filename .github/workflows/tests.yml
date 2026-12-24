@@ -27,7 +27,7 @@ jobs:
           node tests/lines.test.mjs
           node tests/cb-fallback.test.mjs
           node tests/pool.test.mjs
-          node tests/season-store.test.mjs && node tests/backtest.test.mjs && node tests/settings.test.mjs && node tests/own.test.mjs && node tests/real.test.mjs && node tests/money.test.mjs && node tests/honest.test.mjs && node tests/room.test.mjs && node tests/brain-open.test.mjs && node tests/brain-watch.test.mjs && node tests/slip-book.test.mjs && node tests/reach.test.mjs && node tests/body.test.mjs && node tests/season-check.test.mjs
+          node tests/season-store.test.mjs && node tests/backtest.test.mjs && node tests/settings.test.mjs && node tests/own.test.mjs && node tests/real.test.mjs && node tests/money.test.mjs && node tests/honest.test.mjs && node tests/room.test.mjs && node tests/brain-open.test.mjs && node tests/brain-watch.test.mjs && node tests/slip-book.test.mjs && node tests/reach.test.mjs && node tests/body.test.mjs && node tests/season-check.test.mjs && node tests/owner-rules.test.mjs && node tests/locked-notes.test.mjs
           node tests/usage.test.mjs
           node tests/league-trust.test.mjs
           node tests/edge-learn.test.mjs
@@ -44,6 +44,7 @@ jobs:
           node tests/instant-page.test.mjs
           node tests/results-view.test.mjs
           node tests/early-settle-page.test.mjs && node tests/one-pick-page.test.mjs && node tests/meetings-all-page.test.mjs && node tests/raid-page.test.mjs && node tests/lock-ended-page.test.mjs && node tests/form-page.test.mjs
+          node tests/pin-own-page.test.mjs && node tests/match-open-page.test.mjs && node tests/edge-lab-page.test.mjs
           node tests/audit3.test.js
           node tests/lock-rank-page.test.mjs
           node tests/edge-learn-page.test.mjs
