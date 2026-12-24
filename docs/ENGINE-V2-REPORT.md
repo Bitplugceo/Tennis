@@ -63,7 +63,7 @@ The tennis engine now has its own Cloudflare account (nothing of the tennis work
 
 1. In the tennis Cloudflare account: open **Workers & Pages** once and choose a `workers.dev` subdomain; open **R2 Object Storage** once and enable it (free tier).
 2. Create an API token in that account: My Profile > API Tokens > Create Token > **Edit Cloudflare Workers** template > Account Resources: the tennis account > Zone Resources: All zones > Create. Copy only the token.
-3. In GitHub (Bitplugceo/Tennis > Settings > Secrets and variables > Actions): set `CLOUDFLARE_API_TOKEN` to that token and add `CLOUDFLARE_ACCOUNT_ID` (the 32-character Account ID shown on the Workers & Pages overview). `CLOUDBET_API_KEY` is optional now; `TN_ENGINE_PIN` turns the PIN gate on.
+3. In GitHub (Bitplugceo/TheBetCeo-Tennis > Settings > Secrets and variables > Actions): set `CLOUDFLARE_API_TOKEN` to that token and add `CLOUDFLARE_ACCOUNT_ID` (the 32-character Account ID shown on the Workers & Pages overview). `CLOUDBET_API_KEY` is optional now; `TN_ENGINE_PIN` turns the PIN gate on.
 4. Re-run "Deploy tennis worker". It creates the R2 bucket `thebetceo-tennis`, deploys the worker with its Durable Object and cron, and prints the worker address; the page's `TN_WORKER_URL` is then set to that address.
 
 Still open: a decision on the multi-year history source for Elo and the backtest.
