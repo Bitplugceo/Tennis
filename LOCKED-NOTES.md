@@ -578,3 +578,8 @@ Where: `tests/twin-checks-page.test.mjs`
 Before: Functions and variables that nothing calls were loaded by every phone.  
 Now: They are deleted.  
 Where: `tests/twin-checks-page.test.mjs`
+
+**#116 A background run that brought nothing ends red**  
+Before: A run that predicted games and could save none of them, or one in which every game broke, ended green.  
+Now: It ends red with the reason. A quiet day and a dry run stay green, and the next run starts in every case.  
+Where: `tools/run-end.js`

@@ -74,6 +74,7 @@ jobs:
           node tests/audit4-page.test.mjs
           node tests/lock-ended-page.test.mjs
           node tests/twin-checks-page.test.mjs
+          node tests/run-end.test.mjs
           node tests/meetings-gap-page.test.mjs
           node tests/twin-health-page.test.mjs
           node tests/form-page.test.mjs
