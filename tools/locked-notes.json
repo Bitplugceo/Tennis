@@ -522,5 +522,16 @@
   "gone": [
    "g_tnEarlySeen"
   ]
+ },
+ {
+  "n": 48,
+  "title": "Baseball belongs to the engines",
+  "was": "The rule file named four engines, so a fix could leave baseball out. The shared part that makes room on a full phone did not know baseball's ready copies.",
+  "now": "CLAUDE.md and AGENTS.md name all five engines: a fix for one is a fix for the other four. On a full phone the copies of baseball make room too, as those of the others do.",
+  "file": "CLAUDE.md",
+  "has": [
+   "Bitplugceo/TheBetCeo-Baseball",
+   "There are five engines"
+  ]
  }
 ]

@@ -238,3 +238,8 @@ Where: `CLAUDE.md`
 Before: Only an OVER whose line was passed was settled while the match ran. A lost UNDER, the bets on the first set and a set handicap waited for the end of the match.  
 Now: Tracked Picks settles a pick while the game runs, as soon as it is decided: the line is passed (OVER has won, UNDER has lost: match, player, first set), the first set is over (its total and its handicap), or nothing can change a set handicap any more. A game handicap waits for the final. Two looks at the live score a minute apart must say the same, and the second look comes just when the minute is over; only a part that has ended, with points in the next one and all part scores adding up, counts at the first look. A pick settled this way is followed to the end: when the score is taken back it is open again after two looks, and the final score checks it once more. The score so far is only shown, nothing learns from it. shared/decided.js holds the rule, the same in all four engines.  
 Where: `index.html`
+
+**#48 Baseball belongs to the engines**  
+Before: The rule file named four engines, so a fix could leave baseball out. The shared part that makes room on a full phone did not know baseball's ready copies.  
+Now: CLAUDE.md and AGENTS.md name all five engines: a fix for one is a fix for the other four. On a full phone the copies of baseball make room too, as those of the others do.  
+Where: `CLAUDE.md`
