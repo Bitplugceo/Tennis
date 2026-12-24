@@ -33,6 +33,14 @@
   }
   /* the two together: "" when nothing stands in the way, else what does. met: the engine's own answer on the meetings { status, decided }; anything but FAIL, or fewer than two that decide, says nothing */
   function agree(met, frm) { met = met || {}; return String(met.status || "").toUpperCase() === "FAIL" && !(Number(met.decided) < 2) ? "meetings" : frm && frm.status === "PASS" ? "" : "form"; }
+  /* Design (owner's order of 24 Dec 2026): the 60% are counted again whenever the line moves. So every prediction keeps how far its line may go: reach = [up, down]. up: the highest line at which the
+     side stands that a higher line makes harder (OVER; the away side of a handicap), down: the lowest line for the other side. ok(line, up) is the engine's own check, true when the rule holds.
+     Lines with a half only, 60 steps to each side; beyond them the last one looked at is told, and a side that never stands gets a line nobody offers. */
+  function reach(line, ok) {
+    var mid = Math.floor(num(line)) + 0.5; if (!isFinite(mid)) return null;
+    var last = function (h) { if (!ok(mid - 60 * h, h > 0)) return mid - 61 * h; if (ok(mid + 60 * h, h > 0)) return mid + 60 * h; var a = -60, b = 60; while (b - a > 1) { var c = Math.floor((a + b) / 2); if (ok(mid + c * h, h > 0)) a = c; else b = c; } return mid + a * h; };
+    return [last(1), last(-1)];
+  }
   function hard() { return mode === "hard"; }
   function paint() {
     var b = typeof document !== "undefined" && document.getElementById("engineMode"); if (!b) return;
@@ -45,7 +53,7 @@
     document.addEventListener("click", function (e) { if (e.target && e.target.id === "engineMode") setMode(hard() ? "normal" : "hard"); });
     document.addEventListener("DOMContentLoaded", paint);
   }
-  root.engineRule = Object.freeze({ id: ID, MEETINGS: MEETINGS, FORM: FORM, MIN: MIN, need: need, count: count, form: form, agree: agree, hard: hard, mode: function () { return mode; }, setMode: setMode, paint: paint, tag: function () { return hard() ? ID : ID + "-n"; } });
+  root.engineRule = Object.freeze({ id: ID, MEETINGS: MEETINGS, FORM: FORM, MIN: MIN, need: need, count: count, form: form, agree: agree, reach: reach, hard: hard, mode: function () { return mode; }, setMode: setMode, paint: paint, tag: function () { return hard() ? ID : ID + "-n"; } });
 })(typeof window !== "undefined" ? window : globalThis);
 /* === ONE-RULE END === */
 </script>
@@ -217,7 +225,8 @@
   /* x = { side, first: line of the pick, open: the line it was published with (when it has moved since), now: the bookmaker's line now or null, step: from here a move counts, big: from here a move against us is a warning,
        ref: { line, edge } the newest number of the engine: how far it stands on the side of the pick at that line (negative = other side), need: the edge that is asked for,
        room: the same as edge - need, when the engine decides by chance (see roomOf),
-       plays: the newest check still plays this side at its own line (true / false / null = not checked) }
+       plays: the newest check still plays this side at its own line (true / false / null = not checked),
+       cap: the hardest line at which the one rule (60% of the meetings and of the last ten games) still holds for this side, or null; rule: false when it does not hold on the line of now }
      Returns { state, moved, limit, now }: state is
        "same"   nothing worth telling, "ok" the line went our way and may still be taken, "late" it went too far: only the first line, up to the limit,
        "better" it moved against us a little: easier now, "hold" it moved against us a lot: somebody knows something, no new bet, "off" the newest check does not play it any more */
@@ -226,16 +235,18 @@
     var now = num(x.now), step = num(x.step) || 0.5, big = num(x.big) || step * 4, ref = x.ref || {}, rl = num(ref.line), re = num(ref.edge), need = num(x.need), room = num(x.room), limit = null, open = num(x.open); if (open === null) open = first;
     if (room === null && re !== null && need !== null && need > 0) room = re - need;
     if (rl !== null && room !== null) limit = noWhole(half(rl + h * room, h), h);
+    if (limit !== null && num(x.cap) !== null && h * (limit - x.cap) > EPS) limit = Number(x.cap);
     var moved = now === null ? 0 : h * (now - first), state = "same";
     /* a big fall is counted from the first line, however small the steps were */
     if (now !== null && h * (open - now) + EPS >= big) state = "hold";
     else if (now === null || Math.abs(moved) < EPS) state = x.plays === false ? "off" : "same";
     else if (moved > 0) state = x.plays === true || x.plays !== false && limit !== null && h * (now - limit) <= EPS ? (moved + EPS >= step ? "ok" : "same") : moved + EPS >= step ? "late" : "same";
     else state = x.plays === false ? "off" : -moved + EPS >= step ? "better" : "same";
+    if (x.rule === false && state !== "hold") state = "off";
     /* the line of the pick itself was good when it was published; the limit is never told as worse than that */
     var top = limit; if (limit !== null && h * (limit - first) < 0) limit = first;
     if (state === "hold" || state === "off") limit = null;
-    return { state: state, moved: moved, limit: limit, top: top, plays: x.plays === undefined ? null : x.plays, now: now, first: first, side: String(x.side).toLowerCase() };
+    return { state: state, moved: moved, limit: limit, top: top, rule: x.rule !== false, plays: x.plays === undefined ? null : x.plays, now: now, first: first, side: String(x.side).toLowerCase() };
   }
   /* may a new bet be made on it? */
   function open(w) { return !w || (w.state !== "hold" && w.state !== "off"); }
@@ -250,6 +261,7 @@
     var s = stand(w), way = "from " + say(first) + " to " + say(s.line), moved = Math.abs(s.line - first) > EPS;
     if (s.play) return moved ? "The line moved " + way + " and is still playable" : "";
     if (w.state === "hold") return "The line moved " + way + ", a big move against the pick: NO PLAY now";
+    if (w.rule === false && moved) return "The line moved " + way + ", and the meetings and the last ten games do not back it there: NO PLAY now";
     return moved ? "The line moved " + way + " and is not playable any more: NO PLAY now" : "The newest check does not play it any more: NO PLAY now";
   }
   /* the pick that counts for a game and market: the one made first among those still open. list: [{ at, … }] */
@@ -267,7 +279,7 @@
        move(p, x): writes x into the pick, drop(list): takes picks out (false when it kept them), save(): keeps the picks and draws them again, quiet(): true in the background run, which moves nothing }
        all(): every pick for the record too, when picks() holds only a part (may be left out)
      x = { play, line, at, first: the line to keep as the first one, edge, chance, grade, m: the answer it comes from }; without play only at and line count.
-     An answer is { at, line, side, plays, edge + need (points, edge above zero = OVER or home side) or chance + need + sd, win, grade }. */
+     An answer is { at, line, side, plays, reach (see shared/one-rule.js, in home lines; null = not counted, left out = the rule is not asked, as in Normal), edge + need (points, edge above zero = OVER or home side) or chance + need + sd, win, grade }. */
   function page(c) {
     var bare = function (v) { return String(v == null ? "" : v).trim().replace(/^sr:match:/i, ""); }, low = function (v) { return String(v == null ? "" : v).toLowerCase(); };
     function openOf(ids) { var want = {}; (ids || []).map(bare).forEach(function (i) { if (i) want[i] = 1; }); return (c.picks() || []).filter(function (p) { return p && c.open(p) && c.ids(p).map(bare).some(function (i) { return want[i]; }); }); }
@@ -317,7 +329,10 @@
       if (!n && isOff(p) && num(c.shown(p)) !== null) n = { at: seen, line: num(c.shown(p)), plays: false };
       var st = c.steps(mk, p), ok = n && num(n.line) !== null, e = n && n.ref || n, m = ok && e && (num(e.edge) !== null || num(e.chance) !== null) ? e : c.self(p) || {}, room = null;
       if (num(m.chance) !== null) room = roomOf(low(m.side) === side ? m.chance : 1 - m.chance, m.need, m.sd); else if (num(m.edge) !== null && m.need > 0) room = (side === "over" || side === "home" ? 1 : -1) * m.edge - m.need;
-      var w = judge({ side: side, first: first, open: opened(p), now: ok ? n.line : null, step: st[0], big: st[1], room: room, ref: { line: m.line }, plays: ok && n.plays !== null ? n.plays === true && low(n.side) === side : null });
+      /* the 60% on the line of now: counted by the engine on its own line; on any other line the saved reach says it, and a harder line that nobody has counted is not played */
+      var cap = Array.isArray(m.reach) ? num(m.reach[h > 0 ? 0 : 1]) : null, by = ok && num(m.line) !== null ? h * (n.line - m.line) : 0;
+      var holds = m.reach === undefined || Math.abs(by) < EPS || (cap !== null ? h * (n.line - cap) <= EPS : by < 0 && m.plays !== false);
+      var w = judge({ side: side, first: first, open: opened(p), now: ok ? n.line : null, step: st[0], big: st[1], room: room, cap: cap, rule: holds, ref: { line: m.line }, plays: ok && n.plays !== null ? n.plays === true && low(n.side) === side : null });
       if (w) { w.m = m; w.at = ok ? n.at || 0 : 0; } return w;
     }
     /* the numbers of the pick on another line, from the answer m */
@@ -424,12 +439,16 @@
     }).map(function (r) { return { line: r.line, from: from, book: { eventId: k.eventId, marketId: k.marketId, specifier: String(r.m.specifier), outcomeId: k.outcomeId } }; });
   }
   function turnedOf(b, from) { var was = Number(b.line), p = b.providerLine; return p != null && p !== "" ? Math.abs(Number(p) - was) > 1e-9 : Math.abs(from + was) < Math.abs(from - was); }
-  /* the game with its pick on that line; null when the engine's own number stands on the other side of it, because then it is no pick any more. A handicap may be written from the other
+  /* the game with its pick on that line; null when the engine's own number stands on the other side of it, or when the
+     meetings or the last ten games do not back it with 60% on that line, because then it is no pick any more. A handicap may be written from the other
      team's side (providerLine): the pick's line then moves the other way. */
   function shift(g, r) {
     var b = g.best, was = b.line == null || b.line === "" ? NaN : Number(b.line), hcp = /handicap|hcp/i.test(String(b.marketKey || "")), turned = hcp && turnedOf(b, r.from);
     var now = hcp && turned ? -r.line : r.line, side = /\bOVER\b/i.test(String(b.pick)) ? 1 : /\bUNDER\b/i.test(String(b.pick)) ? -1 : 0, own = b.projection == null || b.projection === "" ? NaN : Number(b.projection);
     if (!hcp && side && isFinite(own) && side * (own - now) <= 0) return null;
+    /* the 60% must hold on that line too: reach = [up, down] of shared/one-rule.js, in the lines of this pick; left out in Normal, null when nobody has counted it (then no harder line is taken) */
+    var who = String(b.side || "").toLowerCase(), h = side || (/^(over|b|away|team_b|team b)$/.test(who) ? 1 : /^(under|a|home|team_a|team a)$/.test(who) ? -1 : 0), cap = h && b.reach ? Number(b.reach[h > 0 ? 0 : 1]) : NaN;
+    if (h && b.reach !== undefined && (isFinite(cap) ? h * (now - cap) > 1e-9 : h * (now - was) > 1e-9)) return null;
     var text = String(b.pick || ""), at = /[+-]?\d+(?:\.\d+)?(?!.*\d)/.exec(text), said = at ? Number(at[0]) : NaN, tell = hcp ? (Math.abs(said - was) < 1e-9 ? now : -now) : now;
     var best = Object.assign({}, b, { line: now, pick: at ? text.slice(0, at.index) + (hcp && tell > 0 ? "+" : "") + tell + text.slice(at.index + at[0].length) : text, push: now % 1 ? 0 : b.push, pushProbability: now % 1 ? 0 : b.pushProbability, pPush: now % 1 ? 0 : b.pPush, book: r.book, movedFrom: b.movedFrom || text });
     if (b.providerLine != null && b.providerLine !== "") best.providerLine = r.line;
@@ -4150,16 +4169,16 @@ const tnOnePick = (() => {
   const fin = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v)), AP = () => window.BBAutoParlay, bareId = (v) => "sr:match:" + String(v == null ? "" : v).replace(/^sr:match:/, "");
   const STEP = { tg: [1, 3], gh: [1, 3], pa: [1, 2.5], pb: [1, 2.5], sh: [1, 2], ft: [1, 2], fh: [1, 2] }, SWING = { tg: 4.5, gh: 4, pa: 2.6, pb: 2.6, sh: 1, ft: 1.8, fh: 2.4 };
   const sideOf = (p) => { const t = String(p && p.side || "").toLowerCase(); return t === "a" ? "home" : t === "b" ? "away" : /^(over|under)$/.test(t) ? t : ""; };
-  const answer = (m, at) => (m && fin(m.line) ? { at: at || 0, line: Number(m.line), side: sideOf(m), plays: m.pick !== "NO PLAY" && !!m.pick, chance: fin(m.chance) && Number(m.chance) > 0 ? Number(m.chance) : null, need: 0.5 + (fin(m.minEdge) ? Number(m.minEdge) : TN_V2.minEdge), sd: SWING[m.marketKey] || 3, grade: String(m.grade || ""), proj: fin(m.proj) ? Number(m.proj) : null } : null);
+  const answer = (m, at) => (m && fin(m.line) ? { at: at || 0, line: Number(m.line), side: sideOf(m), plays: m.pick !== "NO PLAY" && !!m.pick, reach: engineRule.hard() ? m.reach || null : undefined, chance: fin(m.chance) && Number(m.chance) > 0 ? Number(m.chance) : null, need: 0.5 + (fin(m.minEdge) ? Number(m.minEdge) : TN_V2.minEdge), sd: SWING[m.marketKey] || 3, grade: String(m.grade || ""), proj: fin(m.proj) ? Number(m.proj) : null } : null);
   const chanceOf = (m) => (fin(m.winProbability) ? Number(m.winProbability) / Math.max(1e-9, 1 - (Number(m.pushProbability) || 0)) : fin(m.pSide) ? Number(m.pSide) : fin(m.prob) ? Number(m.prob) : null);
   /* the fields of a pick that change when it moves with the line */
-  const MOVES = ["openLine", "nowOff", "nowLine", "movedAt", "line", "pick", "displayPick", "proj", "edge", "prob", "pRaw", "pushProbability", "winProbability", "grade", "sportyBook", "lineSrc", "quoteAt"];
+  const MOVES = ["openLine", "nowOff", "nowLine", "movedAt", "line", "pick", "displayPick", "proj", "edge", "prob", "pRaw", "pushProbability", "winProbability", "grade", "sportyBook", "lineSrc", "quoteAt", "reach"];
   const move = (p, x) => {
     if (p.openLine == null) p.openLine = x.first;
     p.movedAt = x.at; p.updatedAt = Date.now(); p.synced = false; if (!x.play) { p.nowOff = true; p.nowLine = x.line; return; }
     const t = String(p.pick || ""), s = sideOf(p), v = s === "away" ? 0 - x.line : x.line, moved = Math.abs(x.line - Number(p.line)) > 1e-6, proj = x.m && fin(x.m.proj) ? x.m.proj : fin(p.proj) ? Number(p.proj) : null, ab = s === "home" || s === "away"; delete p.nowOff; delete p.nowLine;
     p.pick = ab ? t.replace(/[+-]?\d+(\.\d+)?\s*$/, (v > 0 ? "+" : "") + v) : t.replace(/\d+(\.\d+)?\s*$/, String(x.line)); if (p.displayPick) p.displayPick = p.pick; p.line = x.line;
-    if (moved) { delete p.sportyBook; delete p.winProbability; } if (fin(x.chance)) { p.prob = Math.round(x.chance * 1000) / 1000; p.pRaw = p.prob; p.pushProbability = 0; }
+    if (x.m && x.m.reach) p.reach = x.m.reach; if (moved) { delete p.sportyBook; delete p.winProbability; } if (fin(x.chance)) { p.prob = Math.round(x.chance * 1000) / 1000; p.pRaw = p.prob; p.pushProbability = 0; }
     if (proj !== null) { p.proj = Math.round(proj * 10) / 10; if (!ab) p.edge = Math.round((proj - x.line) * 10) / 10; } if (x.grade || fin(x.chance)) p.grade = x.grade || tnGradeOf(x.chance);
   };
   /* the same pick from the Worker: the copy that moved last says where it stands */
@@ -4170,10 +4189,10 @@ const tnOnePick = (() => {
     picks: () => (g_tracker && g_tracker.picks) || [], open: (p) => !p.lean && String(p.resultStatus || "pending") === "pending", ids: (p) => [p.eventId], market: (p) => p.marketKey, side: sideOf, line: (p) => (fin(p.line) ? Number(p.line) : null), at: (p) => Number(p.createdAt) || 0, steps: (mk) => STEP[mk] || [1, 3],
     newest: (ids, mk) => {
       const x = ids.map((i) => tnSavedMap()[bareId(i)]).find(Boolean), z = x && x.b === TN_V2.build && Number(x.t) > Date.now() ? x.r.find((y) => y.k === mk) : null; if (!z) return null;
-      const at = answer({ marketKey: mk, line: z.pl, side: z.sd, pick: z.pk || "NO PLAY", chance: z.s, minEdge: z.nd, grade: z.g, proj: z.pr }, Number(x.at)); return at && Object.assign({}, at, { line: Number(z.ln), ref: at });
+      const at = answer({ marketKey: mk, line: z.pl, reach: z.rc, side: z.sd, pick: z.pk || "NO PLAY", chance: z.s, minEdge: z.nd, grade: z.g, proj: z.pr }, Number(x.at)); return at && Object.assign({}, at, { line: Number(z.ln), ref: at });
     },
     now: (p, mk) => { const L = mainOf(bareId(p.eventId)), q = L && L.main[mk]; return q && fin(q.line) ? { at: L.at, line: Number(q.line) } : null; },
-    self: (p) => answer({ marketKey: p.marketKey, line: p.line, side: p.side, pick: p.pick, chance: chanceOf(p), minEdge: tnMinEdgeFor(p.league, p.marketKey) }, 0), name: (p) => String(p.displayPick || p.pick || ""), plays: (m) => !!sideOf(m) && !!m.pick && m.pick !== "NO PLAY",
+    self: (p) => answer({ marketKey: p.marketKey, line: p.line, reach: p.reach, side: p.side, pick: p.pick, chance: chanceOf(p), minEdge: tnMinEdgeFor(p.league, p.marketKey) }, 0), name: (p) => String(p.displayPick || p.pick || ""), plays: (m) => !!sideOf(m) && !!m.pick && m.pick !== "NO PLAY",
     start: (p) => Number(p.eventDate), opened: (p) => (fin(p.openLine) ? Number(p.openLine) : null), off: (p) => p.nowOff === true, seen: (p) => p.movedAt, shown: (p) => p.nowLine, quiet: () => !!window.TN_SHADOW, move,
     /* a pick that was NO PLAY at the start goes out once the Worker knows it too */
     drop: (list) => { const out = list.filter((p) => p.synced || Date.now() - Number(p.eventDate) > 864e5); if (!out.length) return false; g_tracker.picks = g_tracker.picks.filter((p) => !out.includes(p)); }, save: () => { trackerSave(); renderTracker(); syncPicksToWorker(); },
@@ -4184,7 +4203,7 @@ const tnOnePick = (() => {
   let asked = false;
   /* the tracker asks for the background run's newest predictions; tnPullSaved itself waits ten minutes between two questions */
   const fresh = () => { if (window.TN_SHADOW || TN_TEST_MODE || asked || document.hidden || !P.any()) return; asked = true; Promise.resolve(tnPullSaved(false)).then((n) => { asked = false; if (n) renderTracker(); }, () => { asked = false; }); };
-  const boxLine = (r, ids) => { const n = answer({ marketKey: r.marketKey, line: r.line, side: r.side, pick: r.pick, chance: r.pSide, minEdge: r.minEdge, grade: r.grade, proj: r.proj }, 0); return n ? P.boxLine(Object.assign({}, r, { createdAt: 0 }), n, ids) : ""; };
+  const boxLine = (r, ids) => { const n = answer({ marketKey: r.marketKey, line: r.line, reach: r.reach, side: r.side, pick: r.pick, chance: r.pSide, minEdge: r.minEdge, grade: r.grade, proj: r.proj }, 0); return n ? P.boxLine(Object.assign({}, r, { createdAt: 0 }), n, ids) : ""; };
   return Object.assign({}, P, { answer, chanceOf, boxLine, fresh, take });
 })();
 window.tnOnePick = tnOnePick;
@@ -4196,7 +4215,7 @@ function trackPicks(list, lg, A, B) {
     if (tnOnePick.firstPick([f.eventId], p.marketKey)) return;
     const sig = (window.TN_SHADOW ? "auto|" : "") + f.eventId + "|" + p.marketKey; const old = g_tracker.picks.find((x) => x.signature === sig);
     if (old) { if (old.resultStatus === "superseded") { old.resultStatus = "pending"; Object.assign(old, { createdAt: Date.now(), synced: false, line: p.line, side: p.side, pick: p.pick, grade: p.grade, isLock: !!p.isLock, lockOld: !!p.lockOld, lockNew: !!p.lockNew, lockRule: p.lockRule || undefined, proj: Math.round(p.proj * 10) / 10, edge: Math.round(p.edge * 10) / 10, prob: isFiniteVal(p.pSide) ? Math.round(p.pSide * 1000) / 1000 : NaNv, pRaw: p.pRaw, pushProbability: isFiniteVal(p.push) ? p.push : 0, updatedAt: Date.now(), lineSrc: (p.meta && p.meta.source) || "", quoteAt: (p.meta && p.meta.at) || null, sportyBook: tnBookSel(p, f) || null }); } return; }
-    g_tracker.picks.unshift({ signature: sig, rule: engineRule.tag(), eventId: f.eventId, leagueKey: lg.key, league: lg.name, cat: lg.cat, bo: AppState.bo, homeTeam: A, awayTeam: B, pairKey: [normName(A), normName(B)].sort().join("|"), eventDate: f.start, createdAt: Date.now(), marketKey: p.marketKey, mv: TN_BUILD, market: p.name, line: p.line, side: p.side, pick: p.pick, grade: p.grade, lean: !!p.lean, isLock: !!p.isLock, lockOld: !!p.lockOld, lockNew: !!p.lockNew, lockRule: p.lockRule || undefined, proj: Math.round(p.proj * 10) / 10, edge: Math.round(p.edge * 10) / 10, prob: isFiniteVal(p.pSide) ? Math.round(p.pSide * 1000) / 1000 : NaNv, resultStatus: "pending", actual: NaNv, pRaw: p.pRaw, pushProbability: isFiniteVal(p.push) ? p.push : 0, build: TN_BUILD, lineSrc: (p.meta && p.meta.source) || "", quoteAt: (p.meta && p.meta.at) || null, sportyBook: tnBookSel(p, f) || null, auto: !!window.TN_SHADOW });
+    g_tracker.picks.unshift({ signature: sig, rule: engineRule.tag(), eventId: f.eventId, leagueKey: lg.key, league: lg.name, cat: lg.cat, bo: AppState.bo, homeTeam: A, awayTeam: B, pairKey: [normName(A), normName(B)].sort().join("|"), eventDate: f.start, createdAt: Date.now(), marketKey: p.marketKey, mv: TN_BUILD, market: p.name, line: p.line, reach: p.reach || undefined, side: p.side, pick: p.pick, grade: p.grade, lean: !!p.lean, isLock: !!p.isLock, lockOld: !!p.lockOld, lockNew: !!p.lockNew, lockRule: p.lockRule || undefined, proj: Math.round(p.proj * 10) / 10, edge: Math.round(p.edge * 10) / 10, prob: isFiniteVal(p.pSide) ? Math.round(p.pSide * 1000) / 1000 : NaNv, resultStatus: "pending", actual: NaNv, pRaw: p.pRaw, pushProbability: isFiniteVal(p.push) ? p.push : 0, build: TN_BUILD, lineSrc: (p.meta && p.meta.source) || "", quoteAt: (p.meta && p.meta.at) || null, sportyBook: tnBookSel(p, f) || null, auto: !!window.TN_SHADOW });
   });
   g_tracker.picks = tnDedupe(g_tracker.picks);
   trackerSave(); renderTracker(); syncPicksToWorker();
@@ -5739,7 +5758,7 @@ async function tnPullSaved(force) {
 function tnSavedOf(rows, lg) {
   const n4 = (v) => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? Math.round(Number(v) * 1e4) / 1e4 : null);
   return { b: TN_V2.build, lg: lg.key, m: engineRule.tag(), p: tnLeaguePausedWhy(lg.name) ? 1 : 0, r: rows.filter((x) => x.line !== null && Number.isFinite(Number(x.line))).map((x) => {
-    const play = x.pick !== "NO PLAY", q = x.h2hQ, z = { k: x.marketKey, ln: Number(x.midLine !== undefined ? x.midLine : x.line), pl: Number(x.line), nd: n4(x.minEdge), pr: n4(x.proj), ed: n4(x.edge), d: n4(x.diff), sd: x.side || "", s: n4(x.pSide), pu: n4(x.push), pk: play ? x.pick : "", g: play ? x.grade : "", wy: String(x.reason || "").slice(0, 220) };
+    const play = x.pick !== "NO PLAY", q = x.h2hQ, z = { k: x.marketKey, ln: Number(x.midLine !== undefined ? x.midLine : x.line), pl: Number(x.line), rc: x.reach || null, nd: n4(x.minEdge), pr: n4(x.proj), ed: n4(x.edge), d: n4(x.diff), sd: x.side || "", s: n4(x.pSide), pu: n4(x.push), pk: play ? x.pick : "", g: play ? x.grade : "", wy: String(x.reason || "").slice(0, 220) };
     if (x.midLine !== undefined) Object.assign(z, { mp: x.midPick, md: n4(x.midDiff), st: x.bufferSteps });
     if (q) z.h = { status: q.status, hits: q.hits, decided: q.decided, required: q.required || null, form: q.form ? { status: q.form.status, text: q.form.text } : null };
     if (x.isLock) z.lk = 1;
@@ -5759,7 +5778,7 @@ function tnSavedRows(ev, lg) {
     const listed = (ln) => L.all.find((y) => y.tnKey === m.k && y.marketId === q.marketId && Number(y.line) === ln), near = (ln) => { const y = listed(ln); return y && Object.assign({}, y, { line: Number(z.pl), specifier: tnHalfSpec(y.specifier, Number(z.pl)) }); };
     /* a .5 line made from a listed whole number is found again through that number */
     const leg = Number(z.pl) === Number(q.line) ? q : listed(Number(z.pl)) || near(Number(z.pl) - 0.5) || near(Number(z.pl) + 0.5); if (z.pk && !leg) return null;
-    const row = { marketKey: m.k, name: m.k === "pa" ? nA + " games" : m.k === "pb" ? nB + " games" : m.label, line: Number(z.pl), pick: z.pk || "NO PLAY", grade: z.g || "", side: z.sd, reason: z.wy, pSide: z.s, pRaw: z.s, prob: z.s === null ? NaN : z.s * (1 - (z.pu || 0)), push: z.pu || 0, diff: z.d, edge: z.ed === null ? NaN : z.ed, minEdge: z.nd, proj: z.pr, eval: { projection: z.pr, model: null }, h2hQ: z.h || null, isLock: !!z.lk, saved: true,
+    const row = { marketKey: m.k, name: m.k === "pa" ? nA + " games" : m.k === "pb" ? nB + " games" : m.label, line: Number(z.pl), reach: z.rc || null, pick: z.pk || "NO PLAY", grade: z.g || "", side: z.sd, reason: z.wy, pSide: z.s, pRaw: z.s, prob: z.s === null ? NaN : z.s * (1 - (z.pu || 0)), push: z.pu || 0, diff: z.d, edge: z.ed === null ? NaN : z.ed, minEdge: z.nd, proj: z.pr, eval: { projection: z.pr, model: null }, h2hQ: z.h || null, isLock: !!z.lk, saved: true,
       meta: { source: src, at: Number(ev.la) || null, verified: true, sb: { eventId: ev.id, marketId: q.marketId, specifier: q.specifier, line: q.line, o1: q.s1.outcomeId, o2: q.s2.outcomeId } } };
     if (leg && leg !== q) Object.assign(row, { midLine: Number(z.ln), midPick: z.mp, midDiff: z.md, bufferSteps: z.st, bufferVersion: "TN-BUFFER-LINE-V1", bufferSb: { marketId: leg.marketId, specifier: leg.specifier, line: Number(leg.line), o1: leg.s1.outcomeId, o2: leg.s2.outcomeId } });
     out.push(row);
@@ -5797,6 +5816,9 @@ function tnFormCheck(r) {
    Normal: both are only shown. The page and the background run always start in Hard. */
 function tnApplyPredMode(rows) {
   (rows || []).forEach((r) => {
+    /* LOCKED NOTE #40: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    /* how far the line may move before the 60% break, for both sides; counted for a NO PLAY too, because an easier line can bring the pick back */
+    if (r && isFiniteVal(r.line)) r.reach = engineRule.reach(r.line, (l, up) => { const x = { marketKey: r.marketKey, side: TN_V2_AB.has(r.marketKey) ? (up ? "B" : "A") : up ? "OVER" : "UNDER", line: l }; return !engineRule.agree(tnH2HQualify(x), tnFormCheck(x)); });
     if (!r || r.pick === "NO PLAY") return;
     const q = tnH2HQualify(r); r.h2hQ = q; q.form = tnFormCheck(r); const no = engineRule.agree(q, q.form);
     const txt = q.status === "UNAVAILABLE" ? "H2H unavailable (" + q.why + "): not applied" : "H2H " + q.hits + "/" + q.decided + " same-market meetings" + (q.required ? " (needs " + q.required + ")" : "") + (q.status === "PASS" ? ": passed" : ": failed"), form = "last ten matches: " + q.form.text.replace(/Team /g, "Player ");
@@ -7039,7 +7061,7 @@ html.dark-mode #apAllTbl td{
       line: isFinite(ln) && (/^(gh|sh|fh)$/.test(String(p.marketKey)) ? ln !== 0 : ln > 0) ? ln : null,
       side: String(p.side || ""), projection: fin(p.proj) ? Number(p.proj) : null,
       grade: String(p.confidenceDisplay && p.confidenceDisplay !== "NaN" ? p.confidenceDisplay : (p.confidence || "")),
-      win: s, edge: fin(p.edge) ? Number(p.edge) : null, lock: !!p.isLock, lineNote: String(p.lineNote || ""), lineNoteLong: String(p.lineNoteLong || ""),
+      win: s, edge: fin(p.edge) ? Number(p.edge) : null, lock: !!p.isLock, reach: engineRule.hard() ? p.reach || null : undefined, lineNote: String(p.lineNote || ""), lineNoteLong: String(p.lineNoteLong || ""),
       book: p.sportyBook && p.sportyBook.eventId && p.sportyBook.marketId && p.sportyBook.outcomeId ? { eventId: p.sportyBook.eventId, marketId: p.sportyBook.marketId, specifier: p.sportyBook.specifier, outcomeId: p.sportyBook.outcomeId } : null
     };
   }
@@ -7742,7 +7764,7 @@ html.dark-mode #apAllTbl td{
     return Object.freeze((Array.isArray(sel) ? sel : []).map(function (g) {
       g = g || {}; var b = g.best || {}, k = b.book || {};
       var bk = Object.freeze({ eventId: String(k.eventId || ""), marketId: String(k.marketId || ""), specifier: String(k.specifier || ""), outcomeId: String(k.outcomeId || "") });
-      var best = Object.freeze({ market: b.market, marketKey: String(b.marketKey || ""), pick: String(b.pick || ""), side: String(b.side || ""), line: b.line, grade: b.grade, win: b.win, projection: b.projection == null ? null : b.projection, book: bk });
+      var best = Object.freeze({ market: b.market, marketKey: String(b.marketKey || ""), pick: String(b.pick || ""), side: String(b.side || ""), line: b.line, reach: b.reach, grade: b.grade, win: b.win, projection: b.projection == null ? null : b.projection, book: bk });
       return Object.freeze({ key: String(g.key || ""), value: String(g.value || ""), league: String(g.league || ""), leagueLabel: String(g.leagueLabel || g.league || ""), home: String(g.home || ""), away: String(g.away || ""), eventDate: String(g.eventDate || ""), best: best });
     }));
   }

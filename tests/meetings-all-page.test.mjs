@@ -23,5 +23,12 @@ const P = await page.evaluate(() => { const m = (a, b) => ({ m: { sets: [[a, b],
   const keep = (g) => { AppState.h2h = ten(m(6, 4)); AppState.hist = { A: ten(g ? m(7, 6) : m(6, 1)), B: ten(g ? m(6, 7) : m(1, 6)) }; return tnApplyPredMode([{ marketKey: "tg", side: "OVER", line: 20, pick: "OVER 20", grade: "A" }])[0].pick !== "NO PLAY"; };
   const a = keep(true), b = keep(false), q = tnH2HQualify({ marketKey: "tg", side: "OVER", line: 20 }); return [[q.status + " " + q.pushes, a, b]]; });
 ok("ten meetings on the line are no FAIL and the form decides alone", P.every((x) => !/FAIL/.test(x[0]) && x[1] === true && x[2] === false), P);
+/* the 60% follow the line: every prediction keeps how far its line may go, also after it was saved */
+const F = await page.evaluate(() => { const g = (i) => { const l = [[6, 4], [3, 6], [7, 6], [6, 2], [4, 6], [6, 3], [5, 7], [6, 1], [6, 7], [7, 5]], a = [l[i % 10], l[(i * 3 + 1) % 10], l[(i * 7 + 2) % 10]], w = a.filter((x) => x[0] > x[1]).length, p = a.reduce((x, y) => x + y[0], 0), q = a.reduce((x, y) => x + y[1], 0); return { m: { sets: a }, home: true, won: w, lost: 3 - w, own: p, oppG: q, total: p + q, mtb: false }; };
+  AppState.h2h = Array.from({ length: 10 }, (_, i) => g(i)); AppState.hist = { A: Array.from({ length: 10 }, (_, i) => g(i + 3)), B: Array.from({ length: 10 }, (_, i) => g(i + 6)) };
+  const go = (k, l, up) => { const s = TN_V2_AB.has(k) ? (up ? "B" : "A") : up ? "OVER" : "UNDER"; return tnApplyPredMode([{ marketKey: k, side: s, line: l, pick: s + " " + l, grade: "A" }])[0]; };
+  return [["tg", 30], ["gh", 0], ["pa", 16], ["pb", 15], ["sh", 0], ["ft", 10], ["fh", 0]].map(([k, mid]) => { const p = go(k, mid + 0.5, true), f = p.reach; let bad = 0, seen = 0; for (let l = mid - 12.5; l <= mid + 13; l++) for (const up of [true, false]) { seen++; if (!f || (go(k, l, up).pick !== "NO PLAY") !== (up ? l <= f[0] : l >= f[1])) bad++; } return [k, bad, seen, f, tnSavedOf([p], { key: "x", name: "x" }).r[0].rc]; }); });
+ok("it is kept when it is saved", F.every((x) => JSON.stringify(x[4]) === JSON.stringify(x[3])), F);
+ok("the saved reach says for every line and both sides what the engine's own check says", F.every((x) => x[1] === 0 && x[2] > 20), F);
 ok("every market of the engine was looked at", R.length === 7, R.length); ok("no page errors", errors.length === 0, errors.slice(0, 3)); await browser.close();
 console.log((fail ? "FAIL" : "PASS") + " meetings in every market: " + pass + " passed, " + fail + " failed"); process.exit(fail ? 1 : 0);
