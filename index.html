@@ -141,6 +141,71 @@
   return { start: start, open: open, link: link, choose: choose, say: say };
 });
 /* === MATCH-OPEN END === */
+/* === DECIDED BEGIN === */
+/* the same text in all four engines: shared/decided.js */
+/* Design (owner's order of 24 Dec 2026): a bet is settled as soon as its market is decided, not only when the whole game is over, and never wrongly.
+   Decided means: (1) the count has gone past the line (points, goals and games only go up, so OVER has won and UNDER has lost), or (2) the part of the game the bet is on has ended.
+   One look at a live score is not enough, because a score can be taken back or read wrongly: the same must stand in a second look a minute later. Only a part that has ended,
+   with points in the next part already and all part scores adding up to the total, counts at the first look.
+   After that the pick is still followed: when two looks a minute apart say it was wrong it is open again, and the final score checks every such result once more. */
+(function (root, make) { var m = make(); if (typeof module === "object" && module.exports) module.exports = m; root.Decided = m; })(typeof window !== "undefined" ? window : globalThis, function () {
+  var GAP = 60000, KEEP = 900, seen = new Map(), due = [];
+  function num(v) {
+    var x = v && typeof v === "object" ? (v.value != null ? v.value : v.displayValue) : v;
+    if (typeof x === "string" ? !/^\s*\d+(\.0+)?\s*$/.test(x) : typeof x !== "number") return NaN;
+    x = Number(x); return Number.isInteger(x) && x >= 0 ? x : NaN;
+  }
+  /* what the count n says about a bet: "" while it is open. over = the part is over, so nothing more is added */
+  function grade(side, line, n, over) {
+    var s = String(side || "").trim().toUpperCase(), l = line === null || line === undefined || line === "" || typeof line === "boolean" ? NaN : Number(line);
+    if ((s !== "OVER" && s !== "UNDER") || !Number.isFinite(l) || !Number.isFinite(n) || n < 0) return "";
+    if (n > l) return s === "OVER" ? "win" : "loss";
+    if (!over) return "";
+    return n === l ? "push" : s === "UNDER" ? "win" : "loss";
+  }
+  /* two looks at least a minute apart that say the same (what); n = a count that may only grow in between */
+  function sure(key, what, n, at) {
+    var now = Number(at) || Date.now(), s = seen.get(key);
+    if (!s || s.what !== what || (Number.isFinite(n) && n < s.n)) {
+      seen.delete(key); if (seen.size >= KEEP) seen.delete(seen.keys().next().value);
+      seen.set(key, { what: what, n: Number.isFinite(n) ? n : 0, at: now }); again(now + GAP); return false;
+    }
+    if (Number.isFinite(n)) s.n = n;
+    return now - s.at >= GAP;
+  }
+  function forget(key) { seen.delete(key); }
+  /* the next look is made as soon as the minute is over, not at the next usual time */
+  function again(at) { due.push(at); if (due.length > 200) due.shift(); }
+  function wait(usual, at) {
+    var now = Number(at) || Date.now(), w = Number(usual);
+    due = due.filter(function (t) { return t + 400 > now; });
+    due.forEach(function (t) { w = Math.min(w, Math.max(1000, t + 500 - now)); });
+    return w;
+  }
+  /* the scores of a running game: h and a are the points of each part, H and A the totals, part = the part being played, of = the regular parts.
+     read(from, to) counts the parts from..to (1 = the first): { h, a, n, over, firm } or null when the numbers do not fit together. Parts not started count as nothing. */
+  function game(g) {
+    var part = Number(g && g.part) || 0, h = (g && g.h || []).map(num), a = (g && g.a || []).map(num), H = num(g && g.H), A = num(g && g.A), of = Number(g && g.of) || 0;
+    var add = function (x, i, j) { return x.slice(i, j).reduce(function (p, c) { return p + c; }, 0); };
+    if (part < 1 || h.length !== a.length || !Number.isInteger(H) || !Number.isInteger(A)) return null;
+    if (h.slice(0, part).concat(a.slice(0, part)).some(function (x) { return !Number.isInteger(x); })) return null;
+    var th = add(h, 0, part), ta = add(a, 0, part), whole = h.length >= part && th === H && ta === A;
+    return {
+      whole: whole,
+      read: function (from, to) {
+        if (th > H || ta > A || !(from >= 1 && to >= from) || h.length < Math.min(part, to)) return null;
+        var end = Math.min(part, to), x = add(h, from - 1, end), y = add(a, from - 1, end), over = part > to;
+        return { h: x, a: y, n: x + y, over: over, firm: over && whole && add(h, to, part) + add(a, to, part) > 0 };
+      },
+      /* the whole game: the smaller of the total and the sum of the parts, so a late or a wrong book never counts a point too many */
+      total: function () { return h.length ? { h: Math.min(th, H), a: Math.min(ta, A), n: Math.min(th, H) + Math.min(ta, A), over: false, firm: false } : { h: H, a: A, n: H + A, over: false, firm: false }; },
+      /* the regular time has ended in a draw and more time is being played */
+      extra: function () { return of > 0 && part > of && h.length >= of && th === H && ta === A && add(h, 0, of) === add(a, 0, of); }
+    };
+  }
+  return { GAP: GAP, num: num, grade: grade, sure: sure, forget: forget, again: again, wait: wait, game: game, clear: function () { seen.clear(); due = []; } };
+});
+/* === DECIDED END === */
 /* === EDGE-LAB BEGIN === */
 /* the same text in American football and tennis: shared/edge-lab.js. Basketball and ice hockey have the same screen, made for their own ledger. */
 /* Design (owner's order of 24 Dec 2026): the Edge Lab of basketball in the engines that did not have it. It only reads the tracked picks; it changes no prediction.
@@ -4627,7 +4692,7 @@ function _tickLiveClocks() {
 }
 function startLiveClockTicker() { stopLiveClockTicker(); if (g_liveGameStatus.size === 0) return; _liveTickTimer = setInterval(_tickLiveClocks, 1000); }
 function stopLiveClockTicker() { if (_liveTickTimer) { clearInterval(_liveTickTimer); _liveTickTimer = null; } }
-function scheduleLiveClockPoll(delayMs) { clearTimeout(_liveClockPollTimer); _liveClockPollTimer = setTimeout(() => { _liveClockPollTimer = null; pollLiveGameClocks(); }, Number.isFinite(delayMs) ? Math.max(0, delayMs) : 28000); }
+function scheduleLiveClockPoll(delayMs) { clearTimeout(_liveClockPollTimer); _liveClockPollTimer = setTimeout(() => { _liveClockPollTimer = null; pollLiveGameClocks(); }, Number.isFinite(delayMs) ? Math.max(0, delayMs) : window.Decided.wait(28000)); }
 function pollLiveGameClocks() { if (_liveClockPollPromise) return _liveClockPollPromise; const mine = _liveClockPollPromise = _pollLiveGameClocksImpl().finally(() => { if (_liveClockPollPromise === mine) _liveClockPollPromise = null; }); return mine; }
 /* LOCKED NOTE #35: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 /* Design: the raid never waits for a check of the live games that was already running (it may hang or be old): that one is put aside and a new one starts */
@@ -4652,17 +4717,41 @@ function finalizeEarly(p, actual, how) {
     p.resultStatus = g; p.settledAt = Date.now(); p.settledBy = "final (live score was wrong)"; p.synced = false;
     trackerDebug("early result corrected by the final", { eventId: p.eventId, market: p.marketKey, was, now: g, actual });
   }
-  if (isFiniteVal(actual) && Number(actual) >= 0 && ((p.marketKey === "pa" || p.marketKey === "pb") || Number(actual) > 0)) p.actual = Number(actual); p.awaitFinal = false; p.finalAt = Date.now(); p.finalBy = how; return true; }
-/* Design: a running match decides a bet only when the line was passed in two reads at least a minute apart; everything else waits for the final. */
-const g_tnEarlySeen = new Map();
+  if (isFiniteVal(actual) && (TN_V2_AB.has(p.marketKey) || Number(actual) >= 0 && ((p.marketKey === "pa" || p.marketKey === "pb") || Number(actual) > 0))) p.actual = Number(actual); p.awaitFinal = false; p.finalAt = Date.now(); p.finalBy = how; return true; }
+/* LOCKED NOTE #47: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+/* Design: what a running match says about a bet already: { st: "" while it is open, now: the count or margin so far, past: the line was passed, firm: the next set is on }.
+   Games only go up, so a passed line is decided for OVER and for UNDER; the first set's bets are decided when that set is over; a set handicap when neither the best nor the worst
+   way to the end can change it. A game handicap waits for the final. null when it can not be said for sure. */
+function tnCountNow(p, info) {
+  if (!p || !info || !Array.isArray(info.games) || !info.games.length || p.nowOff === true || /interrupt|suspend|delay|postpon|cancel|abandon|retire|walkover|defaulted/i.test(String(info.statusName || ""))) return null;
+  const S = info.games, k = p.marketKey, fin = (x) => isFiniteVal(x) && Number.isInteger(Number(x)) && Number(x) >= 0; if (!S.every((x) => Array.isArray(x) && fin(x[0]) && fin(x[1])) || !isFiniteVal(p.line)) return null;
+  const done = (x) => !!x && ((Math.max(x[0], x[1]) === 6 && Math.min(x[0], x[1]) <= 4) || (Math.max(x[0], x[1]) === 7 && Math.min(x[0], x[1]) >= 5 && Math.min(x[0], x[1]) <= 6)), begun = (x) => !!x && x[0] + x[1] > 0;
+  if (k === "tg" || k === "pa" || k === "pb") { const n = actualOf(k, tnLivePart(info, p)); return isFiniteVal(n) ? { st: window.Decided.grade(p.side, p.line, Number(n), false), now: Number(n), past: true, firm: false } : null; }
+  if (k === "ft") { const n = S[0][0] + S[0][1], over = done(S[0]); return S.length > 1 && !over ? null : { st: window.Decided.grade(p.side, p.line, n, over), now: n, past: n > Number(p.line), firm: over && begun(S[1]) }; }
+  if (k === "fh") return done(S[0]) ? { st: gradeActual(p, S[0][0] - S[0][1]) || "", now: S[0][0] - S[0][1], past: false, firm: begun(S[1]) } : S.length > 1 ? null : { st: "", now: S[0][0] - S[0][1], past: false, firm: false };
+  if (k === "sh" && (Number(p.bo) === 3 || Number(p.bo) === 5)) {
+    const need = (Number(p.bo) + 1) / 2, full = S.filter(done), wa = full.filter((x) => x[0] > x[1]).length, wb = full.length - wa;
+    if (S.slice(0, -1).some((x) => !done(x)) || wa >= need || wb >= need || (info.sets && (info.sets[0] !== wa || info.sets[1] !== wb))) return null;
+    const lo = gradeActual(p, wa - need), hi = gradeActual(p, need - wb);
+    return { st: lo && lo === hi && lo !== "push" ? lo : "", now: wa - wb, past: false, firm: full.length < S.length && begun(S[S.length - 1]), sets: full };
+  }
+  return null;
+}
+/* Design: a bet is settled as soon as it is decided. It takes two looks at least a minute apart that say the same; only a set that is over, with games in the next one already, counts at
+   the first look. The final checks it once more (awaitFinal), and when the score is taken back while the match runs the pick is open again. */
 function tnSettleLiveDecided(p, info) {
-  if (p.awaitFinal && p.resultStatus === "win") { const a2 = actualOf(p.marketKey, tnLivePart(info, p)); if (isFiniteVal(a2) && a2 > p.actual) { p.actual = a2; return true; } return false; }
-  if (p.resultStatus !== "pending" || p.side !== "OVER") return false;
-  const a = actualOf(p.marketKey, tnLivePart(info, p)), key = p.eventId + "|" + p.marketKey + "|" + p.line, seen = g_tnEarlySeen.get(key);
-  if (!(a > p.line)) { g_tnEarlySeen.delete(key); return false; }
-  if (!seen || a < seen.a) { if (g_tnEarlySeen.size > 600) g_tnEarlySeen.delete(g_tnEarlySeen.keys().next().value); g_tnEarlySeen.set(key, { a, at: Date.now() }); return false; }
-  if (Date.now() - seen.at < 60000) return false;
-  p.resultStatus = "win"; p.actual = a; p.settledAt = Date.now(); p.settledBy = "live (line passed)"; p.awaitFinal = true; return true;
+  const D = window.Decided, c = tnCountNow(p, info), key = [p.eventId, p.marketKey, p.line, p.side].join("|"); if (!c) return false;
+  if (p.awaitFinal) {
+    if (p.resultStatus !== "win" && p.resultStatus !== "loss" && p.resultStatus !== "push") return false;
+    if (c.st === p.resultStatus) { D.forget("back|" + key); if (c.now === p.actual || (c.past && c.now < p.actual)) return false; p.actual = c.now; return true; }
+    if (!D.sure("back|" + key, "wrong", 0)) return false;
+    D.forget("back|" + key); D.forget(key); trackerDebug("early result taken back: the score of the running match changed", { eventId: p.eventId, market: p.marketKey, was: p.resultStatus });
+    p.resultStatus = "pending"; p.actual = NaNv; delete p.settledAt; delete p.settledBy; p.awaitFinal = false; return true;
+  }
+  if (p.resultStatus !== "pending") return false;
+  if (!c.st) { D.forget(key); return false; }
+  if (!c.firm && !D.sure(key, c.past ? "past" : "over " + JSON.stringify(c.sets || info.games[0]), c.past ? c.now : 0)) return false;
+  p.resultStatus = c.st; p.actual = c.now; p.settledAt = Date.now(); p.settledBy = c.past ? "live (line passed)" : p.marketKey === "sh" ? "live (set handicap decided)" : "live (1st set over)"; p.awaitFinal = true; return true;
 }
 async function _pollLiveGameClocksImpl() {
   if (_liveClockPollInFlight) return; _liveClockPollInFlight = true;
