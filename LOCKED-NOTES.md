@@ -1118,3 +1118,28 @@ Where: `shared/phone-room.js`
 Before: On the Learning page the list "Settlement coverage (waiting matches)" showed "? vs ?" for every match, because a tennis record keeps its names as a list of players and not as home and away. The other four engines keep home and away and show them.  
 Now: The names are taken from the list of players.  
 Where: `engine/tn-app-v2.js`
+
+**#224 Only a good SportyBet answer ends a pause, and an unreachable queue is an error answer**  
+Before: An answer with an error in it, or a failed one, ended the pause at SportyBet and was handed out again for a while; and a queue that could not be reached broke the request instead of giving an error. Found when the five engines were laid side by side: the audit had fixed it in a sister engine only.  
+Now: Only a good answer ends the pause, narrows the gap and may be used again. A queue that can not be reached gives an error answer.  
+Where: `worker/gate.js`
+
+**#225 A tournament called like a built-in word is a tournament**  
+Before: A name that the language itself uses was not counted in the trust and learning tables. Found when the five engines were laid side by side: the audit had fixed it in a sister engine only.  
+Now: Every name counts.  
+Where: `worker/league-trust.js`
+
+**#226 A stored list of used matches in a wrong shape starts empty**  
+Before: A list where names are expected was kept, so matches already used on a random slip were not remembered; and the list of codes could grow without end. Found when the five engines were laid side by side: the audit had fixed it in a sister engine only.  
+Now: A wrong shape starts empty and the newest 60 codes stay.  
+Where: `index.html`
+
+**#227 A hole in the bookmaker's list does not stop the daily line reading**  
+Before: One empty place in the bookmaker's list of leagues or games stopped the daily reading of the lines. Found when the five engines were laid side by side: the audit had fixed it in a sister engine only.  
+Now: An empty place is passed over and the rest is read.  
+Where: `tools/lines-core.mjs`
+
+**#228 A yes/no value or a blank is not a number**  
+Before: Auto Parlay took a blank or a list for the number 0. Found when the five engines were laid side by side: the audit had fixed it in a sister engine only.  
+Now: Only a number or a text with a number counts.  
+Where: `index.html`

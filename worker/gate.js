@@ -82,8 +82,10 @@ export class SbGate {
       return { gate: "limited", status, text: text.slice(0, 300), retryAt: L.pausedUntil, reason: "SportyBet rate limit; " + (book ? "booking" : "SportyBet reads") + " paused for " + Math.round(L.pauseMs / 60000) + " min" };
     }
     this.note(at, req.kind, status, false);
-    L.pauseMs = 0; if (!book) this.s.gap = narrowGap(this.gap(), gapMs()); this.s.last = { at, path: req.path.slice(0, 120), kind: req.kind, status };
-    if ((req.method || "GET") === "GET" && status === 200 && req.reuseMs > 0) { this.memo.set(key, { at, status, text }); if (this.memo.size > 12) this.memo.delete(this.memo.keys().next().value); }
+    const good = status === 200 && !/"bizCode"\s*:\s*(?!10000\b)\d+/.test(text || ""); /* only a good answer forgives: a 5xx or an error envelope breaks the run */
+    /* LOCKED NOTE #224: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (good) { L.pauseMs = 0; if (!book) this.s.gap = narrowGap(this.gap(), gapMs()); } this.s.last = { at, path: req.path.slice(0, 120), kind: req.kind, status };
+    if ((req.method || "GET") === "GET" && good && req.reuseMs > 0) { this.memo.set(key, { at, status, text }); if (this.memo.size > 12) this.memo.delete(this.memo.keys().next().value); }
     await this.save();
     return { gate: "ok", status, text, at };
   }
@@ -114,10 +116,12 @@ let localGate = null;
 export function gateMode(env) { return env && env.SB_GATE && typeof env.SB_GATE.idFromName === "function" ? "durable-object" : "in-process (one worker copy only)"; }
 export async function sbGate(env, req) {
   if (gateMode(env) === "durable-object") {
-    const stub = env.SB_GATE.get(env.SB_GATE.idFromName("tennis"));
-    const r = await stub.fetch("https://gate/run", { method: "POST", body: JSON.stringify(req) });
-    let meta; try { meta = JSON.parse(r.headers.get("X-Gate") || "{}"); } catch (_e) { meta = { gate: "error", error: "gate_reply_unreadable" }; }
-    meta.text = await r.text(); return meta;
+    try {
+      const stub = env.SB_GATE.get(env.SB_GATE.idFromName("tennis"));
+      const r = await stub.fetch("https://gate/run", { method: "POST", body: JSON.stringify(req) });
+      let meta; try { meta = JSON.parse(r.headers.get("X-Gate") || "{}"); } catch (_e) { meta = { gate: "error", error: "gate_reply_unreadable" }; }
+      if (!meta.gate) meta = { gate: "error", error: "gate_reply_unreadable" }; meta.text = await r.text(); return meta;
+    } catch (e) { return { gate: "error", error: "gate_unreachable: " + String(e && e.message || e).slice(0, 120) }; }
   }
   if (!localGate) localGate = new SbGate(null, env);
   return localGate.run(req);

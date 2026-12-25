@@ -2393,5 +2393,63 @@
    "tnV2Esc(tnV2Names(x))"
   ],
   "test": "tests/verified-fixes.test.mjs"
+ },
+ {
+  "n": 224,
+  "title": "Only a good SportyBet answer ends a pause, and an unreachable queue is an error answer",
+  "was": "An answer with an error in it, or a failed one, ended the pause at SportyBet and was handed out again for a while; and a queue that could not be reached broke the request instead of giving an error. Found when the five engines were laid side by side: the audit had fixed it in a sister engine only.",
+  "now": "Only a good answer ends the pause, narrows the gap and may be used again. A queue that can not be reached gives an error answer.",
+  "file": "worker/gate.js",
+  "has": [
+   "if (good) { L.pauseMs = 0; if (!book) this.s.gap = narrowGap(this.gap(), gapMs()); }",
+   "return { gate: \"error\", error: \"gate_unreachable: \""
+  ],
+  "test": "tests/verified-fixes.test.mjs"
+ },
+ {
+  "n": 225,
+  "title": "A tournament called like a built-in word is a tournament",
+  "was": "A name that the language itself uses was not counted in the trust and learning tables. Found when the five engines were laid side by side: the audit had fixed it in a sister engine only.",
+  "now": "Every name counts.",
+  "file": "worker/league-trust.js",
+  "has": [
+   "leagues = Object.create(null), log ="
+  ],
+  "test": "tests/verified-fixes.test.mjs"
+ },
+ {
+  "n": 226,
+  "title": "A stored list of used matches in a wrong shape starts empty",
+  "was": "A list where names are expected was kept, so matches already used on a random slip were not remembered; and the list of codes could grow without end. Found when the five engines were laid side by side: the audit had fixed it in a sister engine only.",
+  "now": "A wrong shape starts empty and the newest 60 codes stay.",
+  "file": "index.html",
+  "has": [
+   "RND.used = (o.used && typeof o.used === \"object\" && !Array.isArray(o.used)) ? o.used : {};",
+   "if (RND.codes.length > BK_MAX) RND.codes = RND.codes.slice(-BK_MAX);"
+  ],
+  "test": "tests/verified-fixes.test.mjs"
+ },
+ {
+  "n": 227,
+  "title": "A hole in the bookmaker's list does not stop the daily line reading",
+  "was": "One empty place in the bookmaker's list of leagues or games stopped the daily reading of the lines. Found when the five engines were laid side by side: the audit had fixed it in a sister engine only.",
+  "now": "An empty place is passed over and the rest is read.",
+  "file": "tools/lines-core.mjs",
+  "has": [
+   "for (const e of (t && Array.isArray(t.events) ? t.events : [])) {"
+  ],
+  "test": "tests/verified-fixes.test.mjs"
+ },
+ {
+  "n": 228,
+  "title": "A yes/no value or a blank is not a number",
+  "was": "Auto Parlay took a blank or a list for the number 0. Found when the five engines were laid side by side: the audit had fixed it in a sister engine only.",
+  "now": "Only a number or a text with a number counts.",
+  "file": "index.html",
+  "has": [
+   "function fin(x) { return (typeof x === \"number\" && isFinite(x)) || (typeof x === \"string\" && x.trim() !== \"\" && isFinite(Number(x))); }",
+   "if (typeof b.line === \"number\" && isFinite(b.line) || typeof b.line === \"string\" && b.line.trim() !== \"\" && isFinite(Number(b.line))) return String(Number(b.line));"
+  ],
+  "test": "tests/verified-fixes.test.mjs"
  }
 ]

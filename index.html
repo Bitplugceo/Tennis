@@ -6839,6 +6839,7 @@ function tnV2LearningHtml() {
   const live = sec("liveNow", "What is live now", row("Rule of the engine", engineRule.hard() ? "Hard: the meetings and the last ten matches must back a pick with 60%" : "Normal: both are only shown") + row("Strength model", modelName) + row("Learned minimum edges", edges.length || "none yet, the starting values play") + edges.slice(0, 20).join("") + row("Leagues on hold", heldL.length ? tnV2Esc(heldL.join(", ")) : "none") + muted("Nothing waits for you. A learned value goes live by itself once it has won on older and on unseen matches."))
     + sec("dataSafety", "Data safety (backup &amp; restore)", row("Picks on this device", all.length) + muted("The backup file brings your tracked picks back on any phone. Restoring adds to what is there; it erases nothing.") + '<button type="button" class="alt" data-el="backup">Back up now</button><button type="button" class="alt" data-el="restore">Restore backup</button><button type="button" class="alt" data-el="csv">Picks (CSV)</button>')
     + sec("edgeLab", "Edge Lab (line value, records, calibration, data quality)", row("Settled picks", all.filter((p) => /^(win|loss|push)$/.test(p.resultStatus)).length) + row("With a DQ badge", all.filter((p) => tnDqOf(p)).length) + '<button type="button" class="alt" data-el="open">Open full Edge Lab</button>')
+    /* LOCKED NOTE #223: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     + sec("settleCoverage", "Settlement coverage (waiting matches)", waiting.length ? waiting.slice(0, 40).map((x) => row(tnV2Esc(tnV2Names(x)), fmtDT(x.start))).join("") : muted("Nothing is waiting for settlement."));
   const sections = live + sec("pastMatches", "What the past matches say", tnPastRows().map(([a, b]) => row(tnV2Esc(a), tnV2Esc(b))).join(""))
     + sec("brainWatch", "The brain on the server", brain.map(([a, b]) => row(tnV2Esc(a), tnV2Esc(b))).join(""))
@@ -6869,7 +6870,6 @@ function tnV2UpgradesHtml(W, row, muted) {
     + muted(`Calibration of the model in use (${tnV2Esc(names[W.use] || W.use)}), per market: fitted on the first 70% of its settled predictions, tested on the last 30%. Used only with ${TN_V2.calibMinN}+ predictions and a held-out gain above twice its standard error.`) + cal
     + muted("Underdog check: a handicap pick is on the underdog when it is the side getting games.") + dog;
 }
-/* LOCKED NOTE #223: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 function tnV2Names(x) { const n = Array.isArray(x.players) ? x.players : [x.home || x.A, x.away || x.B]; return (n[0] || "?") + " vs " + (n[1] || "?"); }
 function tnV2LearningPageText() {
   const box = document.createElement("div"); box.innerHTML = tnV2LearningHtml();
@@ -7387,7 +7387,8 @@ html.dark-mode #apAllTbl td{
   function $(id) { return document.getElementById(id); }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
-  function fin(x) { return x !== null && x !== undefined && x !== "" && typeof x !== "boolean" && isFinite(Number(x)); }
+  /* LOCKED NOTE #228: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  function fin(x) { return (typeof x === "number" && isFinite(x)) || (typeof x === "string" && x.trim() !== "" && isFinite(Number(x))); }
   function clampInt(v, lo, hi, d) { var n = parseInt(v, 10); if (!isFinite(n)) return d; return Math.max(lo, Math.min(hi, n)); }
   async function waitFor(fn, timeoutMs, stepMs) {
     var t0 = Date.now();
@@ -7951,7 +7952,7 @@ html.dark-mode #apAllTbl td{
 
   function lineOf(b) {
     if (!b) return "—";
-    if (b.line != null && isFinite(Number(b.line))) return String(b.line);
+    if (typeof b.line === "number" && isFinite(b.line) || typeof b.line === "string" && b.line.trim() !== "" && isFinite(Number(b.line))) return String(Number(b.line));
     var t = String(b.pick || "");
     var m = t.match(/-?\d+(?:\.\d+)?/g);
     return m && m.length ? m[m.length - 1] : "—";
@@ -8352,7 +8353,8 @@ function rndLoad() {
   try {
     var raw = root.localStorage && root.localStorage.getItem(RND_KEY), o = raw ? JSON.parse(raw) : null;
     if (o && typeof o === "object") {
-      RND.used = (o.used && typeof o.used === "object") ? o.used : {};
+      /* LOCKED NOTE #226: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      RND.used = (o.used && typeof o.used === "object" && !Array.isArray(o.used)) ? o.used : {};
       var nowMs = Date.now(); Object.keys(RND.used).forEach(function (k) { var v = RND.used[k]; if (!(typeof v === "number" && v > 1e12 && nowMs - v <= 4 * 86400000)) delete RND.used[k]; });
       RND.codes = (Array.isArray(o.codes) ? o.codes : []).filter(function (c) { return c && typeof c.code === "string" && c.code; }).slice(-BK_MAX).map(bkClean);
       RND.splitN = Math.max(1, Math.min(40, parseInt(o.splitN, 10) || 8));
@@ -8473,7 +8475,8 @@ async function runRandom(allowPartial) {
     if (m.btn) m.btn.textContent = "Booking " + pick.length + " random leg" + (pick.length === 1 ? "" : "s") + "…";
     var booked = await bookSafe(pick, skipped, m.out), code = booked.code; pick = booked.legs;
     pick.forEach(function (v) { RND.used[bookIdOf(v.game)] = Date.now(); });
-    RND.codes.push({ code: code, ts: Date.now(), legs: pick.map(function (v) { return legLine(v.game); }), out: skipped.slice(0, 50), moved: booked.moved });
+    RND.codes.push({ code: code, ts: Date.now(), legs: pick.map(function (v) { return legLine(v.game); }), out: skipped.slice(0, 50), moved: (booked.moved || []).slice(0, 50) });
+    if (RND.codes.length > BK_MAX) RND.codes = RND.codes.slice(-BK_MAX);
     if (RND.codes.length > 60) RND.codes = RND.codes.slice(-60);
     rndSave(); renderRand();
     var left = pool.length - pick.length;

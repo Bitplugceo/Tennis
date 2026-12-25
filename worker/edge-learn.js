@@ -78,7 +78,7 @@ export function tuneEdge(rows, prev, now, R) {
 export function tuneAll(rows, prev, now, R) {
   R = R || R0; const groups = new Map(), seen = new Set();
   rows.forEach((r) => { const k = r.lg + "|" + r.mk + "|" + r.id; if (r.id && seen.has(k)) return; seen.add(k); const g = r.lg + "\u0001" + r.mk; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r); });
-  const old = (prev && prev.leagues) || {}, leagues = {}, counts = {}, log = ((prev && prev.changelog) || []).slice();
+  const old = (prev && prev.leagues) || {}, leagues = Object.create(null), counts = Object.create(null), log = ((prev && prev.changelog) || []).slice();
   groups.forEach((list, g) => {
     const [lg, mk] = g.split("\u0001"), p = old[lg] && old[lg][mk], res = tuneEdge(list, p, now, R);
     (counts[lg] = counts[lg] || {})[mk] = { n: res.n, plays: res.state.plays, noPlays: res.state.noPlays, status: res.state.status };

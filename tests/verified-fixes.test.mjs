@@ -20,4 +20,20 @@ const quiet = (name) => { const i = page.search(new RegExp("(?:async )?function 
   ok("the page runs the same lock", page.includes(src.slice(a, z).replace(/^.*LOCKED NOTE #.*\n/gm, "").trim().split("\n")[0])); }
 /* LOCKED NOTE #223 (LOCKED #223): the matches that wait for a result show the names of the players */
 { const names = new Function(quiet("tnV2Names") + "; return tnV2Names;")(); ok("a waiting match shows its players", names({ players: ["Made Up", "Player Two"] }) === "Made Up vs Player Two" && names({ home: "A", away: "B" }) === "A vs B" && names({}) === "? vs ?"); }
+/* LOCKED NOTE #224 (LOCKED #224): the SportyBet queue: only a good answer forgives a pause; an error answer is never handed out again; a queue that can not be reached is an answer, not a crash */
+{ const G = await import("../worker/gate.js"), old = globalThis.fetch, g = new G.SbGate(null, {}); await g.ready; let body = "{}", st = 200, n = 0; globalThis.fetch = async () => { n++; return new Response(body, { status: st }); };
+  const ask = async () => { g.s.nextAt = 0; g.s.pausedUntil = 0; if (g.s.turn) g.s.turn.read = { want: {} }; g.s.pauseMs = 7e5; const r = await g.one({ path: "x/" + body.length, method: "GET", kind: "list", reuseMs: 6e4 }); return [r.reused === true, g.s.pauseMs]; };
+  body = '{"bizCode":19999,"data":null}'; const bad = [await ask(), await ask()]; body = "err"; st = 500; const five = await ask(); st = 200; body = '{"bizCode":10000,"data":[]}'; const good = [await ask(), await ask()]; globalThis.fetch = old;
+  ok("an error answer keeps the pause and is not reused", !bad[0][0] && !bad[1][0] && bad[1][1] === 7e5 && five[1] === 7e5, [bad, five]); ok("a good answer ends the pause and is reused", good[0][1] === 0 && good[1][0] === true, good);
+  const env = { "SB_GATE": { idFromName: () => "x", get: () => ({ fetch: async () => { throw new Error("no road"); } }) } }, r = await G.sbGate(env, { path: "x" }).catch((e) => ({ threw: String(e) })); ok("a queue that can not be reached gives an error answer", r.gate === "error" && /no road/.test(r.error), r); }
+/* LOCKED NOTE #225 (LOCKED #225): odd league names and odd values in the learning rows */
+{ const L = await import("../worker/league-trust.js"), src = text("worker/league-trust.js") + text("worker/edge-learn.js"); ok("a league called like a built-in word is a league", !/leagues = \{\}|counts = \{\}/.test(src)); }
+/* LOCKED NOTE #226 (LOCKED #226): a stored list of used games in the wrong shape starts empty */
+{ const src = quiet("rndLoad"), RND = { used: {}, codes: [] }; new Function("RND", "RND_KEY", "root", "BK_MAX", "bkClean", src + "; rndLoad();")(RND, "K", { localStorage: { getItem: () => JSON.stringify({ used: [1, 2], codes: [null, { code: "ABC" }] }) } }, 60, (c) => c); ok("used games are a list by name", !Array.isArray(RND.used) && RND.codes.length === 1, RND); }
+/* LOCKED NOTE #227 (LOCKED #227): a hole in the bookmaker's list does not stop the daily line reading */
+{ const L = await import("../tools/lines-core.mjs"); let r = null; try { r = L.packSporty({ data: { tournaments: [null, { events: [null, 3] }] } }, 1, Date.now()); } catch (e) { r = String(e); } ok("holes in the list are passed over", r && typeof r === "object", r); }
+/* LOCKED NOTE #228 (LOCKED #228): a yes/no value or a blank is not a number */
+{ const f = new Function("return " + (page.match(/function fin\(x\) \{ return \(typeof[^\n]*/) || ["null"])[0].replace(/^\s*/, ""))(); ok("only numbers are numbers", f(3) && f("3.5") && !f(true) && !f(" ") && !f([4]) && !f(null)); }
+/* a blank line is no line on the Auto Parlay list */
+{ const f = new Function(quiet("lineOf") + "; return lineOf;")(); ok("a blank or a yes/no value is shown as the pick says", f({ line: "", pick: "OVER 45.5" }) === "45.5" && f({ line: true, pick: "UNDER 7" }) === "7" && f({ line: 0, pick: "" }) === "0" && f({ line: "5.5" }) === "5.5"); }
 console.log("verified fixes: " + pass + " passed, " + fail + " failed"); process.exit(fail ? 1 : 0);
