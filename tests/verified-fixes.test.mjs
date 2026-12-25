@@ -36,4 +36,20 @@ const quiet = (name) => { const i = page.search(new RegExp("(?:async )?function 
 { const f = new Function("return " + (page.match(/function fin\(x\) \{ return \(typeof[^\n]*/) || ["null"])[0].replace(/^\s*/, ""))(); ok("only numbers are numbers", f(3) && f("3.5") && !f(true) && !f(" ") && !f([4]) && !f(null)); }
 /* a blank line is no line on the Auto Parlay list */
 { const f = new Function(quiet("lineOf") + "; return lineOf;")(); ok("a blank or a yes/no value is shown as the pick says", f({ line: "", pick: "OVER 45.5" }) === "45.5" && f({ line: true, pick: "UNDER 7" }) === "7" && f({ line: 0, pick: "" }) === "0" && f({ line: "5.5" }) === "5.5"); }
+/* what was put right on 25 December 2026: the winner market, two deleted pairs of leagues and the open faults of the audit */
+/* LOCKED NOTE #229 (LOCKED #229) */
+{ const gone = JSON.parse(page.match(/const TN_REMOVED_MARKETS = new Set\((\[[^\]]*\])\)/)[1]); ok("no winner market", gone.includes("mw") && gone.includes("fw") && !/const TN_MARKETS = \{[^\n]*\b(mw|fw|winner):/.test(page), gone); }
+/* LOCKED NOTE #230 (LOCKED #230) */
+{ const line = page.split("\n").find((l) => l.includes("codes are in Booked codes below")); ok("a split without a code does not point to codes", /\(okCodes \? " · codes are in Booked codes below" : ""\) \+ "<\/div>"/.test(line)); }
+/* LOCKED NOTE #231 (LOCKED #231) */
+{ ok("a number that nobody reads is not written", !/g\.nPlays = res\.n/.test(page)); }
+/* LOCKED NOTE #232 (LOCKED #232) */
+{ const a = page.indexOf('  var push = { on: false, err: "", checked: false }'), z = page.indexOf("window.appNotifyPanel = panel;", a), body = page.slice(page.indexOf("  function panel() {", a), z), els = {}, made = [];
+  const el = (k) => els[k] || (els[k] = { onclick: null, innerHTML: "", textContent: "", disabled: false }), doc = { getElementById: () => null, createElement: () => ({ setAttribute() {}, querySelector: el, querySelectorAll: () => [], remove() {}, set innerHTML(v) { made.push(v); }, get innerHTML() { return made[made.length - 1]; } }), body: { appendChild() {} } };
+  const box = new Function("document", "Notification", "let allowed = 'default'; " + page.slice(a, page.indexOf("\n", a)) + " const NAME = 'X', cfg = () => ({ settled: true, ap: true }), saveCfg = () => {}, perm = () => allowed, sendWatch = () => {}, show = async () => true, api = async () => ({ ok: true }); Notification.requestPermission = async () => { allowed = 'granted'; }; const ensurePush = async () => { push.on = true; push.checked = true; if (redraw) redraw(); return true; }; " + body + "; return panel;")(doc, {});
+  box(); const before = made[0]; await els["[data-go]"].onclick.call(els["[data-go]"]);
+  ok("the panel first offers to turn notifications on", /not asked yet/.test(before) && />Enable notifications</.test(before)); ok("after turning on it says so at once", /allowed/.test(els["[data-st]"].innerHTML) && /arrives with the app closed/.test(els["[data-st]"].innerHTML) && els["[data-go]"].textContent === "Send test from the server", els); }
+/* LOCKED NOTE #233 (LOCKED #233) */
+{ const move = new Function(quiet("waitAgain") + "; " + quiet("apToDay") + "; return apToDay;")(), g = { dayKey: "2026-12-25", status: "play", at: 5, best: { x: 1 }, alts: [1], err: "" }, same = Object.assign({}, g, { best: g.best });
+  ok("a game on the same day stays as it is", move(same, "2026-12-25") === false && same.status === "play" && same.best === g.best); ok("a game moved to another day waits there for a new prediction", move(g, "2026-12-26") === true && g.dayKey === "2026-12-26" && g.status === "pending" && g.best === null && g.alts.length === 0 && g.at === 0, g); }
 console.log("verified fixes: " + pass + " passed, " + fail + " failed"); process.exit(fail ? 1 : 0);

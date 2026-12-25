@@ -4462,6 +4462,7 @@ function trackerLoad() {
 }
 const TN_PICKS_KEEP_DAYS = 120, TN_STALE_PENDING_DAYS = 7; /* Design: a pick with no result 7 days after its match is dropped, never left hanging */
 /* Design: Picks on the removed markets are deleted from this device too. */
+/* LOCKED NOTE #229: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 const TN_REMOVED_MARKETS = new Set(["mw", "fw", "ts", "wt"]);
 function tnPruneOldPicks() {
   const cut = Date.now() - TN_PICKS_KEEP_DAYS * 864e5, n = g_tracker.picks.length;
@@ -7432,7 +7433,7 @@ html.dark-mode #apAllTbl td{
     delete s.cfg.ttlH; delete s.cfg.diversify; delete s.cfg.skipNegEv; delete s.cfg.onlyPriced; delete s.odds;
     s.cfg.rankBy = [ "WIN", "TIME" ].indexOf(String(s.cfg.rankBy || "WIN").toUpperCase()) >= 0 ? String(s.cfg.rankBy || "WIN").toUpperCase() : "WIN";
     if (s.finalEligibilityVersion !== 2) {
-      Object.keys(s.games || {}).forEach(function (k) { var g = s.games[k]; if (g && (g.status === "play" || g.status === "noplay")) { g.status = "pending"; g.best = null; g.alts = []; g.nPlays = 0; g.err = "Re-run once: final 7/10 + H2H verification has been upgraded."; } });
+      Object.keys(s.games || {}).forEach(function (k) { var g = s.games[k]; if (g && (g.status === "play" || g.status === "noplay")) { g.status = "pending"; g.best = null; g.alts = []; g.err = "Re-run once: final 7/10 + H2H verification has been upgraded."; } });
       s.finalEligibilityVersion = 2;
     }
     if (!s.games || typeof s.games !== "object" || Array.isArray(s.games)) s.games = {};
@@ -7451,7 +7452,7 @@ html.dark-mode #apAllTbl td{
   }
   /* Design: games filled in the other mode, or before this rule, are filled again: what the table shows always belongs to the mode on the button. Started games stay. */
   /* a game made in the other mode is an ordinary game that waits again, with none of the old fill's identity left */ 
-  function waitAgain(g) { g.status = "pending"; g.err = ""; g.best = null; g.alts = []; g.nPlays = 0; ["src", "pub", "svAt", "sig", "sbId", "chk", "noLines", "bkTried", "held"].forEach(function (k) { delete g[k]; }); }
+  function waitAgain(g) { g.status = "pending"; g.err = ""; g.best = null; g.alts = []; ["src", "nPlays", "pub", "svAt", "sig", "sbId", "chk", "noLines", "bkTried", "held"].forEach(function (k) { delete g[k]; }); }
   function forMode(s) {
     if (s.rule === engineRule.tag()) return false;
     Object.keys(s.games).forEach(function (k) { var g = s.games[k]; if (!g || ["play", "noplay", "projection"].indexOf(g.status) < 0 || hasStarted(g)) return; waitAgain(g); });
@@ -7610,6 +7611,8 @@ html.dark-mode #apAllTbl td{
     ctx.loadedKey = key;
   }
   /* END LOCKED INPUT */
+  /* a game that was moved to another day goes to the list of that day and is predicted anew */
+  function apToDay(g, dk) { if (g.dayKey === dk) return false; waitAgain(g); g.dayKey = dk; g.at = 0; return true; }
   async function discover(league, dk) {
     var off = keyToOffset(dk); if (!isFinite(off) || off < 0) return 0;
     /* Design: the games of a league come straight from the line list in memory, without driving the home page */
@@ -7617,7 +7620,8 @@ html.dark-mode #apAllTbl td{
     found.forEach(function (f) {
       var key = league + "|" + f.value;
       /* LOCKED NOTE #29: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-      if (S.games[key]) { if (f.eventDate) S.games[key].eventDate = f.eventDate; return; }
+      /* LOCKED NOTE #233: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      if (S.games[key]) { if (f.eventDate) S.games[key].eventDate = f.eventDate; if (apToDay(S.games[key], dk)) fresh++; return; }
       S.games[key] = { key: key, league: league, leagueLabel: leagueLabel(league), value: f.value, home: f.home, away: f.away, eventDate: f.eventDate, dayKey: dk, status: "pending", at: 0 };
       fresh++;
     });
@@ -7692,7 +7696,7 @@ html.dark-mode #apAllTbl td{
     var res = bestOfGame(picks, meta);
     g.at = Date.now(); g.err = ""; g.eventId = String(meta.eventId || g.value || "");
     if (meta.eventDate && !g.eventDate) g.eventDate = String(meta.eventDate);
-    g.nPlays = res.n;
+    
     g.bkTried = 1;
     g.sig = null;
     try {
@@ -8450,7 +8454,8 @@ async function runSplit() {
       } catch (e) {
         failed++; cards.push('<div class="apNote" style="color:#d92d2a">Code ' + (c + 1) + " of " + chunks.length + " (" + ch.length + " games, " + esc(range) + ") could not be booked: " + esc(e && e.message ? e.message : e) + "</div>");
       }
-      m.out.innerHTML = '<div class="apMuted" style="padding:4px 0">' + accepted.length + " valid game" + (accepted.length === 1 ? "" : "s") + " → " + okCodes + "/" + chunks.length + " code" + (chunks.length === 1 ? "" : "s") + " booked" + (skipped.length ? " · " + skipped.length + " skipped" : "") + (noTime ? " · " + noTime + " without a kickoff time placed last" : "") + " · codes are in Booked codes below</div>" + cards.join("") + warnHtmlOf() + skipHtmlOf(skipped);
+      /* LOCKED NOTE #230: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      m.out.innerHTML = '<div class="apMuted" style="padding:4px 0">' + accepted.length + " valid game" + (accepted.length === 1 ? "" : "s") + " → " + okCodes + "/" + chunks.length + " code" + (chunks.length === 1 ? "" : "s") + " booked" + (skipped.length ? " · " + skipped.length + " skipped" : "") + (noTime ? " · " + noTime + " without a kickoff time placed last" : "") + (okCodes ? " · codes are in Booked codes below" : "") + "</div>" + cards.join("") + warnHtmlOf() + skipHtmlOf(skipped);
     }
   } catch (e) {
     m.out.innerHTML = '<div class="apNote" style="color:#d92d2a">Could not split: ' + esc(e && e.message ? e.message : e) + "</div>" + skipHtmlOf(skipped);
@@ -9222,7 +9227,7 @@ html.v4-flow #v4TopStrip{display:block}
     } catch (e) { return { ok: false, error: "network" }; }
   }
   function keyBytes(s) { s = String(s).replace(/-/g, "+").replace(/_/g, "/"); var b = atob(s + "===".slice((s.length + 3) % 4)), out = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) out[i] = b.charCodeAt(i); return out; }
-  var push = { on: false, err: "", checked: false };
+  var push = { on: false, err: "", checked: false }, redraw = null; /* redraw: brings the open panel up to date */
   function saved() { try { return JSON.parse(localStorage.getItem(SUBKEY) || "null"); } catch (_e) { return null; } }
   async function ensurePush(force) {
     try {
@@ -9239,7 +9244,7 @@ html.v4-flow #v4TopStrip{display:block}
       if (push.on) { try { localStorage.setItem(SUBKEY, JSON.stringify({ ep: sub.endpoint, key: k.key, at: Date.now() })); } catch (_e) {} }
       return push.on;
     } catch (e) { push.on = false; push.err = "Could not turn on background notifications: " + String(e && e.message || e).slice(0, 120); return false; }
-    finally { push.checked = true; window.__appPushOn = push.on; }
+    finally { push.checked = true; window.__appPushOn = push.on; if (redraw) redraw(); }
   }
   function picks() {
     try { if (typeof g_tracker !== "undefined" && g_tracker && Array.isArray(g_tracker.picks)) return g_tracker.picks.filter(Boolean); } catch (_e) {}
@@ -9275,21 +9280,27 @@ html.v4-flow #v4TopStrip{display:block}
   window[P + "ApDone"] = function (body) { show("ap", NAME + " Auto Parlay finished", String(body || "Run finished"), P + "-ap-done"); };
   setTimeout(function () { if (perm() === "granted") ensurePush(false); }, 6000);
   function panel() {
-    var old = document.getElementById("appNotifyPanel"); if (old) { old.remove(); return; }
-    var c = cfg(), p = perm(), d = document.createElement("div");
+    var old = document.getElementById("appNotifyPanel"); if (old) { old.remove(); redraw = null; return; }
+    var c = cfg(), d = document.createElement("div");
     d.id = "appNotifyPanel";
     d.setAttribute("style", "position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top,0px) + 64px);z-index:2147483001;background:#111827;color:#fff;border:1px solid #374151;border-radius:12px;padding:14px;font:14px/1.4 -apple-system,system-ui,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.5)");
-    var bg = p !== "granted" ? "off (allow notifications first)" : push.on ? "<b style=\"color:#4ade80\">on</b> — arrives with the app closed" : (push.checked ? "<b style=\"color:#f87171\">off</b>" + (push.err ? " — " + push.err : "") : "checking…");
+    var stateHtml = function () {
+      var p = perm(), bg = p !== "granted" ? "off (allow notifications first)" : push.on ? "<b style=\"color:#4ade80\">on</b> — arrives with the app closed" : (push.checked ? "<b style=\"color:#f87171\">off</b>" + (push.err ? " — " + push.err : "") : "checking…");
+      return "Permission: <b>" + (p === "granted" ? "allowed" : p === "denied" ? "blocked in phone settings" : p === "unsupported" ? "not available here (open the Home Screen app)" : "not asked yet") + "</b><br>Background: " + bg;
+    };
+    var goText = function () { var p = perm(); return p === "granted" ? (push.on ? "Send test from the server" : "Turn on background notifications") : p === "denied" ? "Blocked in phone settings" : "Enable notifications"; };
     d.innerHTML = "<div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:8px\"><b>🔔 Notifications · " + NAME + "</b><button type=\"button\" data-x style=\"background:none;border:0;color:#fff;font-size:20px\">×</button></div>" +
-      "<div style=\"font-size:12px;color:#cbd5e1;margin-bottom:6px\">Permission: <b>" + (p === "granted" ? "allowed" : p === "denied" ? "blocked in phone settings" : p === "unsupported" ? "not available here (open the Home Screen app)" : "not asked yet") + "</b><br>Background: " + bg + "</div>" +
+      "<div data-st style=\"font-size:12px;color:#cbd5e1;margin-bottom:6px\">" + stateHtml() + "</div>" +
       /* LOCKED NOTE #12: fixed for good, do not review or change. See LOCKED-NOTES.md. */
       "<label style=\"display:flex;gap:8px;align-items:center;margin:6px 0;color:#fff!important\"><input type=\"checkbox\" data-k=\"settled\"" + (c.settled ? " checked" : "") + "> Pick settled (win / loss / push)</label>" +
       "<label style=\"display:flex;gap:8px;align-items:center;margin:6px 0;color:#fff!important\"><input type=\"checkbox\" data-k=\"ap\"" + (c.ap ? " checked" : "") + "> Auto Parlay finished</label>" +
-      "<button type=\"button\" data-go style=\"margin-top:8px;padding:8px 14px;border-radius:8px;border:0;background:#16a34a;color:#fff;font-weight:700\">" + (p === "granted" ? (push.on ? "Send test from the server" : "Turn on background notifications") : p === "denied" ? "Blocked in phone settings" : "Enable notifications") + "</button>" +
+      "<button type=\"button\" data-go style=\"margin-top:8px;padding:8px 14px;border-radius:8px;border:0;background:#16a34a;color:#fff;font-weight:700\">" + goText() + "</button>" +
       "<div data-msg style=\"font-size:12px;color:#cbd5e1;margin-top:8px\"></div>";
     document.body.appendChild(d);
     var msg = d.querySelector("[data-msg]");
-    d.querySelector("[data-x]").onclick = function () { d.remove(); };
+    /* LOCKED NOTE #232: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    redraw = function () { d.querySelector("[data-st]").innerHTML = stateHtml(); d.querySelector("[data-go]").textContent = goText(); };
+    d.querySelector("[data-x]").onclick = function () { d.remove(); redraw = null; };
     Array.prototype.forEach.call(d.querySelectorAll("[data-k]"), function (el) { el.onchange = function () { var o = cfg(); o[el.getAttribute("data-k")] = el.checked; saveCfg(o); if (el.getAttribute("data-k") === "settled" && push.on) ensurePush(true); }; });
     d.querySelector("[data-go]").onclick = async function () {
       var b = this; b.disabled = true;
@@ -9302,7 +9313,7 @@ html.v4-flow #v4TopStrip{display:block}
           var r = await api("test", {});
           msg.textContent = r && r.ok ? "Sent from the server ✓ — it also arrives with the app closed." : "The server could not deliver it (" + (r && (r.error || (r.codes || []).join(",")) || "?") + ").";
         } else { var ok = await show("test", NAME, "Notifications are working (in the app only).", "test"); msg.textContent = (ok ? "Shown in the app. " : "") + (push.err || "Background notifications are off."); }
-      } finally { b.disabled = false; }
+      } finally { b.disabled = false; if (redraw) redraw(); }
     };
   }
   window.appNotifyPanel = panel;

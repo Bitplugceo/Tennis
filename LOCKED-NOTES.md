@@ -1143,3 +1143,28 @@ Where: `tools/lines-core.mjs`
 Before: Auto Parlay took a blank or a list for the number 0. Found when the five engines were laid side by side: the audit had fixed it in a sister engine only.  
 Now: Only a number or a text with a number counts.  
 Where: `index.html`
+
+**#229 No winner market**  
+Before: The owner said on 25 December 2026: no winner market in any of the five engines. Baseball still predicted the winner of the game; ice hockey only named it in its list of allowed markets; the other three had none.  
+Now: No engine predicts, plays or books a market that is only on the winner. The handicap and Winner & Total stay. Winner picks of before that day keep their name and their result. Baseball still reads the bookmaker's chance on the winner, because its formula takes the expected margin from it.  
+Where: `index.html`
+
+**#230 "Codes are in Booked codes below" only when there is a code**  
+Before: After a split where every booking failed, the line still sent you to codes that did not exist.  
+Now: The words stand there only when at least one code was made. The same in all five engines.  
+Where: `index.html`
+
+**#231 Values that nobody reads are gone**  
+Before: Some values were written and never read (the number of plays of a game; in basketball also a reset command, a counter and a margin).  
+Now: They are gone. The same in all five engines.  
+Where: `index.html`
+
+**#232 The notification panel shows the real state**  
+Before: After turning notifications on, the panel still said "off" and the button still offered to turn them on, until it was closed and opened again.  
+Now: The two texts are written anew after every change. The same in all five engines.  
+Where: `index.html`
+
+**#233 A game moved to another day moves on the list too**  
+Before: A game that was moved to the next day stayed on the list of the old day with its old prediction and was missing on the new day.  
+Now: It goes to the list of its new day and is predicted anew. A new hour on the same day changes nothing else. The same in all five engines.  
+Where: `index.html`
