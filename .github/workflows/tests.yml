@@ -43,6 +43,9 @@ jobs:
           node tests/season-check.test.mjs
           node tests/owner-rules.test.mjs
           node tests/locked-notes.test.mjs
+          node tests/shared-same.test.mjs
+          node tests/verified-fixes.test.mjs
+          node tests/pin-full-phone.test.mjs
           node tests/workflows.test.mjs
           node tests/usage.test.mjs
           node tests/league-trust.test.mjs
@@ -54,6 +57,9 @@ jobs:
           node tests/app-light-open.test.mjs
           node tests/lock-rank.test.mjs
           node tests/proven-fixes.test.mjs
+          node tests/cross-engine-51-100.test.mjs
+          node tests/phase5-tn-f.test.mjs
+          node tests/phase5-locked-behaviour.test.mjs
       - name: Page test (headless Chromium)
         run: |
           npm i --no-save playwright@1
@@ -85,6 +91,7 @@ jobs:
           node tests/table-view.test.mjs
           node tests/same-look-page.test.mjs
           node tests/edge-lab-page.test.mjs
+          node tests/league-hold-page.test.mjs
           node tests/audit3.test.js
           node tests/lock-rank-page.test.mjs
           node tests/edge-learn-page.test.mjs

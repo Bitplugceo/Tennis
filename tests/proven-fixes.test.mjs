@@ -81,12 +81,13 @@ for (const [file, every, first] of [["shared/brain-watch.js", 30, 6000]]) { let 
   /* 166/176/177 */
   globalThis.fetch = async () => new Response("x", { status: 200, headers: { ETag: '"e1"' } });
   const mr = await W.fetch(new Request("https://x/app-mirror/x.constructor"), {}, ctx);
+  /* LOCKED NOTE #184: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   ok("166 inherited extension names are refused", mr.status === 404 || mr.status === 400, mr.status);
   m.clear(); m.set("tennis/v2/picks/2026-12-25.json", { b: "{corrupt", etag: "e1" });
   let threw = false; try { await SH.readRange(env, "picks", Date.parse("2026-12-25"), Date.parse("2026-12-25"), (r) => r.sig, () => 0); } catch (e) { threw = /store_corrupt/.test(e.message); }
   ok("177 a corrupt shard fails closed", threw);
   let threw2 = false; try { await ST.update(env, "picks/2026-12-25.json", { rows: {} }, (v) => { v.rows = { a: { sig: "a" } }; }); } catch (e) { threw2 = /store_corrupt/.test(e.message); }
-  ok("176/203 corrupt stored text is quarantined and never overwritten", threw2 && [...m.keys()].some((k) => k.includes(".corrupt-")) && m.get("tennis/v2/picks/2026-12-25.json").b === "{corrupt", [...m.keys()]);
+  ok("176/203 corrupt stored text is quarantined and never overwritten", threw2 && [...m.keys()].some((k) => k.startsWith("tennis/v2/unreadable/picks/")) && m.get("tennis/v2/picks/2026-12-25.json").b === "{corrupt", [...m.keys()]);
   m.clear();
 }
 console.log("proven fixes: " + pass + " passed, " + fail + " failed"); process.exit(fail ? 1 : 0);

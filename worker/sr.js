@@ -23,6 +23,7 @@ export async function srMatch(eventId, ttlSec) {
 export function srSets(m) {
   const per = (m && m.periods) || {}, sets = [];
   for (let i = 1; i <= 9; i++) { const st = per["p" + i], ok = st && String(st.home == null ? "" : st.home).trim() !== "" && String(st.away == null ? "" : st.away).trim() !== "" && Number.isInteger(Number(st.home)) && Number.isInteger(Number(st.away)) && Number(st.home) >= 0 && Number(st.away) >= 0;
+    /* LOCKED NOTE #158: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     if (!ok) return Object.keys(per).some((k) => /^p\d+$/.test(k) && Number(k.slice(1)) > i) ? [] : sets; sets.push([Number(st.home), Number(st.away)]); }
   return sets;
 }
@@ -41,7 +42,6 @@ export function srRowOf(m, eventId) {
   return Object.assign(row, { st: "Ended", ss: wa + ":" + wb });
 }
 
-/* LOCKED NOTE #183 (audit issue 165): fixed and closed, do not re-audit. */
 export const SR_NOT_STARTED = /not started|about to start|start delayed|postpon|^delayed$|^scheduled$/i;
 export const SR_IN_PLAY = /^(1st|2nd|3rd|4th|5th) set|^set \d|pause|interrupt|tiebreak|^started$|in progress|break/i;
 export function srLiveEvent(m, eventId) {

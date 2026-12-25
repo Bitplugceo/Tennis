@@ -15,13 +15,18 @@ async function pushLoad(env) {
   const o = await b.get(PUSH_STATE_KEY); if (!o) return def;
   const text = await o.text(); let j = null; try { j = JSON.parse(text); } catch (_e) {}
   Object.assign(def, j && typeof j === "object" ? j : {});
-  Object.defineProperty(def, "etag", { value: o.etag || "" }); return def;
+  Object.defineProperty(def, "etag", { value: o.etag || "" }); if (!j || typeof j !== "object") Object.defineProperty(def, "raw", { value: text }); return def;
 }
 /* LOCKED NOTE #7: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 async function pushChange(env, change) {
   const b = pushBucket(env);
   for (let i = 0; i < 6; i++) {
     let st; try { st = await pushLoad(env); } catch (e) { if (i < 5) continue; throw e; } change(st); if (!b) return st;
+    if (st.raw) { /* the bytes that can not be read are kept once, under a name made from them, before a new list takes their place */
+      let h = 5381; for (let c = 0; c < st.raw.length; c++) h = ((h << 5) + h + st.raw.charCodeAt(c)) >>> 0;
+      /* LOCKED NOTE #221: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      await b.put(PUSH_STATE_KEY + ":unreadable-" + h.toString(36), st.raw, { onlyIf: { etagDoesNotMatch: "*" } });
+    }
     if (await b.put(PUSH_STATE_KEY, JSON.stringify(st), { httpMetadata: { contentType: "application/json" }, onlyIf: st.etag ? { etagMatches: st.etag } : { etagDoesNotMatch: "*" } })) return st;
   }
   throw new Error("push_state_busy");

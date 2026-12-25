@@ -17,7 +17,7 @@ export function lockedFiles(dir = "") { return fs.readdirSync(path.join(root, di
 export function check() {
   const want = JSON.parse(fs.readFileSync(listPath, "utf8")), bad = []; let n = 0;
   for (const f of Object.keys(want)) { const got = read(f); for (const k of Object.keys(want[f])) { n++; if (got[k] !== want[f][k]) bad.push(f + ": " + k + (got[k] ? " was changed" : " or its lock note was removed")); } }
-  /* LOCKED NOTE #197 (audit issue 201): fixed and closed, do not re-audit. */
+  /* LOCKED NOTE #197: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   for (const f of lockedFiles()) for (const k of Object.keys(read(f))) if (!want[f] || !(k in want[f])) bad.push(f + ": " + k + " is locked but not in the list");
   return { n, bad };
 }

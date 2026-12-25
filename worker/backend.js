@@ -67,10 +67,9 @@ async function sportyRoute(sub, request, url, env, ctx, json) {
   }
   if (sub === "live") {
     const askedIds = [...new Set(String(url.searchParams.get("ids") || "").split(",").map((x) => x.trim()).filter(Boolean))];
-    /* LOCKED NOTE #187 (audit issue 175): fixed and closed, do not re-audit. */
+    /* LOCKED NOTE #187: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     const ids = askedIds.filter((x) => /^sr:match:\d{1,12}$/.test(x)).slice(0, 25), missing = askedIds.filter((x) => !ids.includes(x));
     const events = [];
-    /* LOCKED NOTE #185 (audit issue 167): fixed and closed, do not re-audit. */
     for (const id of ids) { const e = srLiveEvent(await srMatch(id, 30), id); if (e) events.push(e); else missing.push(id); }
     return sb({ tournaments: events.length ? [{ id: "sportradar", name: "in-play (Sportradar)", events }] : [] }, { source: "Sportradar match_info", at: Date.now(), asked: ids.length, missing });
   }
@@ -95,6 +94,7 @@ async function gismoRoute(path, ctx) {
   let res; try { res = await fetch(GISMO + path, { headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0", Referer: "https://www.sportybet.com/" } }); } catch (e) { return new Response(JSON.stringify({ doc: [{ event: "exception", data: { message: "fetch failed: " + String(e && e.message || e) } }] }), { status: 502, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } }); }
   const text = await res.text();
   const out = new Response(text, { status: res.status, headers: { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "max-age=" + ttl } });
+  /* LOCKED NOTE #185: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   let cacheable = false; if (res.ok) { try { const j = JSON.parse(text); cacheable = !!(j && Array.isArray(j.doc) && j.doc.length && !j.doc.some((d) => d && d.event === "exception")); } catch (_e) {} }
   if (cacheable) ctx && ctx.waitUntil ? ctx.waitUntil(cache.put(ck, out.clone())) : await cache.put(ck, out.clone());
   return out;
@@ -182,6 +182,7 @@ async function picksRoute(request, url, env, json) {
 }
 
 export const FAST_MAX_AGE = 6 * 3600e3, FAST_MAX_BYTES = 24000, FAST_MAX_ROWS = 400;
+/* LOCKED NOTE #190: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 export function fastValid(s) { return !!(s && typeof s === "object" && /^sr:match:\d+$/.test(String(s.id || "")) && Number(s.at) > 0 && Number(s.start) > 0 && typeof s.A === "string" && typeof s.B === "string" && s.inputs && typeof s.inputs === "object" && new TextEncoder().encode(JSON.stringify(s)).length <= FAST_MAX_BYTES); }
 export function fastPrune(rows, now) { Object.keys(rows).forEach((k) => { const r = rows[k]; if (!r || Number(r.start) <= now || now - Number(r.at) > FAST_MAX_AGE) delete rows[k]; }); const ks = Object.keys(rows); if (ks.length > FAST_MAX_ROWS) ks.sort((a, b) => rows[a].at - rows[b].at).slice(0, ks.length - FAST_MAX_ROWS).forEach((k) => delete rows[k]); return rows; }
 const fastKey = (id) => "fast/" + String(id).replace(/[^A-Za-z0-9:_-]/g, "_") + ".json";
@@ -247,6 +248,7 @@ export async function storeRows(env, tournaments) {
   for (const [d, rows] of byDay) {
     await update(env, "finals/" + d + ".json", () => ({ day: d, rows: {} }), (v) => {
       let changed = false; v.rows = v.rows || {};
+      /* LOCKED NOTE #179: fixed for good, do not review or change. See LOCKED-NOTES.md. */
       rows.forEach((r) => { const ex = v.rows[r.id]; if (ex && ex.st === r.st && ex.ss === r.ss && JSON.stringify(ex.g) === JSON.stringify(r.g) && ex.h === r.h && ex.a === r.a) return; if (isEnded(r)) fresh.push({ r, ex: ex || null }); v.rows[r.id] = r; changed = true; stored++; });
       if (!changed) return false; v.at = Date.now();
     });
@@ -534,7 +536,7 @@ export function cleanFatigue(f) {
 async function derived(env) { return (await getJson(env, "derived.json", null)).value; }
 
 const BODY_MAX_BYTES = 8 * 1024 * 1024;
-/* LOCKED NOTE #181 (audit issue 163): fixed and closed, do not re-audit. */
+/* LOCKED NOTE #181: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 async function cappedBody(request) { /* read no more than the cap: a body past it is refused while it arrives, not after it is all held */
   const reader = request.body && request.body.getReader ? request.body.getReader() : null; if (!reader) return request;
   const chunks = []; let total = 0;

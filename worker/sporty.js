@@ -54,7 +54,7 @@ export function cleanSelections(sels) {
     const s = sels[i]; if (!s || typeof s !== "object" || Array.isArray(s)) return { error: "invalid_selection_at_index_" + i };
     const field = (v) => typeof v === "string" ? v.trim() : typeof v === "number" && Number.isFinite(v) ? String(v) : null;
     let eventId = field(s.eventId); const marketId = field(s.marketId), outcomeId = field(s.outcomeId), specifier = s.specifier == null ? "" : field(s.specifier), productId = s.productId == null ? "" : field(s.productId);
-    /* LOCKED NOTE #208 (audit issue 241): fixed and closed, do not re-audit. */
+    /* LOCKED NOTE #208: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     if (eventId === null || marketId === null || outcomeId === null || specifier === null || productId === null) return { error: "selection_" + i + "_malformed" };
     if (!eventId || !marketId || !outcomeId) return { error: "selection_" + i + "_missing_required_field" };
     if (/^\d+$/.test(eventId)) eventId = "sr:match:" + eventId;
@@ -81,6 +81,7 @@ export async function bookSelections(env, selections) {
   if (!data) return { ok: false, status: 502, error: "upstream_not_json", upstreamStatus: r.status };
   const bizCode = data.bizCode != null ? Number(data.bizCode) : null, message = data.message != null ? String(data.message) : "";
   if (bizCode === 10000 && data.data && data.data.shareCode) return { ok: true, status: 200, bizCode, data: { shareCode: String(data.data.shareCode), shareURL: String(data.data.shareURL || data.data.shareUrl || "") } };
+  /* LOCKED NOTE #209: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   return { ok: false, status: r.status >= 200 && r.status < 300 && bizCode !== 10000 ? 422 : 502, error: message || "upstream_error", reason: bizCode === 10000 ? "missing_share_code" : bookReason(bizCode, message), bizCode, upstreamStatus: r.status };
 }
 

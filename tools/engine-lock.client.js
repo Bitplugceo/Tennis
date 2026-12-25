@@ -2,12 +2,12 @@
 (function () {
   var C = window.ENGINE_LOCK_CFG || {}, base = String(C.base || "").replace(/\/+$/, ""), KEY = C.key || "ENGINE_LOCK_TOKEN_V3";
   if (!base || typeof window.fetch !== "function" || window.__engineLock) return;
-  /* LOCKED NOTE #151 (audit issue 26): fixed and closed, do not re-audit. */
-  var nf = window.fetch, mode = "checking", mem = null, memLost = false, goneTok = {}, busy = false, retries = 0, HOLD_MS = 6e5;
-  function load() { if (memLost && mem) return mem; if (mem && Number(mem.exp) > Date.now() + 30000) return mem; try { var t = JSON.parse(localStorage.getItem(KEY) || "null"); return t && goneTok[String(t.token)] ? null : t; } catch (_e) { return null; } }
+  var nf = window.fetch, mode = "checking", mem = null, memLost = false, busy = false, retries = 0, HOLD_MS = 6e5;
+  function load() { if (memLost) return mem; if (mem && Number(mem.exp) > Date.now() + 30000) return mem; try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch (_e) { return null; } }
   function tok() { var t = load(); return t && t.token && Number(t.exp) > Date.now() + 30000 ? String(t.token) : ""; }
-  function save(t) { mem = t; if (t && t.token) delete goneTok[String(t.token)]; try { localStorage.setItem(KEY, JSON.stringify(t)); memLost = false; } catch (_e) { memLost = true; } }
-  function clearTok() { var t = load(); if (t && t.token) goneTok[String(t.token)] = 1; try { var u = JSON.parse(localStorage.getItem(KEY) || "null"); if (u && u.token) goneTok[String(u.token)] = 1; } catch (_e) {} mem = null; memLost = false; try { localStorage.removeItem(KEY); goneTok = {}; } catch (_e) { } }
+  function save(t) { mem = t; try { localStorage.setItem(KEY, JSON.stringify(t)); memLost = false; } catch (_e) { memLost = true; } }
+  /* LOCKED NOTE #151: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  function clearTok() { mem = null; try { localStorage.removeItem(KEY); memLost = false; } catch (_e) { memLost = true; } }
   /* the unlock another tab got in the meantime, or "" */
   /* LOCKED NOTE #16: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   function newer(used) { if (mem && String(mem.token) === used) mem = null; var t = tok(); return t && t !== used ? t : ""; }

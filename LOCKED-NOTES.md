@@ -746,12 +746,12 @@ Where: `shared/phone-room.js`
 
 **#149 Audit issue 10: A deleted value, including the unlock token, returns if the app closes quickly**  
 Before: A deleted value, including the unlock token, returns if the app closes quickly. Proven: stale 'TN_LOCK_TOKEN_V3' large-storage row was restored at start. Lock/cloud token keys are now NO_COPY in phone-room (never copied to large storage, stale copies deleted, never restored — including the lost-note rebuild); ordinary deleted keys are covered by the issue-6 stale-row deletion.  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: stale 'TN_LOCK_TOKEN_V3' large-storage row was restored at start. Lock/cloud token keys are now NO_COPY in phone-room (never copied to large storage, stale copies deleted, never restored — including the lost-note rebuild); ordinary deleted keys are covered by the issue-6 stale-row deletion.  
+Now: The unlock and the cloud key stay in the small storage. Only when the phone is full does the large storage hold one, and it gives it back only when the note names it. Every deletion is written in the note at once, so a deleted value does not come back when the app is closed quickly. The same shared file in ice hockey, American football, tennis and baseball.  
 Where: `shared/phone-room.js`
 
 **#150 Audit issue 12: An older successful request clears a fresh rate-limit cooldown**  
-Before: Present as described: 'fetchJson' cleared '__tnRate429Ms/__tnRate429Until' on any OK worker answer, including one sent before the 429. Fixed under Diana's locked-fix authorisation: 429 records '__tnRate429At'; an OK clears only if sent at/after it ('t0').  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Present as described: 'fetchJson' cleared '__tnRate429Ms/__tnRate429Until' on any OK worker answer, including one sent before the 429. Fixed under Diana's locked-fix authorisation: 429 records '__tnRate429At'; an OK clears only if sent at/after it ('t0').  
+Before: A good answer to a request sent before a "too many requests" refusal cleared the pause that the refusal had just set, so tennis went on asking too fast.  
+Now: A good answer ends the pause after a "too many requests" only when it was asked for after that refusal; an answer to an older request leaves the pause as it is.  
 Where: `tests/cross-engine-51-100.test.mjs`
 
 **#151 Audit issue 26: Lock storage fallback returns the stale value after a failed write or delete**  
@@ -892,12 +892,12 @@ Where: `shared/edge-lab.js`
 **#178 Audit issue 152: Slate plan uses a stale now and never re-checks tip-off before predicting**  
 Before: Slate plan uses a stale now and never re-checks tip-off before predicting (basketball audit issue 152, present in tennis).  
 Now: Fixed in tennis (Phase 5, local commit b21035a): 'tools/shadow-run.js' captured 'now' before 'tnPullSaved(true)' and ran the whole slate with no lead re-check; a match could slip inside the 30-minute lead while earlier matches ran. Now 'now' is taken after the pull and each match is skipped ("starts within 30 minutes") if it no longer starts >30 min ahead.  
-Where: `tests/proven-fixes.test.mjs`
+Where: `tools/shadow-run.js`
 
 **#179 Audit issue 154: BBLast10 store never applies a corrected score for an already-completed game**  
 Before: 'worker/backend.js' 'storeRows' only filed history for brand-new finals ('!ex && isEnded(r)') and the player-shard insert skipped an existing id, so a corrected final never reached player history.  
 Now: Fixed in tennis (Phase 5, local commit b21035a): 'worker/backend.js' 'storeRows' only filed history for brand-new finals ('!ex && isEnded(r)') and the player-shard insert skipped an existing id, so a corrected final never reached player history. Proven by storing 6-4 6-4 then corrected 6-4 4-6 6-3: history kept the old score.  
-Where: `tests/proven-fixes.test.mjs`
+Where: `worker/backend.js`
 
 **#180 Audit issue 158: A null history row aborts all remaining ledger validation**  
 Before: A null history row aborts all remaining ledger validation. Proven: 'tn-formula.js' 'share({params:null},[null,{gW:12,gL:6}],10)' threw 'Cannot read properties of null (reading 'gW')'. Null/non-finite rows are now filtered in 'share', the H2H map, 'serveSide', 'holdSide', fatigue 'load', and the surface/recency weight callbacks. Guard only — no formula constants changed, so no formula version bump.  
@@ -916,8 +916,8 @@ Where: `engine/tn-app-v2.js`
 
 **#183 Audit issue 165: A postponed match gets an immediate NOT PLAYED push and can never get its settled push**  
 Before: A postponed match gets an immediate NOT PLAYED push and can never get its settled push. Proven: 'settleFromRow' returned '{status:"void"}' for 'Postponed' and 'isTerminal' was true, so the pick voided at once and was never rechecked.  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: 'settleFromRow' returned '{status:"void"}' for 'Postponed' and 'isTerminal' was true, so the pick voided at once and was never rechecked. 'postpon' removed from the void regexes in 'worker/results.js', 'worker/sr.js' (now treated as not-started, carrying the new start time), and the client 'srFinal'/auto-settle paths in 'index.html'; the pick stays pending and settles …  
-Where: `worker/sr.js`
+Now: A postponed match is no longer void at once, in worker/results.js, worker/sr.js and the page: the pick stays open and is settled when the match is played.  
+Where: `worker/results.js`
 
 **#184 Audit issue 166: App-mirror extension allowlist accepts inherited Object names, and a malformed path crashes the handler**  
 Before: Malformed path already returned 400.  
@@ -932,7 +932,7 @@ Where: `worker/backend.js`
 **#186 Audit issue 174: Team matcher gives a passing score to a different team sharing only an abbreviation or city token**  
 Before: Team matcher gives a passing score to a different team sharing only an abbreviation or city token. Proven: 'nameScore("J. Smith","M. Smith")' was 1 (initials dropped) and 'nameScore("John Smith","James Smith")' was 0.5, which passes the ≥0.5 threshold in 'matchFixture'/'srPair'.  
 Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: 'nameScore("J. Smith","M. Smith")' was 1 (initials dropped) and 'nameScore("John Smith","James Smith")' was 0.5, which passes the ≥0.5 threshold in 'matchFixture'/'srPair'.  
-Where: `tests/proven-fixes.test.mjs`
+Where: `worker/cloudbet-map.js`
 
 **#187 Audit issue 175: Batch event route silently drops ids past 15 and invalid ids, reporting neither as missing**  
 Before: Batch event route silently drops ids past 15 and invalid ids, reporting neither as missing. Proven: '/sporty/live' with 30 valid ids + 'abc' answered 'asked:25' with no 'missing'. The route now names every dropped id (invalid, past the 25 cap, or no live event found) in 'missing', keeping the good ones. ('/tn/serve' silently slices to 40 too, but its caller sends at most 40; left as is.)  
@@ -941,18 +941,18 @@ Where: `worker/backend.js`
 
 **#188 Audit issue 176: Corrupt stored tracker state is silently replaced by the next legacy post, with no quarantine**  
 Before: Corrupt stored tracker state is silently replaced by the next legacy post, with no quarantine. Proven: with '{corrupt' stored in a picks shard, 'update' overwrote it and the corrupt text was gone. 'worker/store.js' 'getJson' now flags corrupt text and 'update' quarantines the raw bytes under '<key>.corrupt-<hash>' before overwriting. (Client tracker load already quarantined its local copy.)  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: with '{corrupt' stored in a picks shard, 'update' overwrote it and the corrupt text was gone. 'worker/store.js' 'getJson' now flags corrupt text and 'update' quarantines the raw bytes under '<key>.corrupt-<hash>' before overwriting. (Client tracker load already quarantined its local copy.)  
+Now: The bytes of a stored file that can not be read are kept once, under a name made from those bytes, so trying again adds no more copies. Then a file of saved picks is left untouched and the write is refused; every other file is built again by itself. The same in American football, tennis and baseball (their server files hold one day each; basketball and ice hockey refuse an empty write in their own way).  
 Where: `worker/store.js`
 
 **#189 Audit issue 177: tk3 GET splices stored text into the response unvalidated, so one corrupt value breaks the whole reply**  
 Before: No tk3; the equivalent was 'worker/shards.js' 'readRange' silently skipping a corrupt shard, so picks/ledger GETs returned ok with rows missing.  
 Now: Fixed in tennis (Phase 5, local commit b21035a): No tk3; the equivalent was 'worker/shards.js' 'readRange' silently skipping a corrupt shard, so picks/ledger GETs returned ok with rows missing. Proven before (returned '[]'); now a corrupt or wrongly-shaped shard throws 'store_corrupt:<key>' and the route fails closed instead of serving a partial ok.  
-Where: `tests/proven-fixes.test.mjs`
+Where: `worker/shards.js`
 
 **#190 Audit issue 178: tk3 delta size limit counts characters, not bytes, so multibyte bodies exceed it**  
 Before: tk3 delta size limit counts characters, not bytes, so multibyte bodies exceed it. Proven: a fast snapshot of 9,094 chars / 27,094 bytes passed the 24,000 "byte" cap. 'fastValid' in 'worker/backend.js' and the push POST body cap in 'worker/push.js' now measure UTF-8 bytes.  
 Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: a fast snapshot of 9,094 chars / 27,094 bytes passed the 24,000 "byte" cap. 'fastValid' in 'worker/backend.js' and the push POST body cap in 'worker/push.js' now measure UTF-8 bytes.  
-Where: `tests/proven-fixes.test.mjs`
+Where: `worker/backend.js`
 
 **#191 Audit issue 179: Tracker normaliser turns garbage pick entries into phantom picks and counts unknown statuses as settled**  
 Before: Tracker normaliser turns garbage pick entries into phantom picks and counts unknown statuses as settled (basketball audit issue 179, present in tennis).  
@@ -966,8 +966,8 @@ Where: `tests/match-open-page.test.mjs`
 
 **#193 Audit issue 192: SportyBet fixture flattening throws on one malformed tournament or event, losing the whole list**  
 Before: SportyBet fixture flattening throws on one malformed tournament or event, losing the whole list. Proven: 'buildSnapshot' threw on a null tournament, and 'srCompactDay' returned '[]' (losing a good match) when one category was null.  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: 'buildSnapshot' threw on a null tournament, and 'srCompactDay' returned '[]' (losing a good match) when one category was null. 'worker/sb-lines.js' 'buildSnapshot'/'rawEventCount' now skip non-object tournaments/events and non-array 'events' (counted as malformed); 'worker/cb-fallback.js' 'srCompactDay' guards per category/tournament/match; 'worker/backend.js' …  
-Where: `worker/results.js`
+Now: One broken category, tournament or match in a SportyBet or Sportradar list is passed over and counted, and the good matches beside it stay (worker/sb-lines.js, worker/cb-fallback.js, worker/results.js).  
+Where: `worker/sb-lines.js`
 
 **#194 Audit issue 193: Locked-notes guard checks only that a text snippet still exists, so locked fixes can be broken while the test stays green**  
 Before: Locked-notes guard checks only that a text snippet still exists, so locked fixes can be broken while the test stays green (basketball audit issue 193, present in tennis).  
@@ -991,7 +991,7 @@ Where: `tools/lock-inputs.mjs`
 
 **#198 Audit issue 203: Corrupt deleted-records list treated as empty and overwritten**  
 Before: Corrupt deleted-records list on the server is treated as empty and overwritten, resurrecting deleted learner records (basketball audit issue 203, present in tennis).  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Tennis analogue proven: corrupt picks shard in fake R2 was overwritten by 'worker/store.js' 'update()' with only the new row, losing deletion rows. Fix: 'getJson()' flags parse failure of an existing object as 'corrupt', 'update()' throws 'store_corrupt:<key>' instead of writing; read-only callers keep default behaviour. Proof now throws and leaves the object untouched.  
+Now: A saved-picks file on the server also holds the deleted rows. When it can not be read it is never written over: the write is refused and the file stays as it is, so deleted picks do not come back. The same in American football, tennis and baseball.  
 Where: `worker/store.js`
 
 **#199 Audit issue 208: Raid first step waited on past 6 seconds**  
@@ -1021,7 +1021,7 @@ Where: `shared/edge-lab.js`
 
 **#204 Audit issue 223: Backup/restore drops deletions/diagnostics/line memory despite "restores everything"**  
 Before: Backup/restore drops the backup's deletions, diagnostics and line memory despite "restores everything" (basketball audit issue 223, present in tennis).  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Wording fix only — judgement call: tennis backup intentionally holds picks only (page test expects exactly 'engine,exportedAt,fingerprint,kind,picks,version'), there are no tracker diagnostics/line-memory fields, and restore deliberately revives tombstoned backup picks by locked design.  
+Now: The backup file holds the picks and the deletions the server has not heard of yet. On restore a deletion counts only for a pick that is not on this phone now, so nothing that is shown is taken away, and the message tells how many picks were added, updated, already there and deleted. The same in American football, tennis and baseball.  
 Where: `shared/edge-lab.js`
 
 **#205 Audit issue 225: Picks CSV final_score holds market value**  
@@ -1056,17 +1056,17 @@ Where: `tools/locked-notes.mjs`
 
 **#211 Audit issue 249: The two injury report boxes are filled but can never be seen**  
 Before: The two injury report boxes are filled but can never be seen (basketball audit issue 249, present in tennis).  
-Now: Fixed in tennis (Phase 5, local commit b21035a): No injury boxes/functions in tennis, but 3 dead --injury-title CSS vars remained with 0 var() uses (proven by grep count); removed all 3, as basketball did  
+Now: Fixed in tennis (Phase 5, local commit b21035a): No injury boxes/functions in tennis, but 3 dead --injury-title CSS vars remained with 0 var() uses (proven by grep count); removed all 3, as basketball did.  
 Where: `tests/phase5-tn-f.test.mjs`
 
 **#212 Audit issue 259: The Predict button of Auto Parlay cannot open the league list**  
 Before: The Predict button of Auto Parlay cannot open the league list (basketball audit issue 259, present in tennis).  
-Now: Fixed in tennis (Phase 5, local commit b21035a): apStart disabled when no league chosen (render) yet click handler had unreachable openLeagues() branch (proven by source check); removed branch, as basketball did  
+Now: Fixed in tennis (Phase 5, local commit b21035a): apStart disabled when no league chosen (render) yet click handler had unreachable openLeagues() branch (proven by source check); removed branch, as basketball did.  
 Where: `tests/phase5-tn-f.test.mjs`
 
 **#213 Audit issue 266: Leftovers in the tests: prepared checks that check nothing, and unused values**  
 Before: Leftovers in the tests: prepared checks that check nothing, and unused values (basketball audit issue 266, present in tennis).  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Basketball test files absent; scan of tests/tools for single-occurrence declarations found one leftover: unused slope helper in tools/honest-core.mjs (1 occurrence); removed  
+Now: Fixed in tennis (Phase 5, local commit b21035a): Basketball test files absent; scan of tests/tools for single-occurrence declarations found one leftover: unused slope helper in tools/honest-core.mjs (1 occurrence); removed.  
 Where: `tools/honest-core.mjs`
 
 **#214 Audit issue 273: The settings report prints one way of counting under the name of another**  
@@ -1076,12 +1076,12 @@ Where: `tools/settings-core.mjs`
 
 **#215 Audit issue 278: The Military Raid log leaves out a step that is still running**  
 Before: The Military Raid log leaves out a step that is still running. Proven by execution: shared/raid.js finish() used function-scoped var open; first slow step ending during second cleared its flag, late=['a'] only. let open gives ['a','b']; changed var->let and rebuilt index.html  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Proven by execution: shared/raid.js finish() used function-scoped var open; first slow step ending during second cleared its flag, late=['a'] only. let open gives ['a','b']; changed var->let and rebuilt index.html  
+Now: Fixed in tennis (Phase 5, local commit b21035a): Proven by execution: shared/raid.js finish() used function-scoped var open; first slow step ending during second cleared its flag, late=['a'] only. let open gives ['a','b']; changed var->let and rebuilt index.html.  
 Where: `shared/raid.js`
 
 **#216 Audit issue 293: A market on hold still gives picks when the learner's records come in after the first look**  
 Before: g_tnTrust is null when the cache is absent or older than 6h until the tnLoadLeagueTrust fetch lands (starts 1.5s after load), and tnLeaguePausedWhy treated every league as unpaused, so a paused league could give real picks in that window. Proven with made-up data: trust null, ATP Doha pick 'Over 20.5' stood; with trust loaded and the league paused it was NO PLAY.  
-Now: Fixed: unknown trust is not 'unpaused'. While g_tnTrust/leagues have not loaded, tnLeaguePausedWhy holds every league as NO PLAY shadow (heldPick kept, so shadow settlement and recovery still work) with reason 'LEAGUE TRUST NOT LOADED YET', and kicks tnLoadLeagueTrust(false) at once. Once loaded, a paused league is NO PLAY and an unpaused league's pick stands. Same pattern exists in the other engines' PausedWhy functions; they need the same fix in their own locked-notes phase.  
+Now: While the learner's league records are not on the phone every league is held as NO PLAY, saved for the learner and watched in shadow. The records are asked for with a limit of 15 seconds and asked again after 30 seconds when they do not come; when they come, an open match that was held for that reason alone is predicted again at once. Loaded records work as before: a paused league is NO PLAY and is released as soon as its shadow picks do well.  
 Where: `engine/tn-app-v2.js`
 
 **#217 Audit issue 294: Eighteen checks in the tests stay green when the feature they name is broken**  
@@ -1093,3 +1093,23 @@ Where: `tests/phase5-locked-behaviour.test.mjs`
 Before: The header word PREDICTIONS (engineRelockBtn) locks the engine when clicked instead of opening predictions, which audits keep flagging as a mislabelled button.  
 Now: Design choice confirmed by the owner 2026-12-25 and already marked in the page ('Design: The header word PREDICTIONS is the lock button'): the PREDICTIONS button is the lock button on purpose. Do not flag, rename or rewire it.  
 Where: `index.html`
+
+**#219 A hold for missing league records ends the moment they arrive**  
+Before: The fix of issue 293 holds every pick as NO PLAY while the league records of the learner are not loaded. But a request without an answer was never cut off, the next try came only after 15 minutes, and a match that was held stayed NO PLAY until it was predicted again by hand. The background run held all its picks the same way.  
+Now: The request ends after 15 seconds and is asked again after 30 seconds, later more slowly. A prediction waits up to 8 seconds for the records, the background run up to a minute. When the records come, an open match that was held for that reason alone is predicted again at once, and Auto Parlay takes it up again. A league that is really paused stays NO PLAY, is watched in shadow, settled, and released as soon as it does well. The same rule in all five engines.  
+Where: `engine/tn-app-v2.js`
+
+**#220 A shared file has one text in all five engines**  
+Before: The audit fixes were made engine by engine, so files in shared/ with the same name no longer held the same text. Ice hockey still ran an old phone-room.js, and the backup in edge-lab.js worked differently in three engines.  
+Now: Every file in shared/ that more than one engine has holds the same text in each of them, with the best of the fixes. A test in every engine compares each file with one list, and the list is the same in all five. Changing a shared file means changing it, and the list, in all five.  
+Where: `tests/shared-same.test.mjs`
+
+**#221 The list of phones that can not be read is kept once**  
+Before: When the stored list of phones and picks for the notifications could not be read, the next change wrote a new list over it and the old bytes were gone.  
+Now: The bytes are kept once, under a name made from those bytes, before a new list takes their place, so trying again adds no more copies. The same in all five engines.  
+Where: `worker/push.js`
+
+**#222 A full phone keeps the unlock and the length of the PIN**  
+Before: The first fix of audit issue 10 kept the unlock out of the large storage altogether, and the length of the PIN with it, because its name begins the same way. On a phone whose storage is full both were lost, so the app asked for the PIN at every start and the button was needed each time.  
+Now: On a full phone the large storage holds both, and the next start has them. A deleted unlock stays deleted, also when the app is closed at once, and an old copy that the note does not name is thrown away. Basketball keeps its storage in the page itself and did not have this fault.  
+Where: `shared/phone-room.js`

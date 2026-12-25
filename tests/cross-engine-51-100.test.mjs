@@ -7,6 +7,7 @@ const HERE = new URL("../", import.meta.url), text = (f) => fs.readFileSync(new 
 /* 57: a slower older fetchJson must not overwrite the fresher answer in the cache */
 {
   const html = text("index.html");
+  /* LOCKED NOTE #157: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   const seg = html.slice(html.indexOf("const _cache = new Map();"), html.indexOf("/* END LOCKED INPUT */", html.indexOf("async function fetchJson")));
   let call = 0; const delays = [60, 5];
   const ctx = { console, AbortController, setTimeout, clearTimeout, window: {}, engineDebug() {}, g_fetchLog: [], AFDB: { log() {} },
@@ -24,6 +25,7 @@ const HERE = new URL("../", import.meta.url), text = (f) => fs.readFileSync(new 
   const ev = { eventId: "sr:match:9", status: 0, estimateStartTime: Date.now() + 9e7, homeTeamName: "", awayTeamName: "  ",
     sport: { category: { name: "ATP", tournament: { name: "ATP Doha Men Singles" } } },
     markets: [{ id: "189", specifier: "total=21.5", status: 0, outcomes: [{ id: "12", desc: "Over (21.5)", odds: 1.9, isActive: 1 }, { id: "13", desc: "Under (21.5)", odds: 1.9, isActive: 1 }] }] };
+  /* LOCKED NOTE #159: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   ok("90 no-name event skipped", compactSbEvent(ev, null).skip === "no name" && buildSnapshot([{ data: { tournaments: [{ events: [ev] }] } }], {}).events.length === 0);
   const named = Object.assign({}, ev, { homeTeamName: "A", awayTeamName: "B" });
   ok("90 named event kept", !!compactSbEvent(named, null).ev);
@@ -32,6 +34,7 @@ const HERE = new URL("../", import.meta.url), text = (f) => fs.readFileSync(new 
 /* 92: set scores do not shift when a middle set is missing or blank */
 {
   const { srSets, srRowOf } = await import("../worker/sr.js");
+  /* LOCKED NOTE #160: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   ok("92 missing p2 gives no sets, not shifted sets", JSON.stringify(srSets({ periods: { p1: { home: 6, away: 4 }, p3: { home: 6, away: 3 } } })) === "[]");
   ok("92 blank p2 gives no sets, not a 0-0 set", JSON.stringify(srSets({ periods: { p1: { home: 6, away: 4 }, p2: { home: "", away: "" }, p3: { home: 6, away: 3 } } })) === "[]");
   ok("92 whole sets kept in order", JSON.stringify(srSets({ periods: { p1: { home: 6, away: 4 }, p2: { home: 3, away: 6 }, p3: { home: 6, away: 3 } } })) === "[[6,4],[3,6],[6,3]]");
@@ -75,6 +78,7 @@ const HERE = new URL("../", import.meta.url), text = (f) => fs.readFileSync(new 
   ok("12 older OK leaves the 429 cooldown standing", ctx.window.__tnRate429Until > Date.now(), ctx.window.__tnRate429Until - Date.now());
   ctx.window.__tnRate429Until = Date.now() - 1; /* cooldown expires */
   await ctx.__f("https://x.workers.dev/c", "t", 0);
+  /* LOCKED NOTE #150: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   ok("12 fresh OK after the 429 clears the cooldown", ctx.window.__tnRate429Ms === 0 && ctx.window.__tnRate429Until === 0);
 }
 

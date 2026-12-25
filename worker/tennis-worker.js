@@ -45,7 +45,7 @@ async function cbGet(env, path, freshMs) {
   }
   if (!res.ok) return (await staleOf(hit, path)) || { error: "cloudbet_http_" + res.status, detail: String(text || "").slice(0, 200) };
   let body; try { body = JSON.parse(text); } catch (_e) { return (await staleOf(hit, path)) || { error: "cloudbet_not_json" }; }
-  /* LOCKED NOTE #207 (audit issue 232): fixed and closed, do not re-audit. */
+  /* LOCKED NOTE #207: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   if (!cbShapeOk(path, body)) return (await staleOf(hit, path)) || { error: "cloudbet_unexpected_shape" };
   await cache.put(ck, new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", "X-At": String(Date.now()), "Cache-Control": "max-age=1800" } }));
   return { body, cached: false, ageMs: 0 };

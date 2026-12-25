@@ -13,6 +13,7 @@ const today = Object.assign({}, ev, { estimateStartTime: Date.now() + Math.min(3
 const SNAP = L.buildSnapshot([{ bizCode: 10000, data: { totalNum: 1, tournaments: [{ events: [today] }] } }], { pages: 1, totalNum: 1 });
 let calls = [], snapDelay = 0;
 const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+await page.addInitScript(() => { try { if (!localStorage.getItem("TN_LEAGUE_TRUST_V1")) localStorage.setItem("TN_LEAGUE_TRUST_V1", JSON.stringify({ ok: true, leagues: {}, fetchedAt: Date.now() })); } catch (_e) {} }); /* the league records are there, as on a phone that has asked the learner; without them every pick is held (tests/league-hold-page.test.mjs) */
 const errors = []; page.on("pageerror", (e) => errors.push(String(e)));
 const json = (r, b, status = 200) => r.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(b) });
 await page.route("**/*", async (r) => {

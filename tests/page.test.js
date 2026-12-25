@@ -34,6 +34,7 @@ process.env.TZ = "Africa/Lagos"; /* the app counts its days on Lagos time, so th
   SNAP.events.push(Object.assign({}, SNAP.events[0], { id: "sr:match:900", cat: "ITF", tn: "ITF M15 Antalya", tid: "sr:tournament:9", h: "Itf, One", a: "Itf, Two" }));
   globalThis.__books = []; let bookReply = null;
   const browser = await chromium.launch(); const page = await browser.newPage(); await page.exposeFunction("__lockOnPage", (v) => { globalThis.__lockOn = !!v; });
+  await page.addInitScript(() => { try { if (!localStorage.getItem("TN_LEAGUE_TRUST_V1")) localStorage.setItem("TN_LEAGUE_TRUST_V1", JSON.stringify({ ok: true, leagues: {}, fetchedAt: Date.now() })); } catch (_e) {} }); /* the league records are there, as on a phone that has asked the learner; without them every pick is held (tests/league-hold-page.test.mjs) */
   const errors = []; page.on("pageerror", (e) => errors.push(String(e)));
   await page.route("**/*", (r) => { const u = r.request().url();
     if (u.startsWith("file:")) return r.continue();

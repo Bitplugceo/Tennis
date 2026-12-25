@@ -141,10 +141,11 @@ function tnV2Evaluate(M, inputs, conf, calib) {
     Object.assign(row, { side, pSide: pm, diff: best.diff, push: r.model.push, pRaw: pm });
     row.edge = ab ? (sideIdx === 0 ? 1 : -1) * ((m.k === "sh" ? TNEngine.meanOf(M.SM) : m.k === "fh" ? TNEngine.meanOf(M.FM) : TNEngine.meanOf(M.M)) + inp.line) : r.projection - inp.line;
     /* a handicap line further from the predicted margin than any real margin can reach is a data error, not a confident play */
+    /* LOCKED NOTE #175: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     const hcpBound = { gh: 20, sh: 4, fh: 7 }[m.k];
     if (hcpBound && Math.abs(row.edge) > hcpBound) { row.pick = "NO PLAY"; row.grade = ""; row.reason = "Handicap " + inp.line + " is more than " + hcpBound + " away from the predicted margin: the line is taken for a data error."; return row; }
     const verdict = [], need = tnMinEdgeFor(g_tnEvalLeague, m.k); row.minEdge = need;
-    /* LOCKED NOTE #195 (audit issue 199): fixed and closed, do not re-audit. */
+    /* LOCKED NOTE #195: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     if (best.diff < need) verdict.push(tnEdgeBelow(best.diff, need));
     if (conf.level === "Very low" || conf.level === "Low") verdict.push(`${conf.level.toLowerCase()} confidence`);
     if (inp.meta && inp.meta.verified === false) verdict.push("line not yet verified");
@@ -206,6 +207,7 @@ function tnV2HalfRows(rows, M, inputs, conf, calib) {
    under TN_SAVED_MAX_AGE_MS old, and the match has not started. */
 const TN_SAVED_KEY = "TN_SAVED_PRED_V1", TN_SAVED_MAX_AGE_MS = 6 * 3600e3, TN_SAVED_PULL_MS = 10 * 60e3;
 let g_tnSaved = null, g_tnSavedPullAt = 0;
+/* LOCKED NOTE #196: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 function tnSavedMap() { if (!g_tnSaved) { try { const v = JSON.parse(localStorage.getItem(TN_SAVED_KEY) || "{}"); g_tnSaved = v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch (_e) { g_tnSaved = {}; } } return g_tnSaved; }
 function tnSavedPut(list) {
   const m = tnSavedMap(), now = Date.now(); let n = 0;
@@ -299,23 +301,49 @@ function tnApplyPredMode(rows) {
 }
 /* Design: A paused league is still predicted and still learnt from, so it can earn its way back. */
 const TN_TRUST_KEY = "TN_LEAGUE_TRUST_V1";
+/* LOCKED NOTE #176: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 const tnCleanEntries = (o) => { const out = {}; if (o && typeof o === "object" && !Array.isArray(o)) Object.keys(o).forEach((k) => { if (o[k] && typeof o[k] === "object" && !Array.isArray(o[k])) out[k] = o[k]; }); return out; };
-let g_tnTrust = (() => { try { const v = JSON.parse(localStorage.getItem(TN_TRUST_KEY) || "null"); if (v && v.leagues) v.leagues = tnCleanEntries(v.leagues); return v && v.leagues && Date.now() - Number(v.fetchedAt || 0) < 6 * 3600e3 ? v : null; } catch (_e) { return null; } })(), g_tnTrustAt = 0;
-async function tnLoadLeagueTrust(force) {
-  if (!force && Date.now() - g_tnTrustAt < 15 * 60e3) return g_tnTrust;
+let g_tnTrust = (() => { try { const v = JSON.parse(localStorage.getItem(TN_TRUST_KEY) || "null"); if (v && v.leagues) v.leagues = tnCleanEntries(v.leagues); return v && v.leagues && Date.now() - Number(v.fetchedAt || 0) < 6 * 3600e3 ? v : null; } catch (_e) { return null; } })();
+let g_tnTrustAt = 0, g_tnTrustP = null, g_tnTrustTries = 0, g_tnTrustT = null;
+const tnTrustKnown = () => !!(g_tnTrust && g_tnTrust.leagues && typeof g_tnTrust.leagues === "object" && !Array.isArray(g_tnTrust.leagues));
+/* Design: while the league records are missing every pick is held as NO PLAY, so they are asked for again after half a minute, not after a quarter of an hour, and what was held is predicted again as soon as they are there. */
+function tnLoadLeagueTrust(force) {
+  if (g_tnTrustP) return g_tnTrustP;
+  if (!force && Date.now() - g_tnTrustAt < 15 * 60000) return Promise.resolve(g_tnTrust);
   g_tnTrustAt = Date.now();
-  try {
-    const r = await fetch(TN_WORKER_URL + "/tn/league-trust", { cache: "no-store" }); const j = await r.json();
-    if (j && j.ok && j.leagues) { j.leagues = tnCleanEntries(j.leagues); g_tnTrust = Object.assign({}, j, { fetchedAt: Date.now() }); try { localStorage.setItem(TN_TRUST_KEY, JSON.stringify(g_tnTrust)); } catch (_s) {} }
-  } catch (_e) {}
-  return g_tnTrust;
+  g_tnTrustP = (async () => {
+    let came = false;
+    try {
+      const ask = fetch(TN_WORKER_URL + "/tn/league-trust", { cache: "no-store" }).then((r) => r.json());
+      /* LOCKED NOTE #219: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      const j = await (typeof setTimeout === "function" ? Promise.race([ask, new Promise((_r, no) => setTimeout(() => no(new Error("the league records did not answer in time")), 15000))]) : ask);
+      if (j && j.ok && j.leagues && typeof j.leagues === "object" && !Array.isArray(j.leagues)) { j.leagues = tnCleanEntries(j.leagues); g_tnTrust = Object.assign({}, j, { fetchedAt: Date.now() }); try { localStorage.setItem(TN_TRUST_KEY, JSON.stringify(g_tnTrust)); } catch (_s) {} came = true; }
+    } catch (e) { }
+    g_tnTrustP = null;
+    if (g_tnTrustT) { clearTimeout(g_tnTrustT); g_tnTrustT = null; }
+    if (!tnTrustKnown()) {
+      const wait = Math.min(300000, 30000 * Math.pow(2, Math.min(4, g_tnTrustTries++))); g_tnTrustAt = Date.now() - 15 * 60000 + 30000;
+      if (typeof setTimeout === "function") g_tnTrustT = setTimeout(() => { g_tnTrustT = null; tnLoadLeagueTrust(true); }, wait);
+    } else { g_tnTrustTries = 0; if (came) tnTrustCame(); }
+    return g_tnTrust;
+  })();
+  return g_tnTrustP;
+}
+/* a prediction waits a moment for the records instead of being held for want of them */
+function tnTrustReady(ms) { return tnTrustKnown() ? Promise.resolve(true) : Promise.race([tnLoadLeagueTrust(false).then(tnTrustKnown), new Promise((res) => setTimeout(() => res(tnTrustKnown()), ms || 8000))]); }
+/* held for want of the records, or for a pause that is over: true for the text of a reason that no longer holds */
+function tnHoldOver(text, league) { return tnTrustKnown() && (/LEAGUE TRUST NOT LOADED/.test(text) || /LEAGUE PAUSED by the learner/.test(text) && !tnLeaguePausedWhy(league)); }
+function tnTrustCame() {
+  try { document.dispatchEvent(new CustomEvent("league-trust")); } catch (_e) {}
+  try { const h = window.__tnHeld; if (h && h.f && h.f === AppState.fixture && !window.TN_SHADOW && tnHoldOver(h.why, h.lg)) { window.__tnHeld = null; runEngine(); } } catch (_e) {}
 }
 function tnLeaguePausedWhy(name) {
   /* LOCKED NOTE #216: unknown trust is not "unpaused" (audit issue 293):
      until the learner's records have loaded (no cache, or cache older than 6h), every
      league is held as NO PLAY shadow, so a paused league can never leak a real pick
      in the window before the fetch lands. */
-  if (!g_tnTrust || !g_tnTrust.leagues) { tnLoadLeagueTrust(false); return "LEAGUE TRUST NOT LOADED YET: picks are held as NO PLAY (shadow) until the learner's league records arrive, so a paused league cannot give a real pick before they load."; }
+  /* LOCKED NOTE #216: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (!tnTrustKnown()) { tnLoadLeagueTrust(false); return "LEAGUE TRUST NOT LOADED YET: picks are held as NO PLAY (shadow) until the learner's league records arrive, so a paused league cannot give a real pick before they load."; }
   const l = g_tnTrust.leagues[name];
   if (!l || l.state !== "paused") return "";
   return "LEAGUE PAUSED by the learner: " + l.wins + "/" + l.plays + " (" + Math.round((l.hit || 0) * 100) + "% vs " + Math.round((l.be || 0) * 100) + "% needed), " + l.score + " points. Shadow since pause: " + (l.sincePlays || 0) + " plays, " + (l.sinceScore || 0) + " points.";
@@ -338,7 +366,6 @@ function tnLeagueTrustHtml(row, muted) {
 if (typeof document !== "undefined") setTimeout(() => { tnLoadLeagueTrust(true); setInterval(() => { if (!document.hidden) tnLoadLeagueTrust(false); }, 20 * 60e3); }, 1500);
 /* Design: The minimum edge is learnt per league and market from 120 settled games, never pooled. */
 const TN_MIN_EDGE_KEY = "TN_MIN_EDGE_V1";
-/* LOCKED NOTE #176 (audit issue 146): fixed and closed, do not re-audit. */
 const tnCleanMinEdge = (o) => { const out = {}; Object.keys(tnCleanEntries(o)).forEach((lg) => { out[lg] = tnCleanEntries(o[lg]); }); return out; };
 let g_tnMinEdge = (() => { try { const v = JSON.parse(localStorage.getItem(TN_MIN_EDGE_KEY) || "null"); if (v && v.minEdge) v.minEdge = tnCleanMinEdge(v.minEdge); return v && v.minEdge && Date.now() - Number(v.fetchedAt || 0) < 24 * 3600e3 ? v : null; } catch (_e) { return null; } })(), g_tnMinEdgeAt = 0;
 let g_tnEvalLeague = "";
@@ -419,6 +446,7 @@ function tnV2RunEngine() {
   window.__tnLastModel = { league: lg.name, bo, model, C };
   rows.forEach((r) => { r.model = model; });
   tnV2ApplyRules(rows, rowsMain, lg);
+  { const h = rows.find((r) => /^LEAGUE (TRUST NOT LOADED|PAUSED)/.test(String(r.reason || ""))); window.__tnHeld = h && AppState.fixture ? { f: AppState.fixture, lg: lg.name, why: String(h.reason) } : null; }
   /* the learners judge the pick that is shown, not the row before the half point and the honest chance */
   rowsMain.forEach((r) => { const q = rows.find((x) => x.marketKey === r.marketKey); if (q && q !== r) r.playedAs = q; });
   /* Design: A market SportyBet does not offer for the match is not predicted or shown. */
@@ -499,7 +527,7 @@ function tnV2Explain(p, m) {
   const ul = document.createElement("ul"); ul.className = "why-pick-list";
   const isNo = p.pick === "NO PLAY", more = [], q = p.h2hQ, A = AppState.nameA || "Player A", B = AppState.nameB || "Player B";
   const pr = isFiniteVal(p.eval && p.eval.projection) ? Number(p.eval.projection) : NaNv, ed = isFiniteVal(p.edge) ? Number(p.edge) : NaNv, ab = p.marketKey === "gh" || p.marketKey === "sh" || p.marketKey === "fh", ln = isFiniteVal(p.line) ? Number(p.line) : NaNv;
-  /* LOCKED NOTE #161 (audit issue 98): fixed and closed, do not re-audit. */
+  /* LOCKED NOTE #161: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   const need = isFiniteVal(p.minEdge) ? Number(p.minEdge) : TN_V2.minEdge;
   if (!window.TN_SHADOW && AppState.fixture && AppState.fixture.eventId) { let l1 = ""; try { l1 = tnOnePick.boxLine(p, [AppState.fixture.eventId]); } catch (_ln) {} if (l1) more.push(l1); }
   const facts = TableView.why({ lockWhy: p.isLock && !isNo ? p.lockWhy : "", grade: isNo ? "" : p.grade || "—", noPlay: p.reason, chance: p.pSide,
@@ -574,7 +602,7 @@ function tnV2Actual(mk, r) {
 }
 function tnV2Grade(p, actual) {
   if (!p || !TN_V2_KEYS.has(p.marketKey)) return null;
-  /* LOCKED NOTE #182 (audit issue 164): fixed and closed, do not re-audit. */
+  /* LOCKED NOTE #182: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   if (actual == null || actual === "" || typeof actual === "boolean" || !Number.isFinite(Number(actual))) return null;
   const a = Number(actual);
   if (p.side === "OVER" || p.side === "UNDER") return Math.abs(a - p.line) < 1e-9 ? "push" : (a > p.line) === (p.side === "OVER") ? "win" : "loss";
@@ -584,9 +612,8 @@ function tnV2Grade(p, actual) {
 const TN_V2_LEDGER_KEY = "TN_V2_LEDGER";
 function tnV2LedgerLoad() { try { return tnV2LedgerKeep(JSON.parse(localStorage.getItem(TN_V2_LEDGER_KEY) || "[]") || []); } catch (_e) { return []; } }
 function tnV2LedgerKeep(L) {
-  /* LOCKED NOTE #191 (audit issue 179): fixed and closed, do not re-audit. */
-  /* LOCKED NOTE #196 (audit issue 200): fixed and closed, do not re-audit. */
   const keep = (q) => q && typeof q === "object" && TN_V2_KEYS.has(q.k);
+  /* LOCKED NOTE #191: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   const rows = (Array.isArray(L) ? L : []).filter((r) => r && typeof r === "object" && !Array.isArray(r) && typeof r.eventId === "string" && r.eventId && Number.isFinite(Number(r.start)) && Array.isArray(r.markets));
   rows.forEach((r) => { r.markets = r.markets.filter(keep); if (!r.windows || typeof r.windows !== "object" || Array.isArray(r.windows)) delete r.windows; else Object.keys(r.windows).forEach((w) => { if (Array.isArray(r.windows[w])) r.windows[w] = r.windows[w].filter(keep); else delete r.windows[w]; }); });
   return rows;
@@ -776,7 +803,7 @@ if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeo
   setInterval(() => { if (!document.hidden) tnV2LedgerSettle().catch(() => {}); }, 5 * 60000);
 }
 
-/* LOCKED NOTE #173 (audit issue 139): fixed and closed, do not re-audit. */
+/* LOCKED NOTE #173: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 const TN_V2_LABEL = Object.assign(Object.create(null), Object.fromEntries(TN_V2_MARKETS.map((m) => [m.k, m.label.replace(/ \(A line\)$/, "")])));
 const tnV2Esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tnV2Dash = (v, f) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? "—" : f(Number(v)));

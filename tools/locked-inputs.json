@@ -29,16 +29,16 @@
   "tnV2FetchLines": "2beae330688ad9f8215a"
  },
  "worker/sr.js": {
-  "whole file": "8e72799c20af69768d79"
+  "whole file": "0357aba5299f659062cd"
  },
  "worker/sb-lines.js": {
-  "whole file": "95075d289608c4cac862"
+  "whole file": "db160f74a2303816d468"
  },
  "worker/cb-fallback.js": {
   "whole file": "281ba1093427c550b220"
  },
  "worker/cloudbet-map.js": {
-  "whole file": "380ff0d1117eca63c94c"
+  "whole file": "c77331f335220021fced"
  },
  "worker/serve.js": {
   "whole file": "e622974dc77c7f8568a8"

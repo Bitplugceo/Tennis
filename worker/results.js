@@ -15,7 +15,6 @@ export function genderOf(cat, tour) {
 }
 
 export function compactEvent(e, t) {
-  /* LOCKED NOTE #193 (audit issue 192): fixed and closed, do not re-audit. */
   e = e && typeof e === "object" ? e : {}; const c = (e && e.sport && e.sport.category) || {}; const tour = c.tournament || {};
   const cat = String(c.name || (t && t.categoryName) || ""), tn = String(tour.name || (t && t.name) || "");
   return {
@@ -27,6 +26,7 @@ export function compactEvent(e, t) {
 }
 
 export const isEnded = (row) => row && row.st === "Ended";
+/* LOCKED NOTE #183: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 export const isVoidStatus = (st) => /cancel|walkover|forfeit|no contest|abandon/i.test(String(st || ""));
 export const isRetiredStatus = (st) => /retired|defaulted/i.test(String(st || ""));
 export const isTerminal = (row) => row && (isEnded(row) || isVoidStatus(row.st) || isRetiredStatus(row.st));

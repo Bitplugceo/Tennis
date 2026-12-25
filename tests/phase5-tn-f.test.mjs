@@ -10,12 +10,14 @@ const settings = fs.readFileSync(new URL("../tools/settings-core.mjs", import.me
 const honest = fs.readFileSync(new URL("../tools/honest-core.mjs", import.meta.url), "utf8");
 
 /* 249: no injury-box colour left behind (there are no injury boxes in tennis) */
+/* LOCKED NOTE #211: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 ok("249 no --injury-title anywhere", !html.includes("--injury-title") && !/injuryBox|injury-box/.test(html));
 
 /* 259: Predict is disabled with no league chosen, so its click has no league-list branch */
 {
   const at = html.indexOf('$("apStart").addEventListener("click"');
   const seg = html.slice(at, html.indexOf('$("apPause")', at));
+  /* LOCKED NOTE #212: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   ok("259 Predict click has no unreachable openLeagues branch", at >= 0 && !seg.includes("openLeagues"), seg.slice(0, 200));
   ok("259 Predict still disabled with no league", html.includes('$("apStart").disabled = running || !S.cfg.leagues.length'));
 }

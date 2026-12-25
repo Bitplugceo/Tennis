@@ -6,7 +6,6 @@
 (function (root, make) { var d = make(root); if (typeof module === "object" && module.exports) module.exports = d; root.DataQuality = d; })(typeof window !== "undefined" ? window : globalThis, function (root) {
   "use strict";
   var low = function (v) { return String(v == null ? "" : v).toLowerCase(); }, TIERS = { full: 2, thin: 1, insufficient: 0 };
-  /* LOCKED NOTE #145 (audit issue 4): fixed and closed, do not re-audit. */
   function make(tier, met) { tier = low(tier); return Object.prototype.hasOwnProperty.call(TIERS, tier) ? [tier, met ? 1 : 0] : null; }
   /* from the number of recent games of the side with fewer of them */
   function count(games, met, full) { return make(games >= (full || 8) ? "full" : games >= 5 ? "thin" : "insufficient", met); }

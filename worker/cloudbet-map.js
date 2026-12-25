@@ -125,6 +125,7 @@ export function nameScore(a, b) {
   const leftB = B.filter((_u, j) => !used.has(j));
   const score = inter / Math.max(A.length, B.length);
   /* a shared surname with a different first name (or initial) on each side is another player, not a match */
+  /* LOCKED NOTE #186: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   return leftA.length && leftB.length ? Math.min(score, 0.49) : score;
 }
 export function matchFixture(events, home, away, startMs) {

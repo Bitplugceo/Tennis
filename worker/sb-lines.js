@@ -109,6 +109,7 @@ export function buildSnapshot(pages, meta) {
   const events = new Map(), skipped = { itf: 0, doubles: 0, simulated: 0, "not pre-match": 0, "no id": 0, "no name": 0 }, issues = [];
   (pages || []).forEach((body) => {
     const d = body && body.data; const tours = Array.isArray(d) ? d : (d && Array.isArray(d.tournaments) ? d.tournaments : []);
+    /* LOCKED NOTE #193: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     tours.forEach((t) => { if (!t || !Array.isArray(t.events)) { skipped["malformed event"] = (skipped["malformed event"] || 0) + 1; return; } t.events.forEach((e) => { let r; try { r = e && typeof e === "object" ? compactSbEvent(e, t) : { skip: "malformed event" }; } catch (_e) { r = { skip: "malformed event" }; } if (r.skip) { skipped[r.skip] = (skipped[r.skip] || 0) + 1; return; } events.set(r.ev.eventId, r.ev); r.ev.issues.forEach((x) => issues.push(r.ev.eventId + ": " + x)); }); });
   });
   const list = [...events.values()].sort((x, y) => x.start - y.start).map(packEvent);

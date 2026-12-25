@@ -13,9 +13,10 @@
   var set = P.setItem, get = P.getItem, rem = P.removeItem, clr = P.clear, has = Object.prototype.hasOwnProperty, AGAIN_MS = 15000;
   /* over: values that stand in the large storage only, at: when each was written; todo: keys to write or delete there; fresh: keys written or removed since the start */
   /* safe: values that the large storage has confirmed, by their time */
-  var over = {}, at = {}, todo = {}, fresh = {}, safe = {}, dbP = null, timer = null, tries = 0, flushing = null,
-      /* the unlock and the cloud key are never copied to the large storage, so deleting one can not be undone by an old copy */
-      NO_COPY = /(LOCK_TOKEN|CLOUD_TOKEN|engineUnlock)/, hold = false, st = { ready: false, full: 0, room: 0, waited: false, error: "" };
+  var over = {}, at = {}, todo = {}, fresh = {}, safe = {}, dbP = null, timer = null, tries = 0, flushP = null, sent = {}, wiped = false, hold = false,
+      /* the unlock and the cloud key: the large storage holds one only while the small one has no room for it, and gives it back only when the note names it, so deleting one can not be undone by an old copy.
+         The length of the PIN (…_LEN) is no key. Never keeping them there made a full phone ask for the PIN at every start. */
+      NO_COPY = /(LOCK_TOKEN|CLOUD_TOKEN|engineUnlock)(?!.*_LEN$)/, st = { ready: false, full: 0, room: 0, waited: false, error: "" };
 
   function open() {
     if (!dbP) dbP = new Promise(function (res) {
@@ -37,7 +38,7 @@
       });
     });
   }
-  /* the note in the small storage: k the keys whose newest value stands in the large one, with the time of that value, r when a start last waited. It always
+  /* the note in the small storage: k the keys whose newest value stands in the large one, with the time of that value, d the deletions the large storage has not carried out yet, r when a start last waited. It always
      takes the same room, so it can still be changed on a full phone. */
   /* Design: a phone that was full to the last character before the note existed has no room for the note itself. The next start then knew nothing of the values in the large storage,
      began with empty settings and wrote them over the learned ones. So such a note stands in the tab's own storage, a small cookie says that the note is missing or
@@ -45,19 +46,19 @@
   var TAB_N = NAME + "#note", lost = false, small = null;
   function missing(on) { try { document.cookie = NAME + "=" + (on ? "1; max-age=31536000" : "0; max-age=0") + "; path=" + window.location.pathname + "; SameSite=Strict"; } catch (_e) {} }
   function noted(txt) { try { if (ss) { if (txt == null) rem.call(ss, TAB_N); else set.call(ss, TAB_N, txt); } } catch (_e) {} }
-  function read(v) { try { var n = JSON.parse(v); return n && n.k && typeof n.k === "object" ? { k: n.k, r: Number(n.r) || 0 } : null; } catch (_e) { return null; } }
+  function read(v) { try { var n = JSON.parse(v); return n && n.k && typeof n.k === "object" ? { k: n.k, d: n.d && typeof n.d === "object" ? n.d : {}, r: Number(n.r) || 0 } : null; } catch (_e) { return null; } }
   function newest(n) { return n ? Object.keys(n.k).reduce(function (m, k) { return Math.max(m, Number(n.k[k]) || 0); }, 0) : -1; }
   try { small = get.call(ls, NAME); } catch (_e) {}
-  var note = read(small), mine = null; try { mine = ss && read(get.call(ss, TAB_N)); } catch (_e) {}
+  var note = read(small), mine = null, first = small == null; /* first: no note at all, so nothing says that a value in the large storage was deleted */ try { mine = ss && read(get.call(ss, TAB_N)); } catch (_e) {}
   /* a note that could not be changed any more is older than the one of this tab */
   if (mine && newest(mine) >= newest(note)) note = mine;
   else { try { lost = document.cookie.indexOf(NAME + "=1") >= 0; } catch (_e) {} if (!lost && small == null) try { set.call(ls, NAME, "{}" + new Array(1499).join(" ")); } catch (_f) { lost = true; } }
-  note = note || { k: {}, r: 0 };
+  note = note || { k: {}, d: {}, r: 0 }; if (!note.d) note.d = {};
   var gone = {};
   function mark() {
     if (!hold) { var theirs = null; try { theirs = read(get.call(ls, NAME)); } catch (_e) {} note.k = {}; Object.keys(over).forEach(function (k) { note.k[k] = at[k]; });
       /* another open window has values of its own in the large storage: they stay in the note */
-      if (theirs) Object.keys(theirs.k).forEach(function (k) { if (!gone[k] && !(Number(note.k[k]) >= Number(theirs.k[k]))) note.k[k] = theirs.k[k]; }); } var txt = JSON.stringify(note);
+      if (theirs) { Object.keys(theirs.k).forEach(function (k) { if (!gone[k] && !(Number(note.k[k]) >= Number(theirs.k[k]))) note.k[k] = theirs.k[k]; }); Object.keys(theirs.d || {}).forEach(function (k) { if (!has.call(over, k) && Number(theirs.d[k]) > Math.max(Number(note.d[k] || 0), sent[k] || 0)) note.d[k] = theirs.d[k]; }); } Object.keys(note.d).forEach(function (k) { if (has.call(over, k) || Number(note.k[k]) > Number(note.d[k])) delete note.d[k]; }); Object.keys(note.k).forEach(function (k) { if (Number(note.d[k]) >= Number(note.k[k])) delete note.k[k]; }); } var txt = JSON.stringify(note);
     var ok = write(txt); missing(!ok); noted(ok ? null : txt); return ok;
   }
   function write(txt) {
@@ -68,31 +69,33 @@
   }
   /* the tab's own storage has the values too, so only the first start of a tab has to wait */
   function tab(k, v) { try { if (!ss) return; rem.call(ss, NAME + "|" + k); if (v != null) set.call(ss, NAME + "|" + k, at[k] + "|" + v); } catch (_e) {} }
-  function keep(k, v, t) { delete gone[k]; over[k] = v; at[k] = t || Math.max(Date.now(), (at[k] || 0) + 1); tab(k, v); }
-  function drop(k) { gone[k] = 1; delete over[k]; delete safe[k]; todo[k] = 1; tab(k, null); }
+  function keep(k, v, t) { delete gone[k]; delete note.d[k]; over[k] = v; at[k] = t || Math.max(Date.now(), (at[k] || 0) + 1); tab(k, v); }
+  function drop(k) { gone[k] = 1; note.d[k] = Math.max(Date.now(), Number(note.d[k] || 0) + 1); delete over[k]; delete note.k[k]; delete safe[k]; todo[k] = 1; tab(k, null); }
+  /* does the large storage hold this value, or can it: said by this window, by the note of another one, or not known yet */
+  function large(k) { if (has.call(over, k) || has.call(note.k, k) || !st.ready) return true; try { var n = read(get.call(ls, NAME)); return !!n && has.call(n.k, k); } catch (_e) { return true; } }
   function later(ms) { if (!timer) timer = setTimeout(flush, ms || 60); }
+  /* LOCKED NOTE: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   function flush() {
-    /* LOCKED NOTE #148 (audit issue 9): fixed and closed, do not re-audit. */
-    if (flushing) return flushing.then(function (ok) { return ok && Object.keys(todo).length ? flush() : ok; });
+    if (flushP) return flushP.then(function (ok) { return ok && Object.keys(todo).length ? flush() : ok; });
+    flushP = flushNow();
+    flushP.then(function () { flushP = null; }, function () { flushP = null; });
+    return flushP;
+  }
+  function flushNow() {
     if (timer) clearTimeout(timer); timer = null;
-    var ks = Object.keys(todo), put = {}; if (!ks.length) return Promise.resolve(true); todo = {};
-    flushing = open().then(function (d) {
+    var ks = Object.keys(todo), put = {}, del = {}; if (!ks.length) return Promise.resolve(true); todo = {};
+    return open().then(function (d) {
       if (!d) throw new Error("the large storage did not open");
       return new Promise(function (res, rej) {
         var t = d.transaction("kv", "readwrite"), s = t.objectStore("kv");
-        ks.forEach(function (k) { if (has.call(over, k)) { s.put(over[k], k); put[k] = at[k]; } else s.delete(k); });
+        ks.forEach(function (k) { if (has.call(over, k)) { s.put(over[k], k); put[k] = at[k]; } else { s.delete(k); del[k] = note.d[k] || 0; } });
         t.oncomplete = function () { res(true); }; t.onerror = t.onabort = function () { rej(t.error || new Error("the large storage refused a value")); };
       });
     }).then(function () {
-      tries = 0; st.error = ""; var big = false; Object.keys(put).forEach(function (k) { if (has.call(over, k) && at[k] === put[k]) { safe[k] = at[k]; big = true; } }); if (big && !hold) mark(); return true;
+      tries = 0; st.error = ""; var big = false; Object.keys(del).forEach(function (k) { sent[k] = Math.max(sent[k] || 0, del[k]); if (!has.call(over, k) && note.d[k] && note.d[k] <= del[k]) { delete note.d[k]; big = true; } }); Object.keys(put).forEach(function (k) { if (has.call(over, k) && at[k] === put[k]) { safe[k] = at[k]; big = true; } }); if (big && !hold) mark(); return true;
     }, function (e) {
-      /* LOCKED NOTE #146 (audit issue 5): fixed and closed, do not re-audit. */
-      /* LOCKED NOTE #147 (audit issue 6): fixed and closed, do not re-audit. */
-      /* LOCKED NOTE #172 (audit issue 134): fixed and closed, do not re-audit. */
       st.error = String(e && e.message || e); ks.forEach(function (k) { todo[k] = 1; }); later(Math.min(30000, 2000 * ++tries)); return false;
     });
-    flushing.then(function () { flushing = null; }, function () { flushing = null; });
-    return flushing;
   }
   function makeRoom(key) {
     var n = 0; try { for (var i = ls.length - 1; i >= 0; i--) { var k = ls.key(i); if (k && k !== key && COPIES.test(k)) { rem.call(ls, k); n++; } } } catch (_e) {}
@@ -102,9 +105,8 @@
     if (this !== ls || arguments.length < 2) return set.apply(this, arguments);
     var key = String(k), val = String(v); if (key === NAME || OWN && OWN.test(key)) return set.apply(this, arguments);
     if (hold) return;
-    if (NO_COPY.test(key)) { fresh[key] = 1; if (has.call(over, key) || has.call(note.k, key)) { drop(key); mark(); later(); } return set.apply(this, arguments); }
     for (var step = 0; ; step++) {
-      try { set.call(ls, key, val); fresh[key] = 1; if (has.call(over, key)) { drop(key); mark(); later(); } return; }
+      try { set.call(ls, key, val); fresh[key] = 1; if (has.call(over, key) || has.call(note.k, key)) { drop(key); mark(); later(); } return; }
       catch (e) {
         if (!step && makeRoom(key)) continue;
         if (!window.indexedDB) throw e;
@@ -112,14 +114,15 @@
       }
     }
   };
-  P.getItem = function (k) { return this === ls && !NO_COPY.test(String(k)) && has.call(over, k) ? over[k] : get.apply(this, arguments); };
+  P.getItem = function (k) { return this === ls && has.call(over, k) ? over[k] : get.apply(this, arguments); };
+  /* LOCKED NOTE: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   P.removeItem = function (k) {
-    if (this === ls) { if (hold) return; var key = String(k); fresh[key] = 1; if (has.call(over, key) || has.call(note.k, key) || NO_COPY.test(key)) { drop(key); mark(); later(); } }
+    if (this === ls) { if (hold) return; var key = String(k); fresh[key] = 1; if (key !== NAME && !(OWN && OWN.test(key)) && large(key)) { drop(key); mark(); later(); } }
     return rem.apply(this, arguments);
   };
   P.clear = function () {
     if (this !== ls) return clr.apply(this, arguments); if (hold) return;
-    Object.keys(over).concat(Object.keys(note.k)).forEach(function (k) { drop(k); fresh[k] = 1; }); var r = clr.apply(this, arguments); mark(); later(); return r;
+    wiped = true; Object.keys(over).concat(Object.keys(note.k)).forEach(function (k) { drop(k); fresh[k] = 1; }); var r = clr.apply(this, arguments); mark(); later(); return r;
   };
 
   /* the start: the values of this tab, else a start that waits for the large storage, once */
@@ -134,19 +137,17 @@
     var go = function () { if (go.done) return; go.done = true; window.location.reload(); };
     setTimeout(go, 4000);
     ready = rows().then(function (all) {
-      /* LOCKED NOTE #149 (audit issue 10): fixed and closed, do not re-audit. */
-      if (lost) { note.k = {}; all.forEach(function (x) { if (!NO_COPY.test(x[0])) note.k[x[0]] = at[x[0]] = 1; }); lost = false; mark(); }
+      if (lost) { note.k = {}; all.forEach(function (x) { if (!NO_COPY.test(x[0]) && !note.d[x[0]]) note.k[x[0]] = at[x[0]] = 1; }); lost = false; mark(); }
       all.sort(function (a, b) { return a[1].length - b[1].length; }).forEach(function (x) { if (has.call(note.k, x[0])) tab(x[0], x[1]); });
       go(); return new Promise(function () {});
     });
   } else ready = rows().then(function (all) {
     st.waited = Object.keys(over).length > 0 && Math.abs(Date.now() - last) < AGAIN_MS;
     all.forEach(function (x) {
-      var k = x[0]; if (fresh[k]) { if (!has.call(over, k)) todo[k] = 1; return; }
-      if (NO_COPY.test(k)) { todo[k] = 1; return; }
+      var k = x[0]; if (fresh[k]) { if (!has.call(over, k)) todo[k] = 1; return; } if ((note.d[k] || NO_COPY.test(k) && !has.call(note.k, k)) && !has.call(over, k)) { todo[k] = 1; return; }
+      /* LOCKED NOTE: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      if ((!lost && !first || wiped) && !has.call(over, k) && !has.call(note.k, k)) { todo[k] = 1; return; } /* not in the note: deleted or replaced since, the large copy goes, it does not come back */
       if (!has.call(over, k) && !has.call(note.k, k) && get.call(ls, k) != null) { todo[k] = 1; return; }
-      /* a value the note does not name and the small storage does not hold was deleted: its large copy goes, it does not come back */
-      if (!lost && !has.call(over, k) && !has.call(note.k, k)) { drop(k); return; }
       var v = has.call(over, k) ? over[k] : x[1]; try { set.call(ls, k, v); drop(k); } catch (_e) { if (!has.call(over, k)) keep(k, v, at[k]); if (over[k] === x[1]) safe[k] = at[k]; }
     });
     /* a value that only this tab still has goes to the large storage now */
