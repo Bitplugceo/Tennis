@@ -66,16 +66,20 @@ async function sportyRoute(sub, request, url, env, ctx, json) {
     return sb({ tournaments: [{ id: "stored", name: "stored finals", events: slice.map(rowToSporty) }], totalNum: rows.length }, { source: "stored finals (collected hourly)" });
   }
   if (sub === "live") {
-    const ids = [...new Set(String(url.searchParams.get("ids") || "").split(",").map((x) => x.trim()).filter((x) => /^sr:match:\d{1,12}$/.test(x)))].slice(0, 25);
+    const askedIds = [...new Set(String(url.searchParams.get("ids") || "").split(",").map((x) => x.trim()).filter(Boolean))];
+    /* LOCKED NOTE #187 (audit issue 175): fixed and closed, do not re-audit. */
+    const ids = askedIds.filter((x) => /^sr:match:\d{1,12}$/.test(x)).slice(0, 25), missing = askedIds.filter((x) => !ids.includes(x));
     const events = [];
-    for (const id of ids) { const e = srLiveEvent(await srMatch(id, 30), id); if (e) events.push(e); }
-    return sb({ tournaments: events.length ? [{ id: "sportradar", name: "in-play (Sportradar)", events }] : [] }, { source: "Sportradar match_info", at: Date.now(), asked: ids.length });
+    /* LOCKED NOTE #185 (audit issue 167): fixed and closed, do not re-audit. */
+    for (const id of ids) { const e = srLiveEvent(await srMatch(id, 30), id); if (e) events.push(e); else missing.push(id); }
+    return sb({ tournaments: events.length ? [{ id: "sportradar", name: "in-play (Sportradar)", events }] : [] }, { source: "Sportradar match_info", at: Date.now(), asked: ids.length, missing });
   }
 
   if (sub === "book") {
     if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
     if (!(await writeAllowed(request, env))) return json({ ok: false, error: "locked", message: "PIN required" }, 401);
-    let body; try { body = await request.json(); } catch (_e) { return json({ ok: false, error: "invalid_json" }, 400); }
+    if (Number(request.headers.get("Content-Length") || 0) > 65536) return json({ ok: false, error: "body_too_large" }, 413);
+    let body; try { const t = await request.text(); if (t.length > 65536) return json({ ok: false, error: "body_too_large" }, 413); body = JSON.parse(t); } catch (_e) { return json({ ok: false, error: "invalid_json" }, 400); }
     const c = cleanSelections(body && body.selections); if (c.error) return json({ ok: false, error: c.error }, 400);
     const r = await bookSelections(env, c.selections); const status = r.status; delete r.status;
     return json(Object.assign(r, { selections: c.selections.length }), status);
@@ -91,7 +95,8 @@ async function gismoRoute(path, ctx) {
   let res; try { res = await fetch(GISMO + path, { headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0", Referer: "https://www.sportybet.com/" } }); } catch (e) { return new Response(JSON.stringify({ doc: [{ event: "exception", data: { message: "fetch failed: " + String(e && e.message || e) } }] }), { status: 502, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } }); }
   const text = await res.text();
   const out = new Response(text, { status: res.status, headers: { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "max-age=" + ttl } });
-  if (res.ok && /"doc"/.test(text.slice(0, 200)) && !/"event"\s*:\s*"exception"/.test(text.slice(0, 400))) ctx && ctx.waitUntil ? ctx.waitUntil(cache.put(ck, out.clone())) : await cache.put(ck, out.clone());
+  let cacheable = false; if (res.ok) { try { const j = JSON.parse(text); cacheable = !!(j && Array.isArray(j.doc) && j.doc.length && !j.doc.some((d) => d && d.event === "exception")); } catch (_e) {} }
+  if (cacheable) ctx && ctx.waitUntil ? ctx.waitUntil(cache.put(ck, out.clone())) : await cache.put(ck, out.clone());
   return out;
 }
 
@@ -177,7 +182,7 @@ async function picksRoute(request, url, env, json) {
 }
 
 export const FAST_MAX_AGE = 6 * 3600e3, FAST_MAX_BYTES = 24000, FAST_MAX_ROWS = 400;
-export function fastValid(s) { return !!(s && typeof s === "object" && /^sr:match:\d+$/.test(String(s.id || "")) && Number(s.at) > 0 && Number(s.start) > 0 && typeof s.A === "string" && typeof s.B === "string" && s.inputs && typeof s.inputs === "object" && JSON.stringify(s).length <= FAST_MAX_BYTES); }
+export function fastValid(s) { return !!(s && typeof s === "object" && /^sr:match:\d+$/.test(String(s.id || "")) && Number(s.at) > 0 && Number(s.start) > 0 && typeof s.A === "string" && typeof s.B === "string" && s.inputs && typeof s.inputs === "object" && new TextEncoder().encode(JSON.stringify(s)).length <= FAST_MAX_BYTES); }
 export function fastPrune(rows, now) { Object.keys(rows).forEach((k) => { const r = rows[k]; if (!r || Number(r.start) <= now || now - Number(r.at) > FAST_MAX_AGE) delete rows[k]; }); const ks = Object.keys(rows); if (ks.length > FAST_MAX_ROWS) ks.sort((a, b) => rows[a].at - rows[b].at).slice(0, ks.length - FAST_MAX_ROWS).forEach((k) => delete rows[k]); return rows; }
 const fastKey = (id) => "fast/" + String(id).replace(/[^A-Za-z0-9:_-]/g, "_") + ".json";
 async function fastRoute(request, url, env, json) {
@@ -235,24 +240,25 @@ async function predictionsRoute(env, json) {
   return json({ ok: true, at: now, n: rows.length, rows });
 }
 
-async function storeRows(env, tournaments) {
+export async function storeRows(env, tournaments) {
   const byDay = new Map();
-  tournaments.forEach((t) => (t.events || []).forEach((e) => { const row = compactEvent(e, t); if (!row.id || !row.t || !isTerminal(row) || !leagueAllowed(row.cat, row.tn, row.h, row.a)) return; const d = utcDay(row.t); if (!byDay.has(d)) byDay.set(d, []); byDay.get(d).push(row); }));
+  (tournaments || []).forEach((t) => { if (!t || !Array.isArray(t.events)) return; t.events.forEach((e) => { if (!e || typeof e !== "object") return; const row = compactEvent(e, t); if (!row.id || !row.t || !isTerminal(row) || !leagueAllowed(row.cat, row.tn, row.h, row.a)) return; const d = utcDay(row.t); if (!byDay.has(d)) byDay.set(d, []); byDay.get(d).push(row); }); });
   const fresh = []; let stored = 0;
   for (const [d, rows] of byDay) {
     await update(env, "finals/" + d + ".json", () => ({ day: d, rows: {} }), (v) => {
       let changed = false; v.rows = v.rows || {};
-      rows.forEach((r) => { const ex = v.rows[r.id]; if (ex && ex.st === r.st && ex.ss === r.ss && JSON.stringify(ex.g) === JSON.stringify(r.g)) return; if (!ex && isEnded(r)) fresh.push(r); v.rows[r.id] = r; changed = true; stored++; });
+      rows.forEach((r) => { const ex = v.rows[r.id]; if (ex && ex.st === r.st && ex.ss === r.ss && JSON.stringify(ex.g) === JSON.stringify(r.g) && ex.h === r.h && ex.a === r.a) return; if (isEnded(r)) fresh.push({ r, ex: ex || null }); v.rows[r.id] = r; changed = true; stored++; });
       if (!changed) return false; v.at = Date.now();
     });
   }
   const shards = new Map();
   const file = (k, hr) => { const s = shardOf(k); if (!shards.has(s)) shards.set(s, []); shards.get(s).push([k, hr]); };
-  fresh.forEach((r) => { if (isDoubles(r.h, r.a) || isSimulated(r.cat)) return; const hr = historyRow(r); if (!hr) return; [[r.h, r.hid], [r.a, r.aid]].forEach(([nm, id]) => { file(nameKey(nm), hr); if (id) file("id:" + id, hr); }); });
+  fresh.forEach(({ r, ex }) => { if (isDoubles(r.h, r.a) || isSimulated(r.cat)) return; const hr = historyRow(r); if (!hr) return; const nowKeys = new Set(); [[r.h, r.hid], [r.a, r.aid]].forEach(([nm, id]) => { nowKeys.add(nameKey(nm)); file(nameKey(nm), hr); if (id) { nowKeys.add("id:" + id); file("id:" + id, hr); } });
+    if (ex) [[ex.h, ex.hid], [ex.a, ex.aid]].forEach(([nm, id]) => { const k = nameKey(nm); if (nm && !nowKeys.has(k)) file(k, Object.assign({ gone: true }, hr)); if (id && !nowKeys.has("id:" + id)) file("id:" + id, Object.assign({ gone: true }, hr)); }); });
   for (const [s, items] of shards) {
     await update(env, "players/" + s + ".json", { p: {} }, (v) => {
       v.p = v.p || {};
-      items.forEach(([k, hr]) => { const a = v.p[k] || []; if (a.some((x) => x.id === hr.id)) return; a.push(hr); a.sort((x, y) => y.t - x.t); v.p[k] = a.slice(0, HISTORY_KEEP); });
+      items.forEach(([k, hr]) => { const a = (v.p[k] || []).filter((x) => x && x.id !== hr.id); if (!hr.gone) a.push(hr); a.sort((x, y) => y.t - x.t); v.p[k] = a.slice(0, HISTORY_KEEP); });
       prunePlayers(v.p, Date.now());
     });
   }
@@ -494,10 +500,13 @@ async function poolRoute(request, url, env, json) {
   if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
   const part = url.searchParams.get("part");
   if (part === "rows") {
-    const buf = await request.arrayBuffer(); if (buf.byteLength > POOL_MAX_BYTES) return json({ ok: false, error: "too_large" }, 413);
-    const head = new TextDecoder().decode(buf.slice(0, 12)); if (!/^\{"rows":\[/.test(head)) return json({ ok: false, error: "bad_pool" }, 400);
-    await env.BRAIN_BUCKET.put(PREFIX + "pool.json", buf, { httpMetadata: { contentType: "application/json" } });
-    return json({ ok: true, bytes: buf.byteLength });
+    const chunks = []; let total = 0; const reader = request.body && request.body.getReader ? request.body.getReader() : null;
+    if (reader) { for (;;) { const { done, value } = await reader.read(); if (done) break; total += value.byteLength; if (total > POOL_MAX_BYTES) { try { await reader.cancel(); } catch (_e) {} return json({ ok: false, error: "too_large" }, 413); } chunks.push(value); } }
+    else { const b = new Uint8Array(await request.arrayBuffer()); if (b.byteLength > POOL_MAX_BYTES) return json({ ok: false, error: "too_large" }, 413); chunks.push(b); total = b.byteLength; }
+    const buf = new Uint8Array(total); let off = 0; chunks.forEach((c) => { buf.set(c, off); off += c.byteLength; });
+    const head = new TextDecoder().decode(buf.subarray(0, 12)); if (!/^\{"rows":\[/.test(head)) return json({ ok: false, error: "bad_pool" }, 400);
+    await env.BRAIN_BUCKET.put(PREFIX + "pool.json", buf.buffer, { httpMetadata: { contentType: "application/json" } });
+    return json({ ok: true, bytes: total });
   }
   if (part === "derived") {
     let b; try { b = await request.json(); } catch (_e) { return json({ ok: false, error: "bad_json" }, 400); }
@@ -524,11 +533,21 @@ export function cleanFatigue(f) {
 
 async function derived(env) { return (await getJson(env, "derived.json", null)).value; }
 
+const BODY_MAX_BYTES = 8 * 1024 * 1024;
+/* LOCKED NOTE #181 (audit issue 163): fixed and closed, do not re-audit. */
+async function cappedBody(request) { /* read no more than the cap: a body past it is refused while it arrives, not after it is all held */
+  const reader = request.body && request.body.getReader ? request.body.getReader() : null; if (!reader) return request;
+  const chunks = []; let total = 0;
+  for (;;) { const { done, value } = await reader.read(); if (done) break; total += value.byteLength; if (total > BODY_MAX_BYTES) { try { await reader.cancel(); } catch (_e) {} return null; } chunks.push(value); }
+  const buf = new Uint8Array(total); let off = 0; chunks.forEach((c) => { buf.set(c, off); off += c.byteLength; });
+  return new Request(request.url, { method: request.method, headers: request.headers, body: buf });
+}
 export async function backendRoute(request, url, env, ctx, json) {
   const p = url.pathname;
   if (p.startsWith("/sporty/")) { if (request.method !== "GET" && p !== "/sporty/book") return json({ ok: false, error: "method_not_allowed" }, 405); return sportyRoute(p.slice(8), request, url, env, ctx, json); }
   if (p.startsWith("/sr/gismo/")) return gismoRoute(p.slice(10), ctx);
   if ((p === "/tn/picks" || p === "/tn/ledger" || p === "/tn/fast" || p === "/tn/pool") && request.method === "POST" && !(await writeAllowed(request, env))) return json({ ok: false, error: "locked", message: "PIN required" }, 401);
+  if ((p === "/tn/picks" || p === "/tn/ledger" || p === "/tn/fast") && request.method === "POST") { request = await cappedBody(request); if (!request) return json({ ok: false, error: "too_large" }, 413); }
   if (p === "/tn/picks") return picksRoute(request, url, env, json);
   if (p === "/tn/ledger") return ledgerRoute(request, url, env, json);
   if (p === "/tn/predictions") return predictionsRoute(env, json);

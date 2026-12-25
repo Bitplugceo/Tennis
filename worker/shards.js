@@ -17,7 +17,7 @@ export async function readRange(env, kind, from, to, keyOf, atOf, newer) {
   if (keys.length > 8) { const have = new Set(await list(env, kind + "/")); keys = keys.filter((k) => have.has(k)); }
   const out = new Map();
   for (const k of keys) {
-    const { value } = await getJson(env, k, null); if (!value || !value.rows) continue;
+    const got = await getJson(env, k, null); if (got.corrupt) throw new Error("store_corrupt:" + k); const value = got.value; if (!value) continue; if (typeof value !== "object" || !value.rows || typeof value.rows !== "object" || Array.isArray(value.rows)) throw new Error("store_corrupt:" + k);
     Object.values(value.rows).forEach((r) => { const id = keyOf(r); const ex = out.get(id); if (!ex || (newer ? newer(r, ex) : (atOf(r) || 0) >= (atOf(ex) || 0))) out.set(id, r); });
   }
   return [...out.values()];

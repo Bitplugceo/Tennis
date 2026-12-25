@@ -40,8 +40,8 @@ function format(name, bo, C, matchTiebreak) {
 function par(X, k) { const b = { tau: [0.05, 1], n0: [0, 20], h2hK: [1, 50] }[k], v = X.params ? Number(X.params[k]) : NaN; return b && Number.isFinite(v) && v >= b[0] && v <= b[1] ? v : CFG[k]; }
 
 function share(X, hist, win, wf) {
-  const g = (hist || []).slice(0, win); let w = 0, l = 0;
-  g.forEach((m) => { const k = wf ? wf(m) : 1; w += k * m.gW; l += k * m.gL; });
+  const g = (hist || []).filter((m) => m && Number.isFinite(Number(m.gW)) && Number.isFinite(Number(m.gL))).slice(0, win); let w = 0, l = 0;
+  g.forEach((m) => { const k = wf ? wf(m) : 1; if (Number.isFinite(k)) { w += k * Number(m.gW); l += k * Number(m.gL); } });
   const n0 = par(X, "n0"), s = (w + n0 * 6) / (w + l + n0 * 12);
   return { s, n: g.length, games: w + l, v: 1 / ((w + l + n0 * 12) * s * (1 - s)) };
 }
@@ -56,7 +56,7 @@ function strength(X, win, cal, wf) {
   }
   let h2hTerm = 0, h2hN = 0;
   if (Array.isArray(X.h2h) && X.h2h.length) {
-    const res = X.h2h.map((m) => Math.log((m.gW + 0.5) / (m.gL + 0.5)) - x);
+    const res = X.h2h.filter((m) => m && Number.isFinite(Number(m.gW)) && Number.isFinite(Number(m.gL))).map((m) => Math.log((Number(m.gW) + 0.5) / (Number(m.gL) + 0.5)) - x);
     h2hN = res.length; h2hTerm = res.reduce((s, y) => s + y, 0) / (res.length + par(X, "h2hK")); x += h2hTerm;
   }
   const c = cal && Number.isFinite(cal.c) ? cal.c : 1.2, d = Eng.gapForShareLogit(c, x), seD = seX / Math.max(0.2, Eng.shareSlope(c, d));
@@ -66,8 +66,8 @@ function strength(X, win, cal, wf) {
 function serveSide(list, S) {
   let sw = 0, sp = 0, rw = 0, rp = 0, n = 0;
   (list || []).slice(0, CFG.window).forEach((v) => {
-    if (typeof v.home !== "boolean") return; const id = String((v.m && v.m.id) || "").replace(/^sr:match:/, ""), r = S && S.rows && S.rows[id];
-    const x = r && (v.home ? r.h : r.a); if (!x || ![x[0], x[1], x[2], x[3]].every((y) => Number.isFinite(y)) || !(x[1] > 0 && x[3] > 0)) return;
+    if (!v || typeof v.home !== "boolean") return; const id = String((v.m && v.m.id) || "").replace(/^sr:match:/, ""), r = S && S.rows && S.rows[id];
+    const x = r && (v.home ? r.h : r.a); if (!x || ![x[0], x[1], x[2], x[3]].every((y) => Number.isSafeInteger(y) && y >= 0) || !(x[1] > 0 && x[3] > 0) || x[0] > x[1] || x[2] > x[3]) return;
     sw += x[0]; sp += x[1]; rw += x[2]; rp += x[3]; n++;
   });
   return n ? { serveWon: sw, servePlayed: sp, returnWon: rw, returnPlayed: rp, n } : null;
@@ -84,9 +84,9 @@ function serveModel(X, cal) {
 function holdSide(list, S) {
   let hw = 0, hp = 0, bw = 0, bp = 0, n = 0;
   (list || []).slice(0, CFG.window).forEach((v) => {
-    if (typeof v.home !== "boolean") return; const id = String((v.m && v.m.id) || "").replace(/^sr:match:/, ""), r = S && S.rows && S.rows[id];
+    if (!v || typeof v.home !== "boolean") return; const id = String((v.m && v.m.id) || "").replace(/^sr:match:/, ""), r = S && S.rows && S.rows[id];
     const x = r && (v.home ? r.h : r.a), o = r && (v.home ? r.a : r.h);
-    if (!x || !o || ![x[10], x[11], o[10], o[11]].every((y) => Number.isFinite(y)) || !(x[11] > 0 && o[11] > 0) || x[10] > x[11] || o[10] > o[11]) return;
+    if (!x || !o || ![x[10], x[11], o[10], o[11]].every((y) => Number.isSafeInteger(y) && y >= 0) || !(x[11] > 0 && o[11] > 0) || x[10] > x[11] || o[10] > o[11]) return;
     hw += x[10]; hp += x[11]; bw += o[11] - o[10]; bp += o[11]; n++;
   });
   return n ? { hw, hp, bw, bp, n } : null;
@@ -120,7 +120,7 @@ function surfaceElo(X, cal, sigR, fmt) {
   const rA = (oA + sA) / 2, rB = (oB + sB) / 2, p = Eng.eloExpected(rA, rB), d = gapForWin(cal, p, sigR, fmt); if (d === null) return null;
   return { c: cal.c, d, n: [nsA, nsB], p, rA, rB, surface: sk === "carpet" ? "hard" : sk };
 }
-function load(list, t) { let g7 = 0, m3 = 0; (list || []).forEach((v) => { const x = Number(v.t); if (!(x < t)) return; if (t - x <= 7 * 864e5) g7 += (Number(v.gW) || 0) + (Number(v.gL) || 0); if (t - x <= 3 * 864e5) m3++; }); return { g7, m3 }; }
+function load(list, t) { let g7 = 0, m3 = 0; (list || []).forEach((v) => { if (!v) return; const x = Number(v.t); if (!(x < t)) return; if (t - x <= 7 * 864e5) g7 += (Number(v.gW) || 0) + (Number(v.gL) || 0); if (t - x <= 3 * 864e5) m3++; }); return { g7, m3 }; }
 function fatigueModel(X, cal, sigR, fmt) {
   const F = X.fatigue, el = eloModel(X, cal, sigR, fmt); if (!F || !el) return null;
   const useG = F.g && F.g.use === true && Number.isFinite(F.g.b), useM = F.m && F.m.use === true && Number.isFinite(F.m.b); if (!useG && !useM) return null;
@@ -142,10 +142,10 @@ function candidates(X, cal, format, C) {
   const sv = serveModel(X, cal);
   if (sv) out["s" + w] = { c: sv.c, d: sv.d, sigR: out[String(w)].sigR, n: sv.n, pts: { pA: sv.pA, pB: sv.pB }, serve: sv, src: `serve & return points, last ${w} (${sv.n[0]} / ${sv.n[1]} matches with statistics)` };
   const g = X.serve && X.serve.ground, fs = g ? surfaceKey(g.g || g.main) : "";
-  if (fs) { const ind = /indoor/i.test(g.g || ""); const wf = (v) => { const m = v.m || {}; return surfaceKey(m.surface || m.ground) === fs && /indoor/i.test(m.ground || "") === ind ? 1 : CFG.surfaceOther; };
+  if (fs) { const ind = /indoor/i.test(g.g || ""); const wf = (v) => { const m = (v && v.m) || {}; return surfaceKey(m.surface || m.ground) === fs && /indoor/i.test(m.ground || "") === ind ? 1 : CFG.surfaceOther; };
     out["f" + w] = pack(strength(X, w, cal, wf), `game share weighted to ${g.g}, last ${w}`); }
   const now = X.now || Date.now(), hl = CFG.recencyHalfLifeDays * 864e5;
-  out["r" + w] = pack(strength(X, w, cal, (v) => (Number.isFinite(Number(v.t)) ? Math.pow(0.5, Math.max(0, now - Number(v.t)) / hl) : 1)), `recency-weighted game share (half-life ${CFG.recencyHalfLifeDays} days), last ${w}`);
+  out["r" + w] = pack(strength(X, w, cal, (v) => (v && Number.isFinite(Number(v.t)) ? Math.pow(0.5, Math.max(0, now - Number(v.t)) / hl) : 1)), `recency-weighted game share (half-life ${CFG.recencyHalfLifeDays} days), last ${w}`);
   const hb = holdModel(X, cal), sigBase = out[String(w)].sigR;
   if (hb) out["h" + w] = { c: hb.c, d: hb.d, sigR: sigBase, n: hb.n, hold: hb, src: `service games held / broken, last ${w} (${hb.n[0]} / ${hb.n[1]} matches with statistics)` };
   const fmt = format && format.mix && format.mix.length ? format.mix.slice().sort((x, y) => y.w - x.w)[0].fmt : "bo3-tb7";

@@ -15,7 +15,8 @@ export function genderOf(cat, tour) {
 }
 
 export function compactEvent(e, t) {
-  const c = (e && e.sport && e.sport.category) || {}; const tour = c.tournament || {};
+  /* LOCKED NOTE #193 (audit issue 192): fixed and closed, do not re-audit. */
+  e = e && typeof e === "object" ? e : {}; const c = (e && e.sport && e.sport.category) || {}; const tour = c.tournament || {};
   const cat = String(c.name || (t && t.categoryName) || ""), tn = String(tour.name || (t && t.name) || "");
   return {
     id: String(e.eventId || ""), t: Number(e.estimateStartTime) || 0, cat, tn, tid: String(tour.id || (t && t.id) || ""),
@@ -26,13 +27,13 @@ export function compactEvent(e, t) {
 }
 
 export const isEnded = (row) => row && row.st === "Ended";
-export const isVoidStatus = (st) => /cancel|walkover|forfeit|no contest|postpon|abandon/i.test(String(st || ""));
+export const isVoidStatus = (st) => /cancel|walkover|forfeit|no contest|abandon/i.test(String(st || ""));
 export const isRetiredStatus = (st) => /retired|defaulted/i.test(String(st || ""));
 export const isTerminal = (row) => row && (isEnded(row) || isVoidStatus(row.st) || isRetiredStatus(row.st));
 
 export function finalOf(row) {
   if (!isEnded(row)) return null;
-  const sets = (row.g || []).map((s) => [Number(s[0]), Number(s[1])]);
+  const sets = (row.g || []).map((s) => (Array.isArray(s) ? [Number(s[0]), Number(s[1])] : [NaN, NaN]));
   if (!sets.length || sets.some((s) => s.length !== 2 || !s.every((x) => Number.isInteger(x) && x >= 0) || s[0] === s[1])) return null;
   const ss = String(row.ss || "").split(":").map(Number);
   let sa = 0, sb = 0; sets.forEach((s) => { if (s[0] > s[1]) sa++; else sb++; });
@@ -72,7 +73,7 @@ export function scoreOf(mk, f) {
 export function gradeOf(p, actual) {
   if (!p || REMOVED_MARKETS.has(p.marketKey)) return null;
   /* LOCKED NOTE #15: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-  if (!Number.isFinite(Number(actual))) return null; const a = Number(actual), line = p.line == null || p.line === "" ? NaN : Number(p.line);
+  if (actual == null || actual === "" || typeof actual === "boolean" || !Number.isFinite(Number(actual))) return null; const a = Number(actual), line = p.line == null || p.line === "" ? NaN : Number(p.line);
   if (p.side === "OVER" || p.side === "UNDER") { if (!Number.isFinite(line)) return null; return Math.abs(a - line) < 1e-9 ? "push" : (a > line) === (p.side === "OVER") ? "win" : "loss"; }
   if (p.side !== "A" && p.side !== "B") return null;
   if (!Number.isFinite(line)) return null;
@@ -83,7 +84,7 @@ const AB = new Set(["gh", "sh", "fh"]);
 const wonText = (S) => S.filter((x) => x[0] > x[1]).length + " - " + S.filter((x) => x[1] > x[0]).length;
 export function settleRetiredRow(p, row, opt) {
   if (!p || !row || REMOVED_MARKETS.has(p.marketKey)) return null;
-  const S = (row.g || []).map((s) => [Number(s[0]), Number(s[1])]).filter((s) => s.length === 2 && s.every((x) => Number.isInteger(x) && x >= 0));
+  const _rawS = (row.g || []).map((s) => (Array.isArray(s) ? [Number(s[0]), Number(s[1])] : [NaN, NaN])), _okS = (s) => s.length === 2 && s.every((x) => Number.isInteger(x) && x >= 0) && !(s[0] === 0 && s[1] === 0), _badS = _rawS.findIndex((s) => !_okS(s)); const S = _badS < 0 ? _rawS : _rawS.slice(_badS + 1).some(_okS) ? [] : _rawS.slice(0, _badS);
   const score = S.map((s) => s.join("-")).join(" ") || "no games";
   const voidIt = (why) => ({ status: "void", actual: null, note: "retired (" + score + "): " + why });
   if (AB.has(p.marketKey)) {

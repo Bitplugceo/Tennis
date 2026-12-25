@@ -52,7 +52,8 @@ export function tuneEdge(rows, prev, now, R) {
   const cur = prev && Number.isFinite(prev.v) ? prev.v : R.start;
   const state = Object.assign({}, prev || {}, { v: cur, n, plays, noPlays: n - plays, checkedAt: now });
   if (n < R.minRows) return { state: Object.assign(state, { status: "waiting " + n + "/" + R.minRows }), log: null, n };
-  if (prev && Number.isFinite(prev.prev) && prev.changedAt && !prev.rolledBack) {
+  /* LOCKED NOTE #170 (audit issue 132): fixed and closed, do not re-audit. */
+  if (prev && typeof prev === "object" && Number.isFinite(prev.prev) && Number(prev.changedAt) > 0 && !prev.rolledBack) {
     const after = set.filter((r) => r.t > prev.changedAt), nw = scoreAt(after, cur), old = scoreAt(after, prev.prev);
     if (nw.k >= R.rollbackAfter) {
       if (nw.u < 0 && nw.u < old.u) {

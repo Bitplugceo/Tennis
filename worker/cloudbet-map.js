@@ -117,9 +117,15 @@ export function nameTokens(n) {
   return String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z\s,-]/g, " ").split(/[\s,-]+/).filter((t) => t.length >= 2);
 }
 export function nameScore(a, b) {
-  const A = nameTokens(a), B = nameTokens(b); if (!A.length || !B.length) return 0;
-  const inter = A.filter((t) => B.includes(t)).length; if (!inter) return 0;
-  return inter / Math.max(A.length, B.length);
+  const toks = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z\s,-]/g, " ").split(/[\s,-]+/).filter(Boolean);
+  const A = toks(a), B = toks(b); if (!A.some((t) => t.length >= 2) || !B.some((t) => t.length >= 2)) return 0;
+  const used = new Set(); let inter = 0; const leftA = [];
+  A.forEach((t) => { const i = B.findIndex((u, j) => !used.has(j) && (u === t || (t.length === 1 && u.startsWith(t)) || (u.length === 1 && t.startsWith(u)))); if (i >= 0) { used.add(i); inter++; } else leftA.push(t); });
+  if (!inter) return 0;
+  const leftB = B.filter((_u, j) => !used.has(j));
+  const score = inter / Math.max(A.length, B.length);
+  /* a shared surname with a different first name (or initial) on each side is another player, not a match */
+  return leftA.length && leftB.length ? Math.min(score, 0.49) : score;
 }
 export function matchFixture(events, home, away, startMs) {
   let best = null;

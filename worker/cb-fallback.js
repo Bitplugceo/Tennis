@@ -43,12 +43,13 @@ export function snapshotAgeMs(snap, now) {
 export function srCompactDay(js) {
   const out = [];
   try {
-    (js.doc[0].data.sport.realcategories || []).forEach((c) => (c.tournaments || []).forEach((t) => (t.matches || []).forEach((m) => {
+    const cats = js && js.doc && js.doc[0] && js.doc[0].data && js.doc[0].data.sport && js.doc[0].data.sport.realcategories;
+    (Array.isArray(cats) ? cats : []).forEach((c) => { if (!c || !Array.isArray(c.tournaments)) return; c.tournaments.forEach((t) => { if (!t || !Array.isArray(t.matches)) return; t.matches.forEach((m) => {
       if (!m || !m._id || !m.teams || !m.teams.home || !m.teams.away) return;
       out.push({ id: Number(m._id), uts: Number(m._dt && m._dt.uts) || 0, cat: String(c.name || ""), catId: c._id != null ? "sr:category:" + c._id : "", tid: t._utid != null ? "sr:tournament:" + t._utid : "",
         tn: String(t.name || ""), h: String(m.teams.home.name || ""), a: String(m.teams.away.name || ""),
         hid: m.teams.home.uid != null ? "sr:competitor:" + m.teams.home.uid : null, aid: m.teams.away.uid != null ? "sr:competitor:" + m.teams.away.uid : null });
-    })));
+    }); }); });
   } catch (_e) {}
   return out;
 }

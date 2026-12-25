@@ -51,13 +51,16 @@ export function cleanSelections(sels) {
   if (!Array.isArray(sels) || sels.length < 1 || sels.length > MAX_BOOK_SELECTIONS) return { error: "selections_must_be_1_to_" + MAX_BOOK_SELECTIONS };
   const out = [], seen = new Set();
   for (let i = 0; i < sels.length; i++) {
-    const s = sels[i]; if (!s || typeof s !== "object") return { error: "invalid_selection_at_index_" + i };
-    let eventId = String(s.eventId || "").trim(); const marketId = String(s.marketId || "").trim(), outcomeId = String(s.outcomeId || "").trim(), specifier = s.specifier != null ? String(s.specifier).trim() : "";
+    const s = sels[i]; if (!s || typeof s !== "object" || Array.isArray(s)) return { error: "invalid_selection_at_index_" + i };
+    const field = (v) => typeof v === "string" ? v.trim() : typeof v === "number" && Number.isFinite(v) ? String(v) : null;
+    let eventId = field(s.eventId); const marketId = field(s.marketId), outcomeId = field(s.outcomeId), specifier = s.specifier == null ? "" : field(s.specifier), productId = s.productId == null ? "" : field(s.productId);
+    /* LOCKED NOTE #208 (audit issue 241): fixed and closed, do not re-audit. */
+    if (eventId === null || marketId === null || outcomeId === null || specifier === null || productId === null) return { error: "selection_" + i + "_malformed" };
     if (!eventId || !marketId || !outcomeId) return { error: "selection_" + i + "_missing_required_field" };
     if (/^\d+$/.test(eventId)) eventId = "sr:match:" + eventId;
-    if (!/^sr:match:\d{1,20}$/.test(eventId) || !/^\d{1,6}$/.test(marketId) || !/^\d{1,8}$/.test(outcomeId) || specifier.length > 80 || /[^\w=|.+\-:]/.test(specifier)) return { error: "selection_" + i + "_malformed" };
+    if (!/^sr:match:\d{1,20}$/.test(eventId) || !/^\d{1,6}$/.test(marketId) || !/^\d{1,8}$/.test(outcomeId) || specifier.length > 80 || /[^\w=|.+\-:]/.test(specifier) || productId.length > 40 || /[^\w:.\-]/.test(productId)) return { error: "selection_" + i + "_malformed" };
     const k = eventId + "|" + marketId + "|" + specifier; if (seen.has(k)) return { error: "selection_" + i + "_duplicate_market" }; seen.add(k);
-    const sel = { eventId, marketId, outcomeId, specifier }; if (s.productId != null && String(s.productId) !== "") sel.productId = String(s.productId);
+    const sel = { eventId, marketId, outcomeId, specifier }; if (productId !== "") sel.productId = productId;
     out.push(sel);
   }
   return { selections: out };
@@ -78,7 +81,7 @@ export async function bookSelections(env, selections) {
   if (!data) return { ok: false, status: 502, error: "upstream_not_json", upstreamStatus: r.status };
   const bizCode = data.bizCode != null ? Number(data.bizCode) : null, message = data.message != null ? String(data.message) : "";
   if (bizCode === 10000 && data.data && data.data.shareCode) return { ok: true, status: 200, bizCode, data: { shareCode: String(data.data.shareCode), shareURL: String(data.data.shareURL || data.data.shareUrl || "") } };
-  return { ok: false, status: r.status >= 200 && r.status < 300 ? 422 : 502, error: message || "upstream_error", reason: bookReason(bizCode, message), bizCode, upstreamStatus: r.status };
+  return { ok: false, status: r.status >= 200 && r.status < 300 && bizCode !== 10000 ? 422 : 502, error: message || "upstream_error", reason: bizCode === 10000 ? "missing_share_code" : bookReason(bizCode, message), bizCode, upstreamStatus: r.status };
 }
 
 

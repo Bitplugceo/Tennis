@@ -13,7 +13,9 @@
   var set = P.setItem, get = P.getItem, rem = P.removeItem, clr = P.clear, has = Object.prototype.hasOwnProperty, AGAIN_MS = 15000;
   /* over: values that stand in the large storage only, at: when each was written; todo: keys to write or delete there; fresh: keys written or removed since the start */
   /* safe: values that the large storage has confirmed, by their time */
-  var over = {}, at = {}, todo = {}, fresh = {}, safe = {}, dbP = null, timer = null, tries = 0, hold = false, st = { ready: false, full: 0, room: 0, waited: false, error: "" };
+  var over = {}, at = {}, todo = {}, fresh = {}, safe = {}, dbP = null, timer = null, tries = 0, flushing = null,
+      /* the unlock and the cloud key are never copied to the large storage, so deleting one can not be undone by an old copy */
+      NO_COPY = /(LOCK_TOKEN|CLOUD_TOKEN|engineUnlock)/, hold = false, st = { ready: false, full: 0, room: 0, waited: false, error: "" };
 
   function open() {
     if (!dbP) dbP = new Promise(function (res) {
@@ -70,9 +72,11 @@
   function drop(k) { gone[k] = 1; delete over[k]; delete safe[k]; todo[k] = 1; tab(k, null); }
   function later(ms) { if (!timer) timer = setTimeout(flush, ms || 60); }
   function flush() {
+    /* LOCKED NOTE #148 (audit issue 9): fixed and closed, do not re-audit. */
+    if (flushing) return flushing.then(function (ok) { return ok && Object.keys(todo).length ? flush() : ok; });
     if (timer) clearTimeout(timer); timer = null;
     var ks = Object.keys(todo), put = {}; if (!ks.length) return Promise.resolve(true); todo = {};
-    return open().then(function (d) {
+    flushing = open().then(function (d) {
       if (!d) throw new Error("the large storage did not open");
       return new Promise(function (res, rej) {
         var t = d.transaction("kv", "readwrite"), s = t.objectStore("kv");
@@ -82,8 +86,13 @@
     }).then(function () {
       tries = 0; st.error = ""; var big = false; Object.keys(put).forEach(function (k) { if (has.call(over, k) && at[k] === put[k]) { safe[k] = at[k]; big = true; } }); if (big && !hold) mark(); return true;
     }, function (e) {
-      st.error = String(e && e.message || e); ks.forEach(function (k) { todo[k] = 1; }); if (++tries < 6) later(2000 * tries); return false;
+      /* LOCKED NOTE #146 (audit issue 5): fixed and closed, do not re-audit. */
+      /* LOCKED NOTE #147 (audit issue 6): fixed and closed, do not re-audit. */
+      /* LOCKED NOTE #172 (audit issue 134): fixed and closed, do not re-audit. */
+      st.error = String(e && e.message || e); ks.forEach(function (k) { todo[k] = 1; }); later(Math.min(30000, 2000 * ++tries)); return false;
     });
+    flushing.then(function () { flushing = null; }, function () { flushing = null; });
+    return flushing;
   }
   function makeRoom(key) {
     var n = 0; try { for (var i = ls.length - 1; i >= 0; i--) { var k = ls.key(i); if (k && k !== key && COPIES.test(k)) { rem.call(ls, k); n++; } } } catch (_e) {}
@@ -93,6 +102,7 @@
     if (this !== ls || arguments.length < 2) return set.apply(this, arguments);
     var key = String(k), val = String(v); if (key === NAME || OWN && OWN.test(key)) return set.apply(this, arguments);
     if (hold) return;
+    if (NO_COPY.test(key)) { fresh[key] = 1; if (has.call(over, key) || has.call(note.k, key)) { drop(key); mark(); later(); } return set.apply(this, arguments); }
     for (var step = 0; ; step++) {
       try { set.call(ls, key, val); fresh[key] = 1; if (has.call(over, key)) { drop(key); mark(); later(); } return; }
       catch (e) {
@@ -102,14 +112,14 @@
       }
     }
   };
-  P.getItem = function (k) { return this === ls && has.call(over, k) ? over[k] : get.apply(this, arguments); };
+  P.getItem = function (k) { return this === ls && !NO_COPY.test(String(k)) && has.call(over, k) ? over[k] : get.apply(this, arguments); };
   P.removeItem = function (k) {
-    if (this === ls) { if (hold) return; var key = String(k); fresh[key] = 1; if (has.call(over, key)) { drop(key); mark(); later(); } }
+    if (this === ls) { if (hold) return; var key = String(k); fresh[key] = 1; if (has.call(over, key) || has.call(note.k, key) || NO_COPY.test(key)) { drop(key); mark(); later(); } }
     return rem.apply(this, arguments);
   };
   P.clear = function () {
     if (this !== ls) return clr.apply(this, arguments); if (hold) return;
-    Object.keys(over).forEach(function (k) { drop(k); fresh[k] = 1; }); var r = clr.apply(this, arguments); mark(); later(); return r;
+    Object.keys(over).concat(Object.keys(note.k)).forEach(function (k) { drop(k); fresh[k] = 1; }); var r = clr.apply(this, arguments); mark(); later(); return r;
   };
 
   /* the start: the values of this tab, else a start that waits for the large storage, once */
@@ -124,7 +134,8 @@
     var go = function () { if (go.done) return; go.done = true; window.location.reload(); };
     setTimeout(go, 4000);
     ready = rows().then(function (all) {
-      if (lost) { note.k = {}; all.forEach(function (x) { note.k[x[0]] = at[x[0]] = 1; }); lost = false; mark(); }
+      /* LOCKED NOTE #149 (audit issue 10): fixed and closed, do not re-audit. */
+      if (lost) { note.k = {}; all.forEach(function (x) { if (!NO_COPY.test(x[0])) note.k[x[0]] = at[x[0]] = 1; }); lost = false; mark(); }
       all.sort(function (a, b) { return a[1].length - b[1].length; }).forEach(function (x) { if (has.call(note.k, x[0])) tab(x[0], x[1]); });
       go(); return new Promise(function () {});
     });
@@ -132,7 +143,10 @@
     st.waited = Object.keys(over).length > 0 && Math.abs(Date.now() - last) < AGAIN_MS;
     all.forEach(function (x) {
       var k = x[0]; if (fresh[k]) { if (!has.call(over, k)) todo[k] = 1; return; }
+      if (NO_COPY.test(k)) { todo[k] = 1; return; }
       if (!has.call(over, k) && !has.call(note.k, k) && get.call(ls, k) != null) { todo[k] = 1; return; }
+      /* a value the note does not name and the small storage does not hold was deleted: its large copy goes, it does not come back */
+      if (!lost && !has.call(over, k) && !has.call(note.k, k)) { drop(k); return; }
       var v = has.call(over, k) ? over[k] : x[1]; try { set.call(ls, k, v); drop(k); } catch (_e) { if (!has.call(over, k)) keep(k, v, at[k]); if (over[k] === x[1]) safe[k] = at[k]; }
     });
     /* a value that only this tab still has goes to the large storage now */

@@ -1,6 +1,6 @@
 {
  "index.html": {
-  "fetchJson": "97ad6c60cbb481771153",
+  "fetchJson": "bc06cd3799bcf7141d47",
   "sportyTN": "37e17b673839cf36e64a",
   "tnSbSnapshot": "9f49a7d126f48eab9569",
   "tnLinesRenewed": "1c3cb8b615e39efac229",
@@ -29,16 +29,16 @@
   "tnV2FetchLines": "2beae330688ad9f8215a"
  },
  "worker/sr.js": {
-  "whole file": "d874ee68f61082a00232"
+  "whole file": "8e72799c20af69768d79"
  },
  "worker/sb-lines.js": {
-  "whole file": "e1079fd892de6557b559"
+  "whole file": "95075d289608c4cac862"
  },
  "worker/cb-fallback.js": {
-  "whole file": "d4c022d02659ce83ea2b"
+  "whole file": "281ba1093427c550b220"
  },
  "worker/cloudbet-map.js": {
-  "whole file": "2d6c0da019daaab08dbe"
+  "whole file": "380ff0d1117eca63c94c"
  },
  "worker/serve.js": {
   "whole file": "e622974dc77c7f8568a8"

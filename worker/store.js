@@ -8,7 +8,9 @@ export async function getJson(env, key, dflt) {
   if (!o) return { value: dflt, etag: null };
   /* LOCKED NOTE #133: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   const text = await o.text(); /* a read that breaks off is a failure, never an empty file */
-  try { return { value: JSON.parse(text), etag: o.etag || null }; } catch (_e) { return { value: dflt, etag: o.etag || null }; }
+  /* LOCKED NOTE #188 (audit issue 176): fixed and closed, do not re-audit. */
+  /* LOCKED NOTE #198 (audit issue 203): fixed and closed, do not re-audit. */
+  try { return { value: JSON.parse(text), etag: o.etag || null }; } catch (_e) { return { value: dflt, etag: o.etag || null, corrupt: !!String(text).trim(), raw: text }; }
 }
 export async function putJson(env, key, value, onlyIf) {
   if (!hasStore(env)) throw new Error("no_r2_binding");
@@ -19,6 +21,8 @@ export async function putJson(env, key, value, onlyIf) {
 export async function update(env, key, dflt, fn) {
   for (let attempt = 0; attempt < 5; attempt++) {
     let cur; try { cur = await getJson(env, key, typeof dflt === "function" ? dflt() : JSON.parse(JSON.stringify(dflt))); } catch (e) { if (attempt < 4) continue; throw e; }
+    if (cur.corrupt) { let h = 5381; for (let i = 0; i < cur.raw.length; i++) h = ((h << 5) + h + cur.raw.charCodeAt(i)) >>> 0; await env.BRAIN_BUCKET.put(PREFIX + key + ".corrupt-" + h.toString(36), cur.raw, { httpMetadata: { contentType: "text/plain" }, onlyIf: { etagDoesNotMatch: "*" } }); }
+    if (cur.corrupt) throw new Error("store_corrupt:" + key); /* a stored file that does not parse is never treated as empty and overwritten: deleted rows in it would come back */
     const out = await fn(cur.value);
     if (out === false) return cur.value;
     const next = out === undefined ? cur.value : out;

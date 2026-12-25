@@ -146,5 +146,74 @@ ok("no empty relabel function (Issue 72)", !/function relabel\(/.test(page) && !
 ok("no EV gate leftovers (NO-EV-V1): no minEV setting and no EV table", !/minEV|tnV2EvBucket/.test(app + page) && !/EV 2-4%\) is the floor/.test(page));
 ok("no live code for the removed Total Sets and Winner & Total markets (Issue 73)", !/marketKey [!=]== "wt"|mk [!=]== "wt"|k [!=]== "wt"/.test(page + app));
 
+
+/* Cross-engine fixes from the basketball audit, issues 2-6, 9, 10, 26, 35, 42, 47 (made-up data only) */
+{
+  const req2 = createRequire(import.meta.url), vm = await import("node:vm");
+  const TV = req2("../shared/table-view.js"), MO = req2("../shared/match-open.js"), DQ = req2("../shared/data-quality.js"), FM = req2("../shared/tn-formula.js");
+  ok("why box names an unavailable form check (2)", TV.why({ grade: "A", chance: .7, h2h: "NONE", form: { status: "UNAVAILABLE", text: "Player A 3/3" }, required: "x" }).join(" ").includes("not enough games"));
+  ok("match link of a missing match is plain text (3)", MO.link(null) === "? vs ?" && MO.link(null, "A vs B") === "A vs B");
+  ok("data-quality tier refuses inherited names (4)", DQ.make("constructor", 1) === null && DQ.html({ dq: ["constructor", 1] }) === "" && DQ.make("full", 1)[0] === "full");
+  ok("serve/hold rows refuse impossible counts (42)", FM.serveSide([{ home: true, m: { id: "sr:match:1" } }], { rows: { 1: { h: [30, 20, 5, 10] } } }) === null
+    && FM.holdSide([{ home: true, m: { id: "sr:match:1" } }], { rows: { 1: { h: [...Array(10).fill(0), -2, 5], a: [...Array(10).fill(0), 3, 5] } } }) === null
+    && FM.serveSide([{ home: true, m: { id: "sr:match:1" } }], { rows: { 1: { h: [12, 20, 5, 10] } } }).serveWon === 12);
+  const grab = (name) => { const i = page.indexOf("function " + name); let d = 0; for (let k = page.indexOf("{", i); k < page.length; k++) { if (page[k] === "{") d++; if (page[k] === "}" && --d === 0) return page.slice(i, k + 1); } };
+  const cx = { TableView: TV, _pct: (w, l) => w + l ? w / (w + l) * 100 : NaN, isFiniteVal: (v) => typeof v === "number" ? Number.isFinite(v) : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)),
+    gradeActual: (p, a) => Math.abs(a - p.line) < 1e-9 ? "push" : (a > p.line) === (p.side === "OVER") ? "win" : "loss" };
+  vm.createContext(cx); vm.runInContext(grab("_rec") + ";" + grab("tnValidateManualSettlement") + ";this._rec=_rec;this.val=tnValidateManualSettlement", cx);
+  const rec = cx._rec([{ resultStatus: "push", actualScore: "VOID" }]);
+  ok("a void push is not a settled push (35)", rec.pushes === 0 && rec.settled === 0);
+  ok("manual settlement needs the stored line, lineAtPick first (47)", !cx.val({ marketKey: "tg", side: "OVER", bo: 3 }, "loss", 22).ok
+    && !cx.val({ marketKey: "tg", side: "OVER", bo: 3, lineAtPick: 21.5 }, "loss", 22).ok && cx.val({ marketKey: "tg", side: "OVER", bo: 3, line: 21.5 }, "win", 22).ok);
+  /* phone-room on a fake phone: quota, a fake large storage, fake timers */
+  const phone = ({ idbRows = {}, note = null, quota = 1e9, failTx = false, holdTx = false } = {}) => {
+    class Storage { constructor() { this.m = new Map(); } get length() { return this.m.size; } key(i) { return [...this.m.keys()][i] ?? null; }
+      getItem(k) { return this.m.has(String(k)) ? this.m.get(String(k)) : null; }
+      setItem(k, v) { k = String(k); v = String(v); let n = k.length + v.length; for (const [a, b] of this.m) if (a !== k) n += a.length + b.length; if (n > quota) throw new Error("quota"); this.m.set(k, v); }
+      removeItem(k) { this.m.delete(String(k)); } clear() { this.m.clear(); } }
+    const ls = new Storage(), ss = new Storage(), idb = new Map(Object.entries(idbRows)), timers = []; let release = null;
+    if (note !== null) ls.m.set("TN_PHONE_ROOM_V1", note);
+    const db = { createObjectStore() {}, close() {}, transaction() { const t = { error: new Error("idb fail"), objectStore: () => ({
+        openCursor() { const c = {}; queueMicrotask(() => { for (const [k, v] of idb) { c.result = { key: k, value: v, continue() {} }; c.onsuccess && c.onsuccess(); } c.result = null; c.onsuccess && c.onsuccess(); queueMicrotask(() => t.oncomplete && t.oncomplete()); }); return c; },
+        put(v, k) { (t._put = t._put || []).push(() => idb.set(k, v)); }, delete(k) { (t._put = t._put || []).push(() => idb.delete(k)); } }) };
+      queueMicrotask(() => { const done = () => { if (failTx) t.onerror && t.onerror(); else { (t._put || []).forEach((f) => f()); t.oncomplete && t.oncomplete(); } }; if (holdTx) release = done; else done(); }); return t; } };
+    const sb = { console, Storage, Promise, Object, Array, JSON, Math, Date, String, Number, Error, queueMicrotask,
+      setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout: () => {}, document: { cookie: "", addEventListener() {} }, window: null };
+    sb.window = { localStorage: ls, sessionStorage: ss, PHONE_ROOM_CFG: { name: "TN" }, location: { pathname: "/", reload() {} }, stop() {}, addEventListener() {},
+      indexedDB: { open() { const rq = { result: db }; queueMicrotask(() => { rq.onupgradeneeded && rq.onupgradeneeded(); rq.onsuccess && rq.onsuccess(); }); return rq; } } };
+    vm.createContext(sb); vm.runInContext(src("shared/phone-room.js"), sb);
+    return { ls, idb, timers, pr: sb.window.phoneRoom, release: () => release && release() };
+  };
+  const tick = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r)); };
+  { const p = phone({ idbRows: { TN_LOCK_TOKEN_V3: "tok", OLDKEY: "gone" }, note: "{}" + " ".repeat(1498) }); await p.pr.ready; await tick();
+    p.timers.splice(0).forEach((t) => t.f()); await tick();
+    ok("deleted large-storage copies do not come back, the unlock key least of all (6, 10)", p.ls.getItem("TN_LOCK_TOKEN_V3") === null && p.ls.getItem("OLDKEY") === null && p.idb.size === 0); }
+  { const p = phone({ quota: 2000, holdTx: true }); await p.pr.ready; await tick(); p.ls.setItem("BIGKEY", "x".repeat(3000));
+    const f1 = p.pr.flush(); await tick(); let second = "pending"; p.pr.flush().then((v) => second = v); await tick();
+    ok("a second flush waits for the first (9)", second === "pending"); p.release(); const firstOk = await f1; await tick(); ok("both flushes then say saved (9)", firstOk === true && second === true); }
+  { const p = phone({ quota: 2000, failTx: true }); await p.pr.ready; await tick(); p.ls.setItem("BIGKEY", "x".repeat(3000));
+    let retries = 0; for (let i = 0; i < 8; i++) { await p.pr.flush(); await tick(); retries += p.timers.splice(0).filter((t) => t.ms >= 2000).length; }
+    ok("a failed large-storage write keeps being retried (5)", retries >= 8); }
+  { const store = new Map([["TN_LOCK_TOKEN_V3", JSON.stringify({ token: "madeup", exp: Date.now() + 3600e3 })]]);
+    const sb = { console, JSON, Math, Date, String, Number, Promise, Object, TypeError, Error, setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1,
+      document: { addEventListener() {}, getElementById: () => null, body: null, head: null, createElement: () => ({ style: {}, querySelector: () => null }) },
+      localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: () => { throw new Error("remove failed"); } }, window: null };
+    sb.window = { ENGINE_LOCK_CFG: { base: "https://example.invalid", key: "TN_LOCK_TOKEN_V3", title: "T" }, addEventListener() {},
+      fetch: async () => ({ status: 200, ok: true, json: async () => ({ ok: true, configured: true, valid: true }) }) };
+    vm.createContext(sb); vm.runInContext(src("tools/engine-lock.client.js"), sb);
+    sb.window.__engineLock.show("expired"); await tick();
+    ok("a failed token delete does not bring the stale token back (26)", sb.window.__engineLock.token() === ""); }
+  { let written = null;
+    const cx2 = { console, TN_TEST_MODE: false, TRACKER_KEY: "TN_TRACKER_V1", TN_TRACKER_BAK_KEY: "B", TN_TRACKER_CORRUPT_KEY: "C",
+      g_tracker: { picks: [{ signature: "old", resultStatus: "pending" }] }, g_tnPersist: {}, window: {},
+      leanFix() {}, trackerDebug() {}, tnStampRevs() {}, tnTombReload() {}, tnParseSnap: (v) => { try { const j = JSON.parse(v || "null"); return j && j.picks; } catch { return null; } },
+      tnMergeInto: () => ({ added: 0, replaced: 0 }), engineDebug() {}, tnPruneOldPicks() {}, tnSyncFp() {}, tnIdbSave() {}, tnPaintBadge() {}, tnScheduleRetry() {},
+      localStorage: { getItem(k) { if (k === "TN_TRACKER_V1") throw new Error("read failed"); return written; }, setItem(k, v) { written = v; }, removeItem() {} } };
+    vm.createContext(cx2); vm.runInContext(grab("trackerSave") + ";trackerSave()", cx2);
+    ok("a tracker copy that could not be read is not overwritten (34)", written === null); }
+  { const now2 = Date.now(), m = P.mergePool([{ id: "1", t: now2, hid: "sr:competitor:5", ground: "Clay", cat: "ATP" }], [{ id: "1", t: now2, hid: null, ground: "", cat: "" }], now2)[0];
+    ok("a duplicate pool row keeps the fields the later copy lacks (50)", m.hid === "sr:competitor:5" && m.ground === "Clay" && m.cat === "ATP"); }
+}
+
 console.log(`audit-fix tests: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

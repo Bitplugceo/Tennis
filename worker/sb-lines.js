@@ -68,6 +68,7 @@ export function pickMain(lines) {
 
 export function compactSbEvent(e, t) {
   if (!e || !e.eventId) return { skip: "no id" };
+  if (!String(e.homeTeamName || "").trim() || !String(e.awayTeamName || "").trim()) return { skip: "no name" };
   const c = (e.sport && e.sport.category) || {}; const tour = c.tournament || {};
   const cat = String(c.name || (t && t.categoryName) || ""), tn = String(tour.name || (t && t.name) || "");
   const src = e.eventSource && e.eventSource.preMatchSource && e.eventSource.preMatchSource.sourceType;
@@ -105,10 +106,10 @@ export function unpackEvent(c) {
 }
 
 export function buildSnapshot(pages, meta) {
-  const events = new Map(), skipped = { itf: 0, doubles: 0, simulated: 0, "not pre-match": 0, "no id": 0 }, issues = [];
-  pages.forEach((body) => {
+  const events = new Map(), skipped = { itf: 0, doubles: 0, simulated: 0, "not pre-match": 0, "no id": 0, "no name": 0 }, issues = [];
+  (pages || []).forEach((body) => {
     const d = body && body.data; const tours = Array.isArray(d) ? d : (d && Array.isArray(d.tournaments) ? d.tournaments : []);
-    tours.forEach((t) => (t.events || []).forEach((e) => { let r; try { r = compactSbEvent(e, t); } catch (_e) { r = { skip: "malformed event" }; } if (r.skip) { skipped[r.skip] = (skipped[r.skip] || 0) + 1; return; } events.set(r.ev.eventId, r.ev); r.ev.issues.forEach((x) => issues.push(r.ev.eventId + ": " + x)); }));
+    tours.forEach((t) => { if (!t || !Array.isArray(t.events)) { skipped["malformed event"] = (skipped["malformed event"] || 0) + 1; return; } t.events.forEach((e) => { let r; try { r = e && typeof e === "object" ? compactSbEvent(e, t) : { skip: "malformed event" }; } catch (_e) { r = { skip: "malformed event" }; } if (r.skip) { skipped[r.skip] = (skipped[r.skip] || 0) + 1; return; } events.set(r.ev.eventId, r.ev); r.ev.issues.forEach((x) => issues.push(r.ev.eventId + ": " + x)); }); });
   });
   const list = [...events.values()].sort((x, y) => x.start - y.start).map(packEvent);
   return Object.assign({ ok: true, v: 2, at: Date.now(), n: list.length, skipped, issues: issues.slice(0, 50), events: list }, meta || {});
@@ -117,7 +118,7 @@ export function buildSnapshot(pages, meta) {
 export const PAGE_KEEP_MS = 4 * 3600e3;
 export const START_GRACE_MS = 60 * 60e3; export function rawEventCount(body) {
   const d = body && body.data; const tours = Array.isArray(d) ? d : (d && Array.isArray(d.tournaments) ? d.tournaments : []);
-  return tours.reduce((n, t) => n + ((t && t.events) || []).length, 0);
+  return tours.reduce((n, t) => n + (t && Array.isArray(t.events) ? t.events.length : 0), 0);
 }
 export function mergeSnapshotPage(prev, body, pageNum, at, size) {
   const fresh = buildSnapshot([body], {}), d = body && body.data, asked = size || 100, raw = rawEventCount(body);

@@ -32,7 +32,7 @@ const ok = (name, c, extra) => { if (c) pass++; else { fail++; console.log("  FA
   ok("grade from the win chance: A 65%, B 58%", np.grade === grade(np.pSide), np.grade);
   ok("no price, EV or money field on a row", !Object.keys(np).some((k) => /odds|price|^ev$|fair$|vig/i.test(k)) && !/price|odds/i.test(np.reason), Object.keys(np).join());
   ok("suspended line: predicted the same way", R.suspended.pick === np.pick && R.suspended.grade === np.grade && /suspended/.test(R.suspended.reason), R.suspended.reason);
-  ok("near even: NO PLAY under the minimum edge", R.near.pick === "NO PLAY" || R.near.diff >= 0.03, JSON.stringify([R.near.pick, R.near.diff]));
+  ok("near even: NO PLAY exactly under the minimum edge", (R.near.diff < 0.03) === (R.near.pick === "NO PLAY"), JSON.stringify([R.near.pick, R.near.diff]));
   ok("low confidence: NO PLAY", R.lowConf.pick === "NO PLAY" && /low confidence/.test(R.lowConf.reason));
   ok("no line: NO PLAY", R.noLine.pick === "NO PLAY");
   ok("books the listed selection", R.book && R.book.outcomeId === "13" && R.book.marketId === "18");

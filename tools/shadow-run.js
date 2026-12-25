@@ -53,8 +53,8 @@ function serve() {
       await refreshLeagues(); const ls = document.getElementById("leagueSelect"); if (ls) ls.value = "";
       const r = await loadFixtures(day);
       let saved = {}; try { saved = (await (await fetch(TN_WORKER_URL + "/tn/fast")).json()).rows || {}; } catch (_e) {}
-      const now = Date.now(), all = (AppState.fixtures || []).filter((f) => Number(f.start) > now + 30 * 60e3 && Number(f.start) < until);
       await tnPullSaved(true);
+      const now = Date.now(), all = (AppState.fixtures || []).filter((f) => Number(f.start) > now + 30 * 60e3 && Number(f.start) < until);
       const good = (f) => { const lg = TN_LEAGUES[f.lkey], x = tnSavedMap()[f.eventId]; if (x && Number(x.at) < fixedAt && now >= fixedAt) return false; if (x && lg) return !!tnSavedRows(f.ev, lg) && now - Number(x.at) < 4 * 3600e3; return !!(saved[f.eventId] && now - Number(saved[f.eventId].at) < resaveMs); };
       const fresh = all.filter((f) => !good(f));
       const list = fresh.sort((a, b) => a.start - b.start).slice(0, max);
@@ -63,6 +63,7 @@ function serve() {
     slates.push(slate); left -= slate.list.length;
     console.log(`${day ? "tomorrow" : "today"}: fixtures listed: ${slate.n}; starting by the end of tomorrow: ${slate.due}; already predicted: ${slate.alreadySaved}; running ${slate.list.length}`);
     for (const f of slate.list) {
+      if (!(Number(f.start) > Date.now() + 30 * 60e3)) { out.push({ match: f.home + " v " + f.away, id: f.eventId, skipped: "starts within 30 minutes" }); console.log(JSON.stringify(out[out.length - 1])); continue; }
       const r = await page.evaluate(async (id) => {
         const sel = document.getElementById("fixtureSelect"); sel.value = id; await onFixtureSelect();
         try { await window.__bbFixtureFetchP; } catch (_e) {}

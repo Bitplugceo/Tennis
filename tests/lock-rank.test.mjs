@@ -35,7 +35,7 @@ function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 10139
   for (let i = 0; i < 400; i++) rows.push({ match: "n" + i, at: i, league: "x", market: "p1", p: 0.55, result: i % 3 === 0 ? "loss" : "win" });
   const st = L.buildStats(rows);
   const sf = L.score({ p: 0.6, market: "ft", league: "x" }, st), sp = L.score({ p: 0.55, market: "p1", league: "x" }, st);
-  ok(sf.shift < -0.15 + 1e-9 || sf.shift < -0.1, "losing market shifted down (" + sf.shift.toFixed(3) + ")");
+  ok(sf.shift < -0.1, "losing market shifted down (" + sf.shift.toFixed(3) + ")");
   ok(sp.shift > 0.05, "winning market shifted up (" + sp.shift.toFixed(3) + ")");
   ok(sf.shift >= -0.15 && sp.shift <= 0.15, "shift stays within 15 points");
   ok(L.chooseNew([{ p: 0.6, market: "ft", league: "x" }, { p: 0.55, market: "p1", league: "x" }], st) === 1, "the evidence rule prefers the market that really wins");

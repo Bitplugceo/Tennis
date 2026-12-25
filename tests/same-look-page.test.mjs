@@ -1,7 +1,7 @@
 /* The five engines look the same (owner's order of 24 Dec 2026): the output table with its "why" box, Tracked Picks, the report, Results, the learning page and the logs, on the real
    page of this engine at phone size. The same test in all five engines; only the numbers and the names of the markets are the engine's own. */
 import { createRequire } from "module"; import http from "http"; import fs from "fs"; import path from "path"; const need = createRequire(import.meta.url);
-let pw = null; for (const m of ["playwright", "/opt/node22/lib/node_modules/playwright"]) { try { pw = need(m); break; } catch (_e) {} } if (!pw) { console.log("skipped: no playwright here"); process.exit(0); }
+let pw = null; for (const m of ["playwright", "/opt/node22/lib/node_modules/playwright"]) { try { pw = need(m); break; } catch (_e) {} } if (!pw) { console.log("FAIL: no playwright here, so nothing was checked"); process.exit(1); }
 const root = new URL("..", import.meta.url).pathname; let pass = 0, fail = 0; const ok = (n, c, x) => { if (c) pass++; else { fail++; console.log("  FAIL " + n + (x === undefined ? "" : " " + JSON.stringify(x))); } }, same = (n, a, b) => ok(n, JSON.stringify(a) === JSON.stringify(b), { got: a, want: b });
 const page = fs.readFileSync(root + "index.html", "utf8"), k = /BB_LOCK_TOKEN_V2/.test(page) ? "bb" : /IH_LOCK_TOKEN_V3/.test(page) ? "ih" : /BZ_LOCK_TOKEN_V3/.test(page) ? "bz" : /AF_LOCK_TOKEN_V3/.test(page) ? "af" : "tn", H = "Toronto Bears", A = "Boston Hawks";
 /* total, team, handicap, part: name, line, projection, edge; score: a settled game; r: what is asked for */

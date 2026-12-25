@@ -48,4 +48,45 @@ for (const [file, every, first] of [["shared/brain-watch.js", 30, 6000]]) { let 
 /* 7. nothing dead, nothing of another sport */
 { const page = text("index.html"), all = fs.readdirSync(new URL("worker/", HERE)).filter((f) => /\.js$/.test(f)).map((f) => text("worker/" + f)).join("\n"), dep = text(".github/workflows/deploy-tennis-worker.yml"), sent = [...dep.matchAll(/secret put (\w+)/g)].map((x) => x[1]); ok("every secret the deploy hands over is read by the worker", sent.length >= 4 && sent.every((s) => all.includes(s)), sent.filter((s) => !all.includes(s)));
   for (const n of ["buildTrackRecord", "TIER_PEN", "shrinkRes", "selectParlayEx", "trackerHealthBtn", "apChips", "l10-incomplete"]) ok(n + " is gone from the page", !page.includes(n)); ok("nobody watches matches for the phones any more: the server settles", !/pushWatchTick|pushSrFinal/.test(all)); }
+
+/* 8. basketball audit issues 151-200, the ones tennis had too */
+{ const R = await import("../worker/results.js"), CM = await import("../worker/cloudbet-map.js"), SB = await import("../worker/sb-lines.js"), CB = await import("../worker/cb-fallback.js"), ST = await import("../worker/store.js"), SH = await import("../worker/shards.js"), F = (await import("../shared/tn-formula.js")).default;
+  ok("152 shadow rechecks the 30 minute lead", /starts within 30 minutes/.test(text("tools/shadow-run.js")));
+  ok("158 a null history row does not abort the formula", F.share({ params: null }, [null, { gW: 12, gL: 6 }], 10).n === 1 && F.load([null, { t: 1, gW: 6, gL: 4 }], 2).m3 === 1);
+  ok("164 a missing actual is not 0", R.gradeOf({ marketKey: "tg", side: "UNDER", line: 0.5 }, null) === null && R.gradeOf({ marketKey: "tg", side: "UNDER", line: 0.5 }, "") === null);
+  ok("164 a 0-0 set decides nothing", R.settleRetiredRow({ marketKey: "fh", side: "A", line: -0.5, bo: 3 }, { g: [[0, 0], [1, 0]], st: "Retired" }).status === "void");
+  ok("165 postponed is not void", R.settleFromRow({ marketKey: "tg", side: "OVER", line: 22.5 }, { st: "Postponed", g: [], ss: "" }) === null && !R.isTerminal({ st: "Postponed" }));
+  ok("174 a shared surname with another first name does not match", CM.nameScore("J. Smith", "M. Smith") < 0.5 && CM.nameScore("John Smith", "James Smith") < 0.5 && CM.nameScore("J. Smith", "John Smith") === 1);
+  ok("178 fast snapshot size counts bytes", !B.fastValid({ id: "sr:match:1", at: 1, start: 2, A: "A", B: "B", inputs: { x: "€".repeat(9000) } }));
+  ok("192 malformed tournaments lose nothing else", SB.buildSnapshot([{ data: { tournaments: [null, { events: "x" }, { events: [null] }] } }], {}).n === 0 && SB.rawEventCount({ data: { tournaments: [null, { events: "abc" }, { events: [1, 2] }] } }) === 2 && CB.srCompactDay({ doc: [{ data: { sport: { realcategories: [null, { name: "ATP", tournaments: [{ name: "X", matches: [{ _id: 1, teams: { home: { name: "A" }, away: { name: "B" } }, _dt: { uts: 1 } }] }] }] } } }] }).length === 1);
+  ok("199 edge reason never prints the same number both sides", /tnEdgeBelow/.test(text("engine/tn-app-v2.js")));
+  /* 154 a corrected final reaches the player history */
+  m.clear(); const ev = (g, ss) => [{ name: "ATP Doha", categoryName: "ATP", events: [{ eventId: "sr:match:9", estimateStartTime: Date.now() - H, homeTeamName: "Alpha, Ann", awayTeamName: "Beta, Bea", matchStatus: "Ended", status: 3, setScore: ss, gameScore: g }] }];
+  await B.storeRows(env, ev(["6:4", "6:4"], "2:0")); await B.storeRows(env, ev(["6:4", "4:6", "6:3"], "2:1"));
+  const hist = [...m.values()].map((x) => x.b).join(" "); ok("154 corrected score replaces the history row", hist.includes('"s":[[6,4],[4,6],[6,3]]') && !hist.includes('"s":[[6,4],[6,4]]'), hist.slice(0, 300));
+  /* 163/167/175 through the routes, made-up answers only */
+  const json = (body, status) => new Response(JSON.stringify(body), { status: status || 200, headers: { "Content-Type": "application/json" } });
+  let pulled = 0; const stream = new ReadableStream({ pull(c) { pulled++; if (pulled > 50) c.close(); else c.enqueue(new Uint8Array(1024 * 1024).fill(120)); } });
+  const pr = await B.backendRoute(new Request("https://x/tn/pool?part=rows", { method: "POST", body: stream, duplex: "half" }), new URL("https://x/tn/pool?part=rows"), env, ctx, json);
+  ok("163 pool cap stops the body while it arrives", pr.status === 413 && pulled <= 42, pulled);
+  const puts = []; globalThis.caches = { default: { match: async () => null, put: async (k, v) => { puts.push(await v.text()); } } };
+  globalThis.fetch = async () => new Response('{"doc":[{"event":"x","data":', { status: 200 });
+  await B.backendRoute(new Request("https://x/sr/gismo/stats_team_lastx/1/50"), new URL("https://x/sr/gismo/stats_team_lastx/1/50"), env, ctx, json); await new Promise((r) => setTimeout(r, 20));
+  ok("167 a truncated gismo answer is not cached", puts.length === 0, puts);
+  globalThis.caches = { default: { match: async () => null, put: async () => {} } };
+  globalThis.fetch = async () => new Response(JSON.stringify({ doc: [{ event: "match_info", data: { match: { _id: 1, status: { _id: 0, name: "Not started" }, teams: { home: { name: "A" }, away: { name: "B" } }, periods: {}, result: {} } } }] }), { status: 200 });
+  const ids = [...Array(30)].map((_, i) => "sr:match:" + (i + 1)).join(",") + ",abc";
+  const lr = await B.backendRoute(new Request("https://x/sporty/live?ids=" + ids), new URL("https://x/sporty/live?ids=" + ids), env, ctx, json), lj = await lr.json();
+  ok("175 dropped live ids are named", lj.asked === 25 && lj.missing.includes("abc") && lj.missing.includes("sr:match:30"), lj.missing);
+  /* 166/176/177 */
+  globalThis.fetch = async () => new Response("x", { status: 200, headers: { ETag: '"e1"' } });
+  const mr = await W.fetch(new Request("https://x/app-mirror/x.constructor"), {}, ctx);
+  ok("166 inherited extension names are refused", mr.status === 404 || mr.status === 400, mr.status);
+  m.clear(); m.set("tennis/v2/picks/2026-12-25.json", { b: "{corrupt", etag: "e1" });
+  let threw = false; try { await SH.readRange(env, "picks", Date.parse("2026-12-25"), Date.parse("2026-12-25"), (r) => r.sig, () => 0); } catch (e) { threw = /store_corrupt/.test(e.message); }
+  ok("177 a corrupt shard fails closed", threw);
+  let threw2 = false; try { await ST.update(env, "picks/2026-12-25.json", { rows: {} }, (v) => { v.rows = { a: { sig: "a" } }; }); } catch (e) { threw2 = /store_corrupt/.test(e.message); }
+  ok("176/203 corrupt stored text is quarantined and never overwritten", threw2 && [...m.keys()].some((k) => k.includes(".corrupt-")) && m.get("tennis/v2/picks/2026-12-25.json").b === "{corrupt", [...m.keys()]);
+  m.clear();
+}
 console.log("proven fixes: " + pass + " passed, " + fail + " failed"); process.exit(fail ? 1 : 0);

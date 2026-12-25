@@ -18,7 +18,7 @@ export function poolRowOf(r) {
 export function mergePool(oldRows, addRows, now) {
   const cut = (now || Date.now()) - POOL_KEEP_DAYS * DAY, by = new Map();
   (oldRows || []).forEach((r) => { if (r && r.id && r.t >= cut) by.set(r.id, r); });
-  (addRows || []).forEach((r) => { if (r && r.id && r.t >= cut) by.set(r.id, r); });
+  (addRows || []).forEach((r) => { if (r && r.id && r.t >= cut) { const o = by.get(r.id); if (o) { const m = Object.assign({}, o, r); Object.keys(o).forEach((k) => { if (m[k] == null || m[k] === "") m[k] = o[k]; }); by.set(r.id, m); } else by.set(r.id, r); } });
   return [...by.values()].sort((a, b) => a.t - b.t);
 }
 
