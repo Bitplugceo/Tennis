@@ -19,6 +19,7 @@ const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
 import { TN_LOCK } from "./lock-instance.js";
 import { pushSettled, pushItemOf } from "./push.js";
 import { evaluateLeagues, LEAGUE_TRUST_RULES } from "./league-trust.js";
+import { configLab, ruleName } from "./config-lab.js";
 import { edgeRowsOfRecord, tuneAll, edgePublic, EDGE_RULES } from "./edge-learn.js";
 export const TN_PUSH_CFG = { engine: "tn", name: "Tennis", subject: "https://bitplugceo.github.io/TheBetCeo-Tennis/", watch: false };
 export async function writeAllowed(request, env) { return TN_LOCK.allowed(request, env); }
@@ -329,14 +330,28 @@ export function trustRowsOfLedger(recs) {
   });
   return out;
 }
+/* the settled picks of all versions, each with the settings it was made under, for the Config lab */
+const LAB_NAME = { tg: "Total match games", gh: "Game handicap", pa: "Player A games", pb: "Player B games", sh: "Set handicap", ft: "First set total games", fh: "First set handicap" };
+export function labRows(recs) {
+  const out = [];
+  (recs || []).forEach((r) => {
+    const f = r && r.league && finalFromResult(r.result); if (!f || !Array.isArray(r.markets)) return;
+    r.markets.forEach((q) => {
+      if (!q || !LAB_NAME[q.k] || !q.pick || q.pick === "NO PLAY" || !q.side) return;
+      const g = gradeOf({ marketKey: q.k, side: q.side, line: playedLine(q.side, q.line) }, actualOf(q.k, f)); if (g !== "win" && g !== "loss") return;
+      out.push({ win: g === "win", set: { "Rule of the engine": ruleName(String((r.fin && r.fin.m) || "")), "Formula": r.build, "Strength model": r.model, ["Minimum edge, " + r.league + ", " + LAB_NAME[q.k]]: q.me === null || q.me === undefined ? "" : Math.round(1000 * Number(q.me)) / 10 } });
+    });
+  });
+  return out;
+}
 export async function leagueTrustPass(env, now) {
   now = now || Date.now();
-  const { mv, recs } = sameFormula(await readRange(env, LG.kind, now - LEAGUE_TRUST_RULES.WINDOW_DAYS * DAY, now, LG.key, LG.at));
+  const every = await readRange(env, LG.kind, now - LEAGUE_TRUST_RULES.WINDOW_DAYS * DAY, now, LG.key, LG.at), { mv, recs } = sameFormula(every);
   const rows = trustRowsOfLedger(recs);
   let prev = (await getJson(env, TRUST_KEY, null)).value;
   if (prev && mv && prev.mv !== mv) prev = { leagues: {}, log: Object.keys(prev.leagues || {}).filter((lg) => ["paused", "probation"].includes(prev.leagues[lg].state)).map((lg) => ({ at: now, lg, from: prev.leagues[lg].state, to: "new", why: "new formula: the record starts again" })).concat(prev.log || []) };
   /* LOCKED NOTE #137: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-  const next = Object.assign(evaluateLeagues(rows, prev, now), { mv: mv || (prev && prev.mv) || "" });
+  const next = Object.assign(evaluateLeagues(rows, prev, now), { mv: mv || (prev && prev.mv) || "", config: configLab(labRows(every)) });
   await putJson(env, TRUST_KEY, next);
   return { rows: rows.length, counts: next.counts };
 }

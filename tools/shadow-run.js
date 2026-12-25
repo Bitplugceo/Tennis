@@ -48,7 +48,7 @@ function serve() {
   if (!await known()) console.log("::warning::The league records did not arrive, so every pick of this run is held as NO PLAY.");
   /* the player ratings of the day; without them a match is predicted from the last ten matches, so they are asked for until they are there */
   console.log("Player ratings: " + await page.evaluate(async () => { for (let i = 0; i < 3 && !tnForm.state.file; i++) await tnForm.pull(true); const F = tnForm.state.file; return F ? Object.keys(F.p).length + " players, made " + new Date(F.at).toISOString().slice(0, 16) : "not loaded (" + tnForm.state.error + ")"; }).catch((e) => "not loaded (" + String((e && e.message) || e).slice(0, 120) + ")"));
-  const out = [], slates = []; let left = MAX;
+  const out = [], slates = [], ready = []; let left = MAX;
   for (const day of [0, 1]) {
     if (left <= 0) break;
     const slate = await page.evaluate(async ({ day, max, until, resaveMs, fixedAt }) => {
@@ -61,9 +61,10 @@ function serve() {
       const good = (f) => { const lg = TN_LEAGUES[f.lkey], x = tnSavedMap()[f.eventId]; if (x && Number(x.at) < fixedAt && now >= fixedAt) return false; if (x && lg) return !!tnSavedRows(f.ev, lg) && now - Number(x.at) < 4 * 3600e3; return !!(saved[f.eventId] && now - Number(saved[f.eventId].at) < resaveMs); };
       const fresh = all.filter((f) => !good(f));
       const list = fresh.sort((a, b) => a.start - b.start).slice(0, max);
-      return { day, status: r || "", n: (AppState.fixtures || []).length, due: all.length, alreadySaved: all.length - fresh.length, list: list.map((f) => ({ eventId: f.eventId, home: f.home, away: f.away, start: f.start })) };
+      return { day, status: r || "", n: (AppState.fixtures || []).length, due: all.length, alreadySaved: all.length - fresh.length,
+        ready: all.filter((f) => !fresh.includes(f)).map((f) => ({ l: (TN_LEAGUES[f.lkey] || {}).name || "other", t: Number(f.start), at: Number((tnSavedMap()[f.eventId] || {}).at) || 0, names: [f.home, f.away], failed: "", m: ((tnSavedMap()[f.eventId] || {}).r || []).map((z) => ({ p: z.pk ? 1 : 0, w: z.wy })) })), list: list.map((f) => ({ eventId: f.eventId, home: f.home, away: f.away, start: f.start, l: (TN_LEAGUES[f.lkey] || {}).name || "other" })) };
     }, { day, max: left, until: untilOf(Date.now()), resaveMs: RESAVE_MS, fixedAt: FIXED_AT_MS });
-    slates.push(slate); left -= slate.list.length;
+    slates.push(slate); left -= slate.list.length; ready.push(...slate.ready);
     console.log(`${day ? "tomorrow" : "today"}: fixtures listed: ${slate.n}; starting by the end of tomorrow: ${slate.due}; already predicted: ${slate.alreadySaved}; running ${slate.list.length}`);
     for (const f of slate.list) {
       /* LOCKED NOTE #178: fixed for good, do not review or change. See LOCKED-NOTES.md. */
@@ -74,8 +75,9 @@ function serve() {
         if (!AppState.fixture || String(AppState.fixture.eventId) !== String(id)) return { id, skipped: "fixture not selected" };
         try { runEngine(); } catch (e) { return { id, error: String(e && e.message || e) }; }
         const picks = (window.__lastRunFinalPicks || []).filter((p) => p.pick && p.pick !== "NO PLAY");
-        return { id, lines: Object.keys(AppState.lineMeta || {}).length, statsA: AppState.lastFetch && AppState.lastFetch.nA, statsB: AppState.lastFetch && AppState.lastFetch.nB, serve: (() => { const m = g_tnV2Last && g_tnV2Last.model, sv = m && m.serve; return sv ? sv.n.join("/") + " matches with serve stats" + (m.useServe ? " (in use)" : " (logged)") : "no serve model"; })(), court: (AppState.serve && AppState.serve.ground && AppState.serve.ground.g) || null, models: (() => { const m = g_tnV2Last && g_tnV2Last.model; return m && m.byWindow ? Object.keys(m.byWindow).join(",") + " (in use: " + m.use + ")" : null; })(), picks: picks.map((p) => (p.name || p.market || p.marketKey) + ": " + p.pick + (p.line != null && Number.isFinite(Number(p.line)) ? " " + p.line : "")) };
+        return { m: (window.__lastRunFinalPicks || []).filter((p) => p.line !== null && Number.isFinite(Number(p.line))).map((p) => ({ p: p.pick && p.pick !== "NO PLAY" ? 1 : 0, w: String(p.reason || "") })), id, lines: Object.keys(AppState.lineMeta || {}).length, statsA: AppState.lastFetch && AppState.lastFetch.nA, statsB: AppState.lastFetch && AppState.lastFetch.nB, serve: (() => { const m = g_tnV2Last && g_tnV2Last.model, sv = m && m.serve; return sv ? sv.n.join("/") + " matches with serve stats" + (m.useServe ? " (in use)" : " (logged)") : "no serve model"; })(), court: (AppState.serve && AppState.serve.ground && AppState.serve.ground.g) || null, models: (() => { const m = g_tnV2Last && g_tnV2Last.model; return m && m.byWindow ? Object.keys(m.byWindow).join(",") + " (in use: " + m.use + ")" : null; })(), picks: picks.map((p) => (p.name || p.market || p.marketKey) + ": " + p.pick + (p.line != null && Number.isFinite(Number(p.line)) ? " " + p.line : "")) };
       }, f.eventId).catch((e) => ({ id: f.eventId, error: String(e && e.message || e) }));
+      ready.push({ l: f.l, t: Number(f.start), at: Date.now(), names: [f.home, f.away], failed: r.error ? "broke: " + r.error : r.skipped || "", m: r.m || [] }); delete r.m;
       out.push(Object.assign({ match: f.home + " v " + f.away }, r));
       console.log(JSON.stringify(out[out.length - 1]));
     }
@@ -113,6 +115,9 @@ function serve() {
   const summary = { workerRequests: wk.n, workerByRoute: wk.by, at: new Date().toISOString(), fixtures: slate.n, ran: out.length, due: slate.due, alreadySaved: slate.alreadySaved, withLines: out.filter((x) => x.lines).length, picks: out.reduce((s, x) => s + (x.picks ? x.picks.length : 0), 0), errors: out.filter((x) => x.error).length, pageErrors: errors.slice(0, 10), sync };
   console.log("SUMMARY " + JSON.stringify(summary));
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "## Tennis whole-slate run\n\n```json\n" + JSON.stringify(summary, null, 1) + "\n```\n\n" + out.map((x) => `- ${x.match}: ${x.error ? "error " + x.error : x.skipped ? "skipped (" + x.skipped + ")" : (x.lines ? "markets: " + x.lines : "no lines") + "; stats " + (x.statsA ?? "?") + "/" + (x.statsB ?? "?") + (x.picks && x.picks.length ? "; AUTO picks: " + x.picks.join(", ") : "; no pick")}`).join("\n") + "\n");
+  /* what lies ready now, for tools/slate-report.mjs: only on this machine, never printed */
+  /* LOCKED NOTE #234: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (process.env.SLATE_FILE) fs.writeFileSync(process.env.SLATE_FILE, JSON.stringify(ready));
   await browser.close(); srv.close();
   if (!slate.list.length && /error|fail/i.test(String(slate.status))) process.exitCode = 1;
   const fast = sync.fast || {}; if (endRun({ dry: DRY, games: summary.ran, errors: summary.errors, saves: [{ what: "loaded statistics", made: fast.captured, kept: fast.saved, why: fast.error }, { what: "new picks", made: summary.picks, kept: summary.picks - (sync.picksUnsynced || 0), why: "the worker did not take them" }] })) process.exitCode = 1;

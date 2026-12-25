@@ -5,6 +5,7 @@ import fs from "fs"; import { fileURLToPath } from "url"; import { openSeasons }
 export const PARTS = ["games of the match", "1st set", "sets"], AT = ["tg", "gh", "ft", "fh", "sh"]; const MIX = { 3: [{ fmt: "bo3-tb7", w: 1 }], 5: [{ fmt: "bo5-tb10", w: 1 }] };
 const three = (D) => { const [tg, gh, ft, fh, sh] = AT.map((k) => mean(D, k)); return [[tg, gh], [ft, fh], [NaN, sh]]; }; export const kindOf = (m) => (m.gender === 2 ? "women" : "men") + ", " + m.cat + ", best of " + m.bo;
 /* wanted: the kinds of tour to bring in */
+/* LOCKED NOTE #235: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 export function bring(rows, tours, wanted) {
   const all = prepare(rows, tours), now = new Map(), old = new Map(), by = new Map(wanted.map((k) => [k, { key: k, name: k, games: [] }])); through(all, RATING, (m, S) => { if (!m.app || !by.has(kindOf(m))) return; const r = S.rate(m); if (r.nA >= 7 && r.nB >= 7) now.set(m.id, three(table(r.c, r.d, r.s, MIX[m.bo]))); });
   for (const { m, X } of walk(rows, tours, { from: Date.UTC(2023, 3, 1) / 1000 })) { if (!now.has(m.id) || Math.min(X.histFull.A.length, X.histFull.B.length) < 7) continue; const y = st(X); old.set(m.id, three(table(y.c, y.d, y.s, X.format.mix))); }

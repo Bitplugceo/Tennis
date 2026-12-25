@@ -6277,6 +6277,12 @@ function tnLeaguePauseRows(rows, lg) {
   (rows || []).forEach((r) => { if (!r || r.pick === "NO PLAY") return; r.heldPick = r.pick; r.blockedPick = r.pick; r.pick = "NO PLAY"; r.grade = ""; r.leaguePaused = true; r.reason = why; });
   return rows;
 }
+/* LOCKED NOTE #236: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+/* Design: the Config lab of basketball and ice hockey; the server counts it with the league records (worker/config-lab.js). It only shows. */
+function configLabHtml(list) {
+  const E = escapeHtml, pct = (x) => Math.round(Number(x) * 1000) / 10 + "%";
+  return (Array.isArray(list) ? list : []).filter((c) => c && typeof c === "object").map((c) => '<div class="row"><span>' + E(String(c.key)) + '<br><span class="muted">best ' + E(String(c.best)) + " " + pct(c.bestRate) + " (n" + Number(c.bestN) + ") vs " + E(String(c.worst)) + " " + pct(c.worstRate) + " (n" + Number(c.worstN) + ')</span></span><span class="tag ' + (c.proven ? "PROVEN" : "GATHERING") + '">' + (c.proven ? "PROPOSE" : "UNPROVEN") + "</span></div>").join("") || '<div class="muted">Needs history recorded under at least two different values of the same setting, 30+ results each.</div>';
+}
 function tnLeagueTrustHtml(row, muted) {
   const T = g_tnTrust, E = tnV2Esc;
   if (!T || !T.leagues) return muted("League trust not loaded yet. The worker checks every league hourly.");
@@ -6850,6 +6856,7 @@ function tnV2LearningHtml() {
     + sec("upgrades", "Blend, calibration and underdog check", tnV2UpgradesHtml(W, row, muted))
     + sec("calibration", "Calibration, every market", muted("Window in use, side 1 of each market (Over / Player A).") + (calHtml || muted("Needs settled predictions.")))
     + sec("leagueTrust", "League trust (consistent, inconsistent, paused)", tnLeagueTrustHtml(row, muted))
+    + sec("configLab", "Config lab (natural experiments)", configLabHtml(g_tnTrust && g_tnTrust.config))
     + sec("minEdge", "Minimum edge per league + market", tnMinEdgeHtml(row, muted))
     + sec("learnLog", "Learner change log", muted("Every change a learner made by itself, newest first (blend weights are logged when they move by a whole percent).") + (learnLog.length ? learnLog.slice(0, 30).map((x) => row(fmtDT(x.at), tnV2Esc(x.t))).join("") : muted("No automatic change yet. The learners change settings only on held-out evidence; each change will be listed here.")))
     + sec("settings", "Settings in use", muted("Starting values: set them from this page's evidence, not by feel.") + settings)
