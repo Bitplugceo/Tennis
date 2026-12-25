@@ -1113,3 +1113,8 @@ Where: `worker/push.js`
 Before: The first fix of audit issue 10 kept the unlock out of the large storage altogether, and the length of the PIN with it, because its name begins the same way. On a phone whose storage is full both were lost, so the app asked for the PIN at every start and the button was needed each time.  
 Now: On a full phone the large storage holds both, and the next start has them. A deleted unlock stays deleted, also when the app is closed at once, and an old copy that the note does not name is thrown away. Basketball keeps its storage in the page itself and did not have this fault.  
 Where: `shared/phone-room.js`
+
+**#223 The matches that wait for a result show their players**  
+Before: On the Learning page the list "Settlement coverage (waiting matches)" showed "? vs ?" for every match, because a tennis record keeps its names as a list of players and not as home and away. The other four engines keep home and away and show them.  
+Now: The names are taken from the list of players.  
+Where: `engine/tn-app-v2.js`

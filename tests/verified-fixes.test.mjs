@@ -18,4 +18,6 @@ const quiet = (name) => { const i = page.search(new RegExp("(?:async )?function 
   const api = new Function("localStorage", "KEY", "var mem = null, memLost = false; " + src.slice(a, z) + "; return { load: load, save: save, clear: clearTok };")({ getItem: () => stored.v, setItem: () => { throw new Error("full"); }, removeItem: () => { throw new Error("blocked"); } }, "K");
   const first = api.load().token; api.clear(); const gone = api.load(); api.save({ token: "new", exp: Date.now() + 9e6 }); const now = api.load().token; api.clear(); ok("a thrown away unlock stays gone, a new one counts", first === "old" && gone === null && now === "new" && api.load() === null, [first, gone, now]);
   ok("the page runs the same lock", page.includes(src.slice(a, z).replace(/^.*LOCKED NOTE #.*\n/gm, "").trim().split("\n")[0])); }
+/* LOCKED NOTE #223 (LOCKED #223): the matches that wait for a result show the names of the players */
+{ const names = new Function(quiet("tnV2Names") + "; return tnV2Names;")(); ok("a waiting match shows its players", names({ players: ["Made Up", "Player Two"] }) === "Made Up vs Player Two" && names({ home: "A", away: "B" }) === "A vs B" && names({}) === "? vs ?"); }
 console.log("verified fixes: " + pass + " passed, " + fail + " failed"); process.exit(fail ? 1 : 0);

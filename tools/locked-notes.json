@@ -2382,5 +2382,16 @@
    "NO_COPY = /(LOCK_TOKEN|CLOUD_TOKEN|engineUnlock)(?!.*_LEN$)/"
   ],
   "test": "tests/pin-full-phone.test.mjs"
+ },
+ {
+  "n": 223,
+  "title": "The matches that wait for a result show their players",
+  "was": "On the Learning page the list \"Settlement coverage (waiting matches)\" showed \"? vs ?\" for every match, because a tennis record keeps its names as a list of players and not as home and away. The other four engines keep home and away and show them.",
+  "now": "The names are taken from the list of players.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "tnV2Esc(tnV2Names(x))"
+  ],
+  "test": "tests/verified-fixes.test.mjs"
  }
 ]
