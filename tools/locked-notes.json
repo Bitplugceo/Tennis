@@ -85,10 +85,13 @@
   "n": 9,
   "title": "Interrupted match",
   "was": "An interrupted game is reported as FINAL, and its real result is never sent.",
-  "now": "An interrupted match is watched until it really ends. A match that was cancelled, abandoned, postponed or not played is called that, not FINAL.",
+  "now": "This engine settles on its own server, so the part of the push code that watched games is gone. An old page that still hands in games gets a plain no. Fixed in tennis and baseball. Basketball and ice hockey: its watcher is in use. American football did not have this fault.",
   "file": "worker/push.js",
   "has": [
-   "if (/walkover|forfeit|cancel|abandon|postpon/i.test(name)) return { st: \"off\""
+   "error: \"settled_on_worker\""
+  ],
+  "gone": [
+   "pushWatchTick"
   ]
  },
  {
@@ -1023,7 +1026,9 @@
   "was": "A new pick reached Auto Parlay without its data quality, in tennis also without the own number and the limit of the 60% rule.",
   "now": "They go along with every pick.",
   "file": "index.html",
-  "has": ["reach: r.reach || undefined, dq: r.dq || undefined,"]
+  "has": [
+   "reach: r.reach || undefined, dq: r.dq || undefined,"
+  ]
  },
  {
   "n": 96,
@@ -1290,6 +1295,216 @@
   "has": [
    "report: the common cards in one order",
    "learning page: every box is closed until it is tapped"
+  ]
+ },
+ {
+  "n": 122,
+  "title": "Words on the closing-line page",
+  "was": "\"When it was not\" promised every pick that did not beat the closing line, but counted only those whose line moved against them.",
+  "now": "The sentence says what it counts: \"When the line moved against it\". Fixed in all five engines.",
+  "file": "shared/edge-lab.js",
+  "has": [
+   "When the line moved against it"
+  ]
+ },
+ {
+  "n": 123,
+  "title": "A refused pull of the saved picks",
+  "was": "The Military Raid and the sync button said that all went well when the server refused or did not answer.",
+  "now": "The raid lists the failed step, and the button says \"The server did not answer.\" Fixed in all five engines.",
+  "file": "index.html",
+  "has": [
+   "pullWorkerPicks(true)"
+  ]
+ },
+ {
+  "n": 124,
+  "title": "Usage badge",
+  "was": "The badge named two engines, but its number is the whole account.",
+  "now": "It says that all five engines share the number. Fixed in all five engines.",
+  "file": "index.html",
+  "has": [
+   "whole account: all five engines"
+  ]
+ },
+ {
+  "n": 125,
+  "title": "A restored pick stays",
+  "was": "A pick that was deleted and then restored from a backup disappeared again at the next contact with the server.",
+  "now": "A restore carries its own time, and page and server count it. An old copy still does not bring a deleted pick back. Fixed in American football, tennis and baseball. Basketball and ice hockey: a deleted pick stays deleted there, by its own locked note.",
+  "file": "index.html",
+  "has": [
+   "function tnRestorePicks(list)"
+  ]
+ },
+ {
+  "n": 126,
+  "title": "A corrected result reaches every phone",
+  "was": "A second phone took a result from the server only once and kept it when it was corrected or taken back.",
+  "now": "A result that came from the server follows the server. A result typed on the phone itself is left alone. Fixed in American football, tennis and baseball. Basketball and ice hockey did not have this fault.",
+  "file": "index.html",
+  "has": [
+   "a result that came from the server follows the server"
+  ]
+ },
+ {
+  "n": 127,
+  "title": "Last ten",
+  "was": "On a new phone \"Last 10 Win Rate\" took the ten oldest picks.",
+  "now": "The day of the game decides when the time of the result is missing. Fixed in American football, tennis and baseball. Basketball and ice hockey did not have this fault.",
+  "file": "index.html",
+  "has": [
+   "(Number(a.settledAt) || Number(a.eventDate) || 0)"
+  ]
+ },
+ {
+  "n": 128,
+  "title": "Label of \"Rank by\"",
+  "was": "\"Rank by\" was the label of another box.",
+  "now": "The choice has its own name. Fixed in all five engines.",
+  "file": "index.html",
+  "gone": [
+   "<label>Rank by</label>"
+  ]
+ },
+ {
+  "n": 129,
+  "title": "Old Auto Parlay code",
+  "was": "Code of an older engine that nothing called stood in the page.",
+  "now": "It is gone. Fixed in ice hockey, American football, tennis and baseball. Basketball: that code is in use there.",
+  "file": "index.html",
+  "gone": [
+   "selectParlayEx"
+  ]
+ },
+ {
+  "n": 130,
+  "title": "Leftovers of other engines",
+  "was": "Buttons, functions, styles and values that nothing uses.",
+  "now": "They are gone. A test guards the names. Fixed in all five engines.",
+  "file": "index.html",
+  "gone": [
+   "trackerHealthBtn"
+  ]
+ },
+ {
+  "n": 131,
+  "title": "Many PIN guesses at the same moment",
+  "was": "Guesses that arrived together were all checked, so the wait after five wrong ones did not hold.",
+  "now": "A try is counted before the PIN is looked at, and only one of several at the same moment gets its place. Tests guard the door: no token 401, wrong PIN 403, then 429. Fixed in all five engines.",
+  "file": "worker/engine-lock.js",
+  "has": [
+   "the try is counted before the PIN is looked at"
+  ]
+ },
+ {
+  "n": 132,
+  "title": "One old page and the learner",
+  "was": "One prediction from a phone with an older page took away a league's pause and a learned limit.",
+  "now": "The formula that plays is read from the background run. A row of an older page changes nothing. Fixed in American football, tennis and baseball. Basketball and ice hockey: it has another learner.",
+  "file": "worker/backend.js",
+  "has": [
+   "the background run always opens the newest page"
+  ]
+ },
+ {
+  "n": 133,
+  "title": "A read that breaks off",
+  "was": "When the reading of a stored file broke off, the server took it for an empty file and wrote over it: picks, results, learned limits or the list of phones were lost.",
+  "now": "A broken read is tried again and then is an error. Nothing is written over. Fixed in all five engines.",
+  "file": "worker/store.js",
+  "has": [
+   "a read that breaks off is a failure"
+  ]
+ },
+ {
+  "n": 134,
+  "title": "Update of the seasons without answers",
+  "was": "The daily update ended green although the source had not answered.",
+  "now": "It ends red when a running season could not be read whole. Fixed in all five engines.",
+  "file": "tools/season-fill.mjs",
+  "has": [
+   "a day without an answer is asked for again"
+  ]
+ },
+ {
+  "n": 135,
+  "title": "Last run of the server",
+  "was": "The page blamed the server for standing still when only its own copy was old.",
+  "now": "It says that its copy is old, and why. The server is blamed only when it really stood still. Fixed in all five engines.",
+  "file": "shared/brain-watch.js",
+  "has": [
+   "This is what the page read last"
+  ]
+ },
+ {
+  "n": 136,
+  "title": "Refresh every 30 minutes",
+  "was": "The timer passed over every second time.",
+  "now": "The list is read in the rhythm that is written in the code. Fixed in all five engines.",
+  "file": "shared/brain-watch.js",
+  "has": [
+   "EVERY - AGAIN"
+  ]
+ },
+ {
+  "n": 137,
+  "title": "Learned limits outlive a break",
+  "was": "After 60 days without a game the version, the limits and the pause were forgotten.",
+  "now": "They stay until the games come back. Fixed in American football, tennis and baseball. Basketball and ice hockey: it has another learner.",
+  "file": "worker/backend.js",
+  "has": [
+   "mv: mv || (prev && prev.mv) || \"\""
+  ]
+ },
+ {
+  "n": 138,
+  "title": "A button pressed twice",
+  "was": "The answer became the button's name.",
+  "now": "The button gets its own name back. Fixed in American football, tennis and baseball. Basketball and ice hockey: it has an Edge Lab of its own.",
+  "file": "shared/edge-lab.js",
+  "has": [
+   "data-label"
+  ]
+ },
+ {
+  "n": 139,
+  "title": "Two open windows on a full phone",
+  "was": "The window that wrote last took the other one's newer values out of the note, and the old value came back.",
+  "now": "Each window keeps what the other one has saved. Fixed in ice hockey, American football, tennis and baseball. Basketball: it keeps its data in another way.",
+  "file": "shared/phone-room.js",
+  "has": [
+   "another open window has values of its own"
+  ]
+ },
+ {
+  "n": 140,
+  "title": "Test of the settings backtest",
+  "was": "It stayed green with the side turned, the wrong seasons judged or first and last line swapped.",
+  "now": "Each of the three makes a check fail. Fixed in basketball, ice hockey, American football and tennis. Baseball: it has no such test.",
+  "file": "tests/settings.test.mjs",
+  "has": [
+   "the proof is made on the newest part only"
+  ]
+ },
+ {
+  "n": 141,
+  "title": "Open picks",
+  "was": "A pick that became NO PLAY was still counted as open in the report, in Engine Health and on the learning page.",
+  "now": "All pages count the same open picks. Fixed in all five engines.",
+  "file": "index.html",
+  "has": [
+   "const tnWaiting ="
+  ]
+ },
+ {
+  "n": 142,
+  "title": "What is not on a code",
+  "was": "Split and random codes forgot which games were left out and which lines had moved.",
+  "now": "Every code keeps both, also after a reload. Fixed in all five engines.",
+  "file": "index.html",
+  "has": [
+   "skipped.slice(told), booked.moved"
   ]
  }
 ]

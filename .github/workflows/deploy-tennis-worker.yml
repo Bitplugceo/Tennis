@@ -42,6 +42,7 @@ jobs:
           node tests/pool.test.mjs
           node tests/lock.test.mjs
           node tests/audit-fixes.test.mjs
+          node tests/proven-fixes.test.mjs
 
       - name: Check the Cloudflare account ID and token (prints only lengths and Cloudflare's verdict, never the token)
         env:

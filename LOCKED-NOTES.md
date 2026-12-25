@@ -46,7 +46,7 @@ Where: `worker/push.js`
 
 **#9 Interrupted match**  
 Before: An interrupted game is reported as FINAL, and its real result is never sent.  
-Now: An interrupted match is watched until it really ends. A match that was cancelled, abandoned, postponed or not played is called that, not FINAL.  
+Now: This engine settles on its own server, so the part of the push code that watched games is gone. An old page that still hands in games gets a plain no. Fixed in tennis and baseball. Basketball and ice hockey: its watcher is in use. American football did not have this fault.  
 Where: `worker/push.js`
 
 **#10 Switch "Pick settled" on the phone**  
@@ -608,3 +608,108 @@ Where: `shared/table-view.js`
 Before: The tiles, the order of the cards, the team table, the boxes of the learning page and the clock in the logs differed from engine to engine.  
 Now: The same tiles, the same order (confidence, edge, markets, leagues, teams or players one by one, then the log of settled matches), every box of the learning page closed until it is tapped, two cards in the logs with a 12-hour clock, nothing wider than the phone. A card that only one engine has the numbers for stays in that engine.  
 Where: `tests/same-look-page.test.mjs`
+
+**#122 Words on the closing-line page**  
+Before: "When it was not" promised every pick that did not beat the closing line, but counted only those whose line moved against them.  
+Now: The sentence says what it counts: "When the line moved against it". Fixed in all five engines.  
+Where: `shared/edge-lab.js`
+
+**#123 A refused pull of the saved picks**  
+Before: The Military Raid and the sync button said that all went well when the server refused or did not answer.  
+Now: The raid lists the failed step, and the button says "The server did not answer." Fixed in all five engines.  
+Where: `index.html`
+
+**#124 Usage badge**  
+Before: The badge named two engines, but its number is the whole account.  
+Now: It says that all five engines share the number. Fixed in all five engines.  
+Where: `index.html`
+
+**#125 A restored pick stays**  
+Before: A pick that was deleted and then restored from a backup disappeared again at the next contact with the server.  
+Now: A restore carries its own time, and page and server count it. An old copy still does not bring a deleted pick back. Fixed in American football, tennis and baseball. Basketball and ice hockey: a deleted pick stays deleted there, by its own locked note.  
+Where: `index.html`
+
+**#126 A corrected result reaches every phone**  
+Before: A second phone took a result from the server only once and kept it when it was corrected or taken back.  
+Now: A result that came from the server follows the server. A result typed on the phone itself is left alone. Fixed in American football, tennis and baseball. Basketball and ice hockey did not have this fault.  
+Where: `index.html`
+
+**#127 Last ten**  
+Before: On a new phone "Last 10 Win Rate" took the ten oldest picks.  
+Now: The day of the game decides when the time of the result is missing. Fixed in American football, tennis and baseball. Basketball and ice hockey did not have this fault.  
+Where: `index.html`
+
+**#128 Label of "Rank by"**  
+Before: "Rank by" was the label of another box.  
+Now: The choice has its own name. Fixed in all five engines.  
+Where: `index.html`
+
+**#129 Old Auto Parlay code**  
+Before: Code of an older engine that nothing called stood in the page.  
+Now: It is gone. Fixed in ice hockey, American football, tennis and baseball. Basketball: that code is in use there.  
+Where: `index.html`
+
+**#130 Leftovers of other engines**  
+Before: Buttons, functions, styles and values that nothing uses.  
+Now: They are gone. A test guards the names. Fixed in all five engines.  
+Where: `index.html`
+
+**#131 Many PIN guesses at the same moment**  
+Before: Guesses that arrived together were all checked, so the wait after five wrong ones did not hold.  
+Now: A try is counted before the PIN is looked at, and only one of several at the same moment gets its place. Tests guard the door: no token 401, wrong PIN 403, then 429. Fixed in all five engines.  
+Where: `worker/engine-lock.js`
+
+**#132 One old page and the learner**  
+Before: One prediction from a phone with an older page took away a league's pause and a learned limit.  
+Now: The formula that plays is read from the background run. A row of an older page changes nothing. Fixed in American football, tennis and baseball. Basketball and ice hockey: it has another learner.  
+Where: `worker/backend.js`
+
+**#133 A read that breaks off**  
+Before: When the reading of a stored file broke off, the server took it for an empty file and wrote over it: picks, results, learned limits or the list of phones were lost.  
+Now: A broken read is tried again and then is an error. Nothing is written over. Fixed in all five engines.  
+Where: `worker/store.js`
+
+**#134 Update of the seasons without answers**  
+Before: The daily update ended green although the source had not answered.  
+Now: It ends red when a running season could not be read whole. Fixed in all five engines.  
+Where: `tools/season-fill.mjs`
+
+**#135 Last run of the server**  
+Before: The page blamed the server for standing still when only its own copy was old.  
+Now: It says that its copy is old, and why. The server is blamed only when it really stood still. Fixed in all five engines.  
+Where: `shared/brain-watch.js`
+
+**#136 Refresh every 30 minutes**  
+Before: The timer passed over every second time.  
+Now: The list is read in the rhythm that is written in the code. Fixed in all five engines.  
+Where: `shared/brain-watch.js`
+
+**#137 Learned limits outlive a break**  
+Before: After 60 days without a game the version, the limits and the pause were forgotten.  
+Now: They stay until the games come back. Fixed in American football, tennis and baseball. Basketball and ice hockey: it has another learner.  
+Where: `worker/backend.js`
+
+**#138 A button pressed twice**  
+Before: The answer became the button's name.  
+Now: The button gets its own name back. Fixed in American football, tennis and baseball. Basketball and ice hockey: it has an Edge Lab of its own.  
+Where: `shared/edge-lab.js`
+
+**#139 Two open windows on a full phone**  
+Before: The window that wrote last took the other one's newer values out of the note, and the old value came back.  
+Now: Each window keeps what the other one has saved. Fixed in ice hockey, American football, tennis and baseball. Basketball: it keeps its data in another way.  
+Where: `shared/phone-room.js`
+
+**#140 Test of the settings backtest**  
+Before: It stayed green with the side turned, the wrong seasons judged or first and last line swapped.  
+Now: Each of the three makes a check fail. Fixed in basketball, ice hockey, American football and tennis. Baseball: it has no such test.  
+Where: `tests/settings.test.mjs`
+
+**#141 Open picks**  
+Before: A pick that became NO PLAY was still counted as open in the report, in Engine Health and on the learning page.  
+Now: All pages count the same open picks. Fixed in all five engines.  
+Where: `index.html`
+
+**#142 What is not on a code**  
+Before: Split and random codes forgot which games were left out and which lines had moved.  
+Now: Every code keeps both, also after a reload. Fixed in all five engines.  
+Where: `index.html`

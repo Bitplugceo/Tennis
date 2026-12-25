@@ -594,6 +594,7 @@ function tnV2LedgerRecord(lg, A, B, m, rows, inputs, fin) {
     markets: rows.map((r) => [r, r.playedAs || r]).map(([r, q]) => ({ k: r.marketKey, line: r.line, s1: r.eval.model ? r.eval.model.s1 : null, push: r.eval.model ? r.eval.model.push : null, proj: r.proj, pick: q.pick, side: r.side, heldPick: q.heldPick || null,
       d: Number.isFinite(Number(r.diff)) ? Number(r.diff) : null, me: Number.isFinite(Number(r.minEdge)) ? Number(r.minEdge) : null, xb: (q.xb || (q.pick === "NO PLAY" && !q.heldPick && q.blockedPick)) ? 1 : 0 })),     windows: Object.fromEntries(Object.entries(m.byWindow).map(([w, x]) => [w, x.probs])), result: null };
   if (fin) rec.fin = fin;
+  if (typeof window !== "undefined" && window.TN_SHADOW) rec.bg = 1; /* made by the background run, which always has the newest page */
   const recR = tnV2Round(rec);
   if (i >= 0 && L[i].result) return; if (i >= 0) L[i] = recR; else L.push(recR); tnV2LedgerSave(L);
 }

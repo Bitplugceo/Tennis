@@ -131,6 +131,8 @@ export function dedupeSameBet(rows) {
   rows.forEach((x) => { if (!x || !x.p || !x.p.eventId) return; const k = slot(x), o = first.get(k); if (!o || (Number(x.p.createdAt) || 0) < (Number(o.p.createdAt) || 0)) first.set(k, x); });
   return rows.filter((x) => !x || !x.p || !x.p.eventId || first.get(slot(x)) === x);
 }
+/* when the owner last wanted this pick: made, or brought back from a backup */
+const aliveAt = (p) => Math.max(Number(p.createdAt) || 0, Math.min(Number(p.back) || 0, Date.now() + 60e3));
 async function picksRoute(request, url, env, json) {
   if (!hasStore(env)) return json({ ok: false, error: "no_store", message: "R2 binding BRAIN_BUCKET is not configured" }, 503);
   if (request.method === "GET") {
@@ -145,7 +147,7 @@ async function picksRoute(request, url, env, json) {
   if (Array.isArray(body && body.deleted)) {
     const gone = body.deleted.slice(0, 200).filter((x) => x && typeof x.sig === "string" && x.sig.length > 0 && x.sig.length <= 300 && Number(x.at) > 0 && Number(x.at) <= Date.now() + 60e3 && Number(x.eventDate) > 0).map((x) => ({ sig: x.sig, del: Number(x.at), p: { eventDate: Number(x.eventDate) } }));
     let n = 0;
-    await writeRows(env, PK.kind, gone, PK.key, PK.time, (ex, r) => { if (!ex || !ex.p || Number(ex.p.createdAt) > r.del || ex.del >= r.del) return undefined; n++; ex.del = r.del; ex.at = Date.now(); return ex; });
+    await writeRows(env, PK.kind, gone, PK.key, PK.time, (ex, r) => { if (!ex || !ex.p || aliveAt(ex.p) > r.del || ex.del >= r.del) return undefined; n++; ex.del = r.del; ex.at = Date.now(); return ex; });
     return json({ ok: true, deleted: n });
   }
   /* Design: a result typed in by the owner is kept here too, and taken back when it is taken back */
@@ -162,7 +164,7 @@ async function picksRoute(request, url, env, json) {
   const incoming = picks.filter((p) => Number(p.eventDate) >= cut && !REMOVED_MARKETS.has(p.marketKey)).map((p) => { const clean = dropPrices(JSON.parse(JSON.stringify(p))); delete clean.synced; delete clean.syncFail; return { sig: p.signature, p: clean }; });
   await writeRows(env, PK.kind, incoming, PK.key, PK.time, (ex, r) => {
     if (!ex) { outcome.set(r.sig, "added"); return byHand({ sig: r.sig, status: "pending", actual: null, settled: 0, p: r.p, at: Date.now() }); }
-    if (ex.del) { outcome.set(r.sig, "updated"); if (!(Number(r.p.createdAt) > ex.del) || r.p.src === "shadow") return undefined; return byHand({ sig: r.sig, status: "pending", actual: null, settled: 0, p: r.p, at: Date.now() }); }
+    if (ex.del) { outcome.set(r.sig, "updated"); if (!(aliveAt(r.p) > ex.del) || r.p.src === "shadow" && !(Number(r.p.back) > ex.del)) return undefined; return byHand({ sig: r.sig, status: "pending", actual: null, settled: 0, p: r.p, at: Date.now() }); }
     /* Design: a pick moves with the bookmaker's line until the match starts, or is NO PLAY. The newest move counts, and only one made before the start; an older copy changes nothing */
     const was = Number(ex.p && ex.p.movedAt) || 0, now = Number(r.p.movedAt) || 0; if (was > now || now > was && !(now < Number(ex.p.eventDate) && ex.status === "pending")) { outcome.set(r.sig, "updated"); return undefined; }
     /* a bet does not change any more once the match has begun or the pick is settled */
@@ -325,12 +327,16 @@ export async function leagueTrustPass(env, now) {
   const rows = trustRowsOfLedger(recs);
   let prev = (await getJson(env, TRUST_KEY, null)).value;
   if (prev && mv && prev.mv !== mv) prev = { leagues: {}, log: Object.keys(prev.leagues || {}).filter((lg) => ["paused", "probation"].includes(prev.leagues[lg].state)).map((lg) => ({ at: now, lg, from: prev.leagues[lg].state, to: "new", why: "new formula: the record starts again" })).concat(prev.log || []) };
-  const next = Object.assign(evaluateLeagues(rows, prev, now), { mv });
+  /* LOCKED NOTE #137: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const next = Object.assign(evaluateLeagues(rows, prev, now), { mv: mv || (prev && prev.mv) || "" });
   await putJson(env, TRUST_KEY, next);
   return { rows: rows.length, counts: next.counts };
 }
 /* Design: only the formula that plays now is judged. A new version starts with a clean record; a pause or a learnt edge belongs to the version that earned it. */
 export function sameFormula(recs) {
+  /* LOCKED NOTE #132: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  /* the background run always opens the newest page; a phone may still hold an older one */
+  const bg = (recs || []).reduce((a, r) => (r && r.bg && r.build && (!a || Number(r.at) > Number(a.at)) ? r : a), null); if (bg) return { mv: String(bg.build), recs: recs.filter((r) => r && String(r.build || "") === String(bg.build)) };
   /* the version that appeared last: a phone still open on the old app must not bring the old one back */
   const first = new Map(); (recs || []).forEach((r) => { if (r && r.build) { const b = String(r.build), at = Number(r.at) || 0; if (!first.has(b) || at < first.get(b)) first.set(b, at); } });
   const mv = [...first].sort((a, b) => b[1] - a[1]).map((x) => x[0])[0] || ""; return { mv, recs: mv ? recs.filter((r) => r && String(r.build || "") === mv) : recs || [] };
@@ -349,7 +355,7 @@ export async function edgeLearnPass(env, now) {
   const { mv, recs } = sameFormula(await readRange(env, LG.kind, now - EDGE_RULES.windowDays * DAY, now, LG.key, LG.at));
   const rows = edgeRowsOfLedger(recs); let prev = (await getJson(env, EDGE_KEY, null)).value;
   if (prev && mv && prev.mv !== mv) prev = { changelog: prev.changelog || [] };
-  const next = Object.assign(tuneAll(rows, prev, now), { mv });
+  const next = Object.assign(tuneAll(rows, prev, now), { mv: mv || (prev && prev.mv) || "" });
   await putJson(env, EDGE_KEY, next);
   return { rows: rows.length, changes: next.changelog.length - ((prev && prev.changelog) || []).length };
 }

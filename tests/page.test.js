@@ -386,11 +386,6 @@ process.env.TZ = "Africa/Lagos"; /* the app counts its days on Lagos time, so th
     out.manVal = tnValidateManualSettlement({ marketKey: "fh", bo: 3, line: 2.5, side: "A" }, "win", -2).ok;
     const P = window.BBAutoParlay, base = { pick: "B +3.5", displayPick: "B +3.5", winProbability: 0.6 };
     out.full = [P.isFullPlay(Object.assign({ marketKey: "gh", line: -3.5, displayLineUsed: -3.5 }, base)), P.isFullPlay(Object.assign({ marketKey: "gh", line: 3.5, displayLineUsed: 3.5 }, base)), P.isFullPlay(Object.assign({ marketKey: "tg", line: -1, displayLineUsed: -1 }, base))];
-    const keep = g_tracker.picks.slice();
-    const sp = (st, sig) => ({ signature: sig, eventId: "sr:match:41" + sig, marketKey: "tg", side: "OVER", line: 20.5, prob: 0.6, pushProbability: 0.1, resultStatus: st, eventDate: Date.now() - 864e5, createdAt: Date.now() - 864e5 });
-    g_tracker.picks = [sp("win", "w"), sp("loss", "l")];
-    try { const T = P.buildTrackRecord(P._t.readTrackedPicks()); out.mp = T.M.tg.mp / T.M.tg.n; } catch (e) { out.mp = "error " + e.message; }
-    g_tracker.picks = keep;
     const fm = (c) => { const s = c.split(" ").map((x) => x.split("-").map(Number)); const r = finishMatch({ sets: s }); return r ? r.total : null; };
     out.fin = ["6-4 4-6 8-6", "6-4 4-6 1-0", "6-4 4-6 10-8", "6-0 6-0 10-8", "6-4 10-8", "6-4 6-4 4-6 8-6", "6-4 4-6 15-9"].map(fm);
     out.gone = ["runEngineV1", "computeModel", "evaluate", "sigm", "erf", "normCdf", "parseSeries", "TN_LOCK_REGISTRY", "configText", "TN_GOD_RETIRED", "TennisGOD",
@@ -400,7 +395,6 @@ process.env.TZ = "Africa/Lagos"; /* the app counts its days on Lagos time, so th
   ok(JSON.stringify(rx.ret) === JSON.stringify(["win", "win", "loss", "win", "void", "win", "loss", "win", "void", "win", "void", "win"]), "retirement settles decided first-set and handicap picks and voids undecided ones (Issues 1, 60): " + JSON.stringify(rx.ret));
   ok(JSON.stringify(rx.man) === JSON.stringify([5, -1, 13, -2, "refused", 21, 12, 9]) && rx.manVal === true, "manual settlement accepts gh, sh, ft and fh with their actuals (Issue 21): " + JSON.stringify(rx.man) + " " + rx.manVal);
   ok(JSON.stringify(rx.full) === JSON.stringify([true, true, false]), "Auto Parlay keeps negative handicap lines and still refuses a non-positive total (Issue 22): " + JSON.stringify(rx.full));
-  ok(typeof rx.mp === "number" && Math.abs(rx.mp - 0.6) < 0.001, "Auto Parlay track record uses the unconditional probability (Issue 41): " + rx.mp);
   ok(JSON.stringify(rx.fin) === JSON.stringify([34, 21, 21, null, null, null, null]), "page final-score rule matches the worker's (Issue 64): " + JSON.stringify(rx.fin));
   ok(rx.gone.length === 0, "retired v1, Tennis GOD and unused helpers are gone (Issues 27, 56, 72): " + rx.gone.join(","));
   await browser.close();

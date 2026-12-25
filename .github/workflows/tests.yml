@@ -53,6 +53,7 @@ jobs:
           node tests/formula-numbers.test.mjs
           node tests/app-light-open.test.mjs
           node tests/lock-rank.test.mjs
+          node tests/proven-fixes.test.mjs
       - name: Page test (headless Chromium)
         run: |
           npm i --no-save playwright@1
@@ -87,5 +88,6 @@ jobs:
           node tests/audit3.test.js
           node tests/lock-rank-page.test.mjs
           node tests/edge-learn-page.test.mjs
+          node tests/proven-fixes-page.test.mjs
       - name: A full phone storage costs nothing (and the page tests once more on a full phone)
         run: node tests/full-phone-page.test.mjs
