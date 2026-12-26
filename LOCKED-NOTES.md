@@ -1183,3 +1183,8 @@ Where: `tools/settings-job.mjs`
 Before: Only basketball and ice hockey showed on the learning page which value of a setting has won more so far.  
 Now: American football, tennis and baseball show it too: the rule, the formula and the minimum edges, each compared where two values have 30 or more settled picks. There the server counts it once an hour with the league records. It only shows; no setting is changed by it. Football has no picks.  
 Where: `index.html`
+
+**#237 Baseball has its private brain too**  
+Before: Baseball was the only one of the five engines without the private brain; tools/brain-open.mjs refused the sport baseball.  
+Now: All five engines open the private brain the same way, baseball included. The brain changes no pick the app shows; it only tests itself. TheBetCeo-Football is only a price recorder, so it gets nothing.  
+Where: `tools/brain-open.mjs`

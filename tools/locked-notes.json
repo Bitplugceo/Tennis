@@ -2539,5 +2539,16 @@
    "\"Config lab (natural experiments)\", configLabHtml("
   ],
   "test": "tests/config-lab.test.mjs"
+ },
+ {
+  "n": 237,
+  "title": "Baseball has its private brain too",
+  "was": "Baseball was the only one of the five engines without the private brain; tools/brain-open.mjs refused the sport baseball.",
+  "now": "All five engines open the private brain the same way, baseball included. The brain changes no pick the app shows; it only tests itself. TheBetCeo-Football is only a price recorder, so it gets nothing.",
+  "file": "tools/brain-open.mjs",
+  "has": [
+   "[\"basketball\", \"hockey\", \"football\", \"tennis\", \"baseball\"].includes(sport)"
+  ],
+  "test": "tests/brain-open.test.mjs"
  }
 ]
