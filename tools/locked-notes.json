@@ -2713,5 +2713,126 @@
    "/* the lines only the smaller record has are kept */"
   ],
   "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 252,
+  "title": "Audit issue 191: requests of the jobs",
+  "was": "The shadow job has no time limit on its requests, so one that hangs stops the whole run.",
+  "now": "No request waits longer than two minutes. In basketball also tools/shadow-slate-job.js and tools/worker-lock.js. The jobs of the other engines ask nothing without a limit.",
+  "file": "tools/shadow-run.js",
+  "has": [
+   "signal: AbortSignal.timeout(120000)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 253,
+  "title": "Audit issue 192: an older piece of lines read later",
+  "was": "A piece of older lines read a second time puts back the old name, time and day of a game.",
+  "now": "It changes nothing: not the name, not the day of a game. Football's part stands in a locked block and is on the owner's list.",
+  "file": "tools/lines-core.mjs",
+  "has": [
+   "return !!(g && g[src] && piece.at <= (g[src].seen || 0)); };"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 254,
+  "title": "Audit issue 193: an empty entry in a list of games or lines",
+  "was": "One empty entry in the lines makes the whole piece unreadable.",
+  "now": "Only that entry is skipped. Football's part stands in a locked block and is on the owner's list.",
+  "file": "tools/lines-core.mjs",
+  "has": [
+   "if (!g || !(g.t > 0)) continue;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 255,
+  "title": "Audit issue 207: a damaged push file",
+  "was": "A damaged push file is overwritten with an empty one: all subscriptions gone.",
+  "now": "It is kept aside, and only phones that can be used are read.",
+  "file": "worker/push.js",
+  "has": [
+   "const whole = !!j && typeof j === \"object\" && !Array.isArray(j)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 256,
+  "title": "Audit issue 208: requests of the server that hang",
+  "was": "Three requests of the server have no time limit.",
+  "now": "They are given up after 10 to 15 seconds.",
+  "file": "worker/tennis-worker.js",
+  "has": [
+   "signal: AbortSignal.timeout(15000), cf:"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 257,
+  "title": "Audit issue 217: the notification part of the page",
+  "was": "The notification part has no time limit. When the connection hangs, requests pile up every 30 seconds and the button stays grey.",
+  "now": "A connection that hangs is given up after 15 seconds.",
+  "file": "index.html",
+  "has": [
+   "cache: \"no-store\", signal: ctl.signal }, body ?"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 258,
+  "title": "Audit issue 225: a day without games",
+  "was": "On a day without games the line recorder reports an error every hour, though nothing is wrong.",
+  "now": "It is no fault of the line recorder. Basketball's recorder does not look at this.",
+  "file": "tools/lines-job.mjs",
+  "has": [
+   "return seen.sr.pieces ? null"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 259,
+  "title": "Audit issue 231: an empty entry in the source's list of leagues",
+  "was": "One empty entry in the source's list of leagues stops the whole daily season update.",
+  "now": "Only that entry is skipped. In basketball also tools/games-core.mjs and tools/line-recorder.mjs. American football and baseball read another source.",
+  "file": "tools/season-store.mjs",
+  "has": [
+   "((c && c.tournaments) || []).filter(Boolean)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 260,
+  "title": "Audit issue 232: refusals of the source",
+  "was": "Five refusals spread over the whole day end the season update, also when the source answered well in between.",
+  "now": "They are counted from the last good answer. American football had this right already; baseball and football ask another source.",
+  "file": "tools/season-store.mjs",
+  "has": [
+   "count.refused = 0; const t = await r.text();"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 261,
+  "title": "Audit issue 268: the recorder that cannot read its own notes",
+  "was": "When the recorder can not read its own notes once, it starts from zero and forgets when it last asked Cloudbet.",
+  "now": "It does nothing this round, and starts again only when they are broken.",
+  "file": "worker/lines.js",
+  "has": [
+   "/* its own notes could not be read once: nothing is asked or written this time */"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 262,
+  "title": "Audit issue 274: a raid whose first repair still runs",
+  "was": "Military Raid can say COMPLETE while its first repair is still running after the time limit, and a second raid can start on top of it.",
+  "now": "It is named in the report, and no second raid starts on top of it.",
+  "file": "shared/raid.js",
+  "has": [
+   "if (early && firsts) Promise.race([firsts, wait(60000)])"
+  ],
+  "test": "tests/list-fixes.test.mjs"
  }
 ]

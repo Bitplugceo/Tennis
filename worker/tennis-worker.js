@@ -169,7 +169,8 @@ async function appMirrorRoute(request, url, repoPath, before) {
   const ext = (/\.([a-z0-9]+)$/i.exec(file) || [])[1] || "";
   if (!Object.prototype.hasOwnProperty.call(APP_MIRROR_TYPES, ext.toLowerCase())) return new Response("not served", { status: 404, headers: H });
   let r;
-  const get = (from) => fetch(APP_MIRROR_ORIGIN + from + file, { cf: { cacheTtl: 20, cacheEverything: true } });
+  /* LOCKED NOTE #256: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const get = (from) => fetch(APP_MIRROR_ORIGIN + from + file, { signal: AbortSignal.timeout(15000), cf: { cacheTtl: 20, cacheEverything: true } });
   try { r = await get(repoPath); if (r.status === 404 && before) r = await get(before); }
   catch (_e) { return new Response("github unreachable", { status: 502, headers: H }); }
   if (!r.ok) return new Response("github " + r.status, { status: r.status === 404 ? 404 : 502, headers: H });

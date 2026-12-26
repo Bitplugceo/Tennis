@@ -1258,3 +1258,58 @@ Where: `index.html`
 Before: When two records of the same Cloudbet game are joined, lines that only the smaller one has are thrown away.  
 Now: The lines that only the smaller one has are kept. Football joins its games another way.  
 Where: `tools/lines-core.mjs`
+
+**#252 Audit issue 191: requests of the jobs**  
+Before: The shadow job has no time limit on its requests, so one that hangs stops the whole run.  
+Now: No request waits longer than two minutes. In basketball also tools/shadow-slate-job.js and tools/worker-lock.js. The jobs of the other engines ask nothing without a limit.  
+Where: `tools/shadow-run.js`
+
+**#253 Audit issue 192: an older piece of lines read later**  
+Before: A piece of older lines read a second time puts back the old name, time and day of a game.  
+Now: It changes nothing: not the name, not the day of a game. Football's part stands in a locked block and is on the owner's list.  
+Where: `tools/lines-core.mjs`
+
+**#254 Audit issue 193: an empty entry in a list of games or lines**  
+Before: One empty entry in the lines makes the whole piece unreadable.  
+Now: Only that entry is skipped. Football's part stands in a locked block and is on the owner's list.  
+Where: `tools/lines-core.mjs`
+
+**#255 Audit issue 207: a damaged push file**  
+Before: A damaged push file is overwritten with an empty one: all subscriptions gone.  
+Now: It is kept aside, and only phones that can be used are read.  
+Where: `worker/push.js`
+
+**#256 Audit issue 208: requests of the server that hang**  
+Before: Three requests of the server have no time limit.  
+Now: They are given up after 10 to 15 seconds.  
+Where: `worker/tennis-worker.js`
+
+**#257 Audit issue 217: the notification part of the page**  
+Before: The notification part has no time limit. When the connection hangs, requests pile up every 30 seconds and the button stays grey.  
+Now: A connection that hangs is given up after 15 seconds.  
+Where: `index.html`
+
+**#258 Audit issue 225: a day without games**  
+Before: On a day without games the line recorder reports an error every hour, though nothing is wrong.  
+Now: It is no fault of the line recorder. Basketball's recorder does not look at this.  
+Where: `tools/lines-job.mjs`
+
+**#259 Audit issue 231: an empty entry in the source's list of leagues**  
+Before: One empty entry in the source's list of leagues stops the whole daily season update.  
+Now: Only that entry is skipped. In basketball also tools/games-core.mjs and tools/line-recorder.mjs. American football and baseball read another source.  
+Where: `tools/season-store.mjs`
+
+**#260 Audit issue 232: refusals of the source**  
+Before: Five refusals spread over the whole day end the season update, also when the source answered well in between.  
+Now: They are counted from the last good answer. American football had this right already; baseball and football ask another source.  
+Where: `tools/season-store.mjs`
+
+**#261 Audit issue 268: the recorder that cannot read its own notes**  
+Before: When the recorder can not read its own notes once, it starts from zero and forgets when it last asked Cloudbet.  
+Now: It does nothing this round, and starts again only when they are broken.  
+Where: `worker/lines.js`
+
+**#262 Audit issue 274: a raid whose first repair still runs**  
+Before: Military Raid can say COMPLETE while its first repair is still running after the time limit, and a second raid can start on top of it.  
+Now: It is named in the report, and no second raid starts on top of it.  
+Where: `shared/raid.js`
