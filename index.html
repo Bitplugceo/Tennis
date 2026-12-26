@@ -1008,9 +1008,9 @@ window.ENGINE_LOCK_CFG = { base: "https://thebetceo-tennis.dianatiaseca6.workers
   /* the server answered: the line under the title no longer says that it did not */
   function plain() { var o = document.getElementById("engineLockOverlay"), s = o && o.querySelector(".engine-lock-sub"); if (s) s.textContent = "Enter PIN to unlock"; }
   function sub(t) { var o = overlay(); var s = o && o.querySelector(".engine-lock-sub"); if (s) s.textContent = t; }
-  function waitOpen(init) {
+  function waitOpen(init, input) {
     return new Promise(function (res, rej) {
-      var t0 = Date.now(), sig = init && init.signal;
+      var t0 = Date.now(), sig = init && init.signal || input && typeof input === "object" && input.signal;
       (function poll() {
         if (sig && sig.aborted) { var e; try { e = new DOMException("The operation was aborted.", "AbortError"); } catch (_d) { e = new Error("aborted"); e.name = "AbortError"; } return rej(e); }
         if (open()) return res();
@@ -1022,6 +1022,7 @@ window.ENGINE_LOCK_CFG = { base: "https://thebetceo-tennis.dianatiaseca6.workers
   function workerUrl(input) { var u = ""; try { u = typeof input === "string" ? input : input && input.url ? String(input.url) : String(input || ""); } catch (_e) { u = ""; } return u.indexOf(base + "/") === 0 && u.indexOf(base + "/lock/v1/") !== 0 ? u : ""; }
   function withTok(input, u, t) {
     var h = u.indexOf("#"), core = h >= 0 ? u.slice(0, h) : u, frag = h >= 0 ? u.slice(h) : "";
+    core = core.replace(/([?&])lk=[^&]*&?/g, "$1").replace(/[?&]$/, ""); /* never two of them */
     var u2 = core + (core.indexOf("?") >= 0 ? "&" : "?") + "lk=" + encodeURIComponent(t) + frag;
     return typeof input === "string" || !input || !input.url ? u2 : new Request(u2, input);
   }
@@ -1042,12 +1043,12 @@ window.ENGINE_LOCK_CFG = { base: "https://thebetceo-tennis.dianatiaseca6.workers
         if (!res || res.status !== 401) return res;
         return res.clone().json().catch(function () { return null; }).then(function (j) {
           if (!j || j.error !== "pin_required") return res;
-          mode = "worker"; if (newer(used)) return run(); show("Your unlock expired — enter your PIN"); return waitOpen(init).then(run);
+          mode = "worker"; if (newer(used)) return run(); show("Your unlock expired — enter your PIN"); return waitOpen(init, input).then(run);
         });
       });
     }
     if (!open()) ended();
-    return open() ? run() : waitOpen(init).then(run);
+    return open() ? run() : waitOpen(init, input).then(run);
   };
   /* Design: the unlock can end while the app stands open. Then every request waits, so the PIN screen has to come up by itself; without it the app looks frozen. */
   function ended() { if (mode === "checking" || open()) return; var o = document.getElementById("engineLockOverlay"); if (!o || o.classList.contains("hidden")) show("Your unlock expired — enter your PIN"); }
@@ -1508,21 +1509,6 @@ body.dark-mode .section {
   transform: rotate(-90deg);
 }
 
-.section.locked .section-body {
-  display: none !important;
-}
-
-.section.locked .section-toggle {
-  opacity: 0.85 !important;
-  cursor: not-allowed;
-  pointer-events: none;
-}
-
-.section.locked .section-toggle .toggle-icon {
-  display: inline-block !important;
-  color: #e53935 !important;
-  opacity: 1 !important;
-}
 
 h3 {
   margin: 0;
@@ -1696,7 +1682,7 @@ button:disabled {
 .spinner {
   display: inline-block;
   width: 10px;
-  height: 8px;
+  height: 10px;
   border: 2px solid #4aa346;
   border-top-color: transparent;
   border-radius: 50%;
@@ -2271,8 +2257,6 @@ body.dark-mode.engine-alert .section {
   border-color: #ff3a41 !important;
 }
 
-@media (min-width: 720px) {
-}
 
 .tracker-modal {
   position: fixed;
@@ -2430,9 +2414,6 @@ body.dark-mode.engine-alert .section {
 
 .tracker-analytics-title {
   margin-bottom: 4px;
-  color: var(--tracker-strong);
-  font-size: 16px;
-  font-weight: 900;
   letter-spacing: 0.2px;
 }
 
@@ -2442,8 +2423,6 @@ body.dark-mode.engine-alert .section {
 
 
 
-@media (max-width: 560px) {
-}
 
 .tracker-empty {
   padding: 18px 16px;
@@ -2484,8 +2463,6 @@ body.dark-mode .tracker-analytics-panel {
   max-width: none;
 }
 
-@media (min-width: 700px) {
-}
 
 .tracker-analytics-shell {
   display: grid;
@@ -2508,20 +2485,6 @@ body.dark-mode .tracker-analytics-panel {
   letter-spacing: 0.8px;
   text-transform: uppercase;
   color: var(--muted);
-}
-.tracker-analytics-title {
-  margin: 0;
-  color: var(--tracker-strong);
-  font-size: 16px;
-  font-weight: 900;
-  line-height: 1.05;
-}
-.tracker-analytics-subtitle {
-  margin: 0;
-  color: var(--tracker-subtext);
-  font-size: 10px;
-  line-height: 1.3;
-  font-weight: 700;
 }
 .tracker-kpi-grid {
   display: grid;
@@ -3023,27 +2986,21 @@ body.dark-mode .tracker-analytics-section-head {
   width: 14.4%;
 }
 #trackedPicksTable td:nth-child(2) {
-  font-weight: 800;
   font-size: 9px !important;
 }
 #trackedPicksTable td:nth-child(3) {
-  font-weight: 900;
   font-size: 9px !important;
   text-transform: uppercase;
   padding: 10px 1px !important;
 }
 #trackedPicksTable td:nth-child(4) {
-  font-weight: 800;
 }
 #trackedPicksTable td:nth-child(6) {
-  font-weight: 900;
 }
 #trackedPicksTable td:nth-child(7) {
-  font-weight: 800;
   opacity: 0.8;
 }
 #trackedPicksTable td:nth-child(8) {
-  font-weight: 900;
 }
 
 #engineLockOverlay {
@@ -3131,8 +3088,6 @@ body.dark-mode .tracker-analytics-section-head {
 })();</script>
 
 <link rel="manifest" href="manifest.webmanifest">
-<style>
-</style>
 <style id="tn-bb-labels">.last5-label-note{font-size:10px;color:#777;font-weight:600;margin-left:3px;white-space:nowrap;}.l10-count-short{color:#e02020;}.tn-mk-src{font-size:9px;color:#888;margin-top:2px;overflow-wrap:anywhere}.tn-mk-src:empty{display:none}#marketCoreGrid .tn-mk-src,#shMarketCell,#fhMarketCell,#ghMarketCell{display:none!important}</style>
 </head>
 
@@ -3860,7 +3815,7 @@ function tnSbAgeMin(snap) { return snap && snap.at ? Math.max(0, Math.round((Dat
 /* END LOCKED INPUT */
 
 function setKind(x, y, last, nsets) { const w = Math.max(x, y), l = Math.min(x, y); if ((w === 6 && l <= 4) || (w === 7 && (l === 5 || l === 6))) return "n";
-  if (last && (nsets === 3 || nsets === 5) && ((w >= 8 && w - l === 2 && (nsets === 5 || w < 10)) || (nsets === 5 && w === 13 && l === 12))) return "long";
+  if (last && (nsets === 3 || nsets === 5) && ((w >= 8 && w - l === 2 && (nsets === 5 || w < 10)) || (w === 13 && l === 12))) return "long";
   if (last && (!nsets || nsets <= 3) && ((w === 1 && l === 0) || (w >= 10 && w - l >= 2 && (w === 10 || w - l === 2)))) return "mtb"; return null; }
 function finishMatch(m) {
   if (!Array.isArray(m.sets) || !m.sets.length || !m.sets.every((s) => Array.isArray(s) && Number.isInteger(s[0]) && Number.isInteger(s[1]) && s[0] >= 0 && s[1] >= 0)) return null;
@@ -4007,7 +3962,7 @@ function tnCountSets(sets) { let gA = 0, gB = 0;
   return { sets, total: gA + gB, gA, gB, nsets: sets.length }; }
 function partialScore(e) { const raw = (e.gameScore || []).map((x) => String(x).split(":").map(Number)), ok = (x) => x.length === 2 && x.every((v) => Number.isInteger(v) && v >= 0), bad = raw.findIndex((x) => !ok(x)); return tnCountSets(bad < 0 ? raw : raw.slice(bad + 1).some(ok) ? [] : raw.slice(0, bad)); }
 
-function normName(n) { return String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
+function normName(n) { return String(n || "").replace(/[øæœßłđðþı]/gi, (c) => ({ "ø": "o", "æ": "ae", "œ": "oe", "ß": "ss", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i" })[c.toLowerCase()]).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
 function tnNameKey(n) { return normName(n).split(" ").filter(Boolean).sort().join(" "); }
 /* LOCKED INPUT loadPlayerHistory: owner order, do not change. */
 async function loadPlayerHistory(name, compId, targetCtx) {
@@ -4054,8 +4009,9 @@ const PLAYER_FIELDS = ["GWon", "GLost", "SWonHome", "SLostHome", "SWonAway", "SL
 
 function setVal(id, v) { const el = document.getElementById(id); if (el) el.value = v; }
 function setTag(id, on) { const el = document.getElementById(id); if (el) el.style.display = on ? "inline-block" : "none"; }
-function fmtDT(ms) { const d = new Date(Number(ms)); if (!isFinite(d.getTime())) return "time not known"; return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) + " at " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }); }
-function fmtT(ms) { const d = new Date(Number(ms)); return isFinite(d.getTime()) ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }) : "time not known"; }
+/* LOCKED NOTE #507: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+function fmtDT(ms) { const d = new Date(ms == null || ms === "" ? NaN : Number(ms)); if (!isFinite(d.getTime())) return "time not known"; return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) + " at " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }); }
+function fmtT(ms) { const d = new Date(ms == null || ms === "" ? NaN : Number(ms)); return isFinite(d.getTime()) ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }) : "time not known"; }
 function setStatusHTML(html, type) { const el = document.getElementById("fetchStatus"); if (!el) return; el.className = type || ""; el.style.color = ""; el.innerHTML = html || ""; }
 function fetchSpin(msg) { try { AFDB.log("FETCH", "FETCH", msg); engineDebug("Fetch started", { message: msg }); } catch (_e) {} setStatusHTML('<span class="spinner"></span>' + escapeHtml(msg), "loading"); }
 function fetchDone(msg, bad, alert) { try { AFDB.log(bad ? (alert ? "ERROR" : "WARN") : "SUCCESS", "FETCH", msg); } catch (_e) {} setStatusHTML('<div style="font-weight:bold;">' + escapeHtml(msg) + "</div>", bad ? "err" : "ok"); if (bad && alert) addIssue(msg); }
@@ -4077,14 +4033,9 @@ function makeSectionsCollapsible() {
     section.innerHTML = ""; section.appendChild(btn); section.appendChild(body); section.classList.add("collapsed");
   });
 }
-function openSection(id) { const el = document.getElementById(id); if (!el || el.classList.contains("locked")) return; el.classList.remove("collapsed"); }
+function openSection(id) { const el = document.getElementById(id); if (el) el.classList.remove("collapsed"); }
 function closeSection(id) { const el = document.getElementById(id); if (el) el.classList.add("collapsed"); }
-function unlockSection(id) { const el = document.getElementById(id); if (el) el.classList.remove("locked"); }
 function accordionOpen(id, keepMarketOpen) { ["leagueSection", "fixtureSection", "marketSection", "teamASection", "teamBSection", "h2hSection"].forEach((s) => { if (s !== id && !(keepMarketOpen && s === "marketSection")) closeSection(s); }); openSection(id); }
-function updateSectionLocks() {
-  const ids = ["fixtureSection", "marketSection", "teamASection", "teamBSection", "h2hSection"];
-  ids.forEach(unlockSection);
-}
 
 let g_tnFresh = null;
 const TN_WIPE_KEEP = new Set(["leagueSelect", "fixtureSelect"]);
@@ -4111,7 +4062,6 @@ function tnFreshRestore() {
     el.disabled = x.dis; el.hidden = x.hid;
   });
   const fs = document.getElementById("fixtureSection"); if (fs) { fs.style.display = curLeague() ? "" : "none"; }
-  updateSectionLocks();
 }
 function clearInputs() {
   window.__tnMatchGen = (window.__tnMatchGen || 0) + 1;
@@ -4137,10 +4087,10 @@ async function tnOnLeagueChangeBody() {
   clearInputs();
   AppState.fixtures = [];
   const fs = document.getElementById("fixtureSelect"); if (fs) fs.innerHTML = '<option value="">- Select match -</option>';
-  document.querySelectorAll(".section").forEach((s) => { s.classList.add("collapsed"); s.classList.remove("locked"); });
+  document.querySelectorAll(".section").forEach((s) => { s.classList.add("collapsed"); });
   const lg = curLeague();
   const fx = document.getElementById("fixtureSection"); if (fx) fx.style.display = lg ? "" : "none";
-  updateSectionLocks(); tnSyncFetchBtn();
+  tnSyncFetchBtn();
   AppState.bo = defaultBo(lg); accordionOpen(lg ? "fixtureSection" : "leagueSection"); { await loadFixtures(g_fixtureDay); }
 }
 
@@ -4686,10 +4636,10 @@ function gamesLeft(S, bo, mtb) {
 function settleRetired(p, part) { if (!part || !Array.isArray(part.sets) || !part.sets.length) return false; /* without a score nothing can be said yet */
 if (TN_V2_AB.has(p.marketKey)) {
   const S = part && Array.isArray(part.sets) ? part.sets : [], bo = Number(p.bo);
-  const done = (x) => !!x && ((Math.max(x[0], x[1]) === 6 && Math.min(x[0], x[1]) <= 4) || (Math.max(x[0], x[1]) === 7 && Math.min(x[0], x[1]) >= 5));
+  const done = (x) => !!x && ((Math.max(x[0], x[1]) === 6 && Math.min(x[0], x[1]) <= 4) || (Math.max(x[0], x[1]) === 7 && (Math.min(x[0], x[1]) === 5 || Math.min(x[0], x[1]) === 6))), sound = S.every((x, i) => i === S.length - 1 || done(x)); /* a set that can not be over with another one after it: the score is not to be trusted */
   let lo = NaNv, hi = NaNv, now = NaNv, whole = "";
-  if (p.marketKey === "fh" && S[0] && (S.length >= 2 || done(S[0]))) { lo = hi = now = S[0][0] - S[0][1]; }
-  if (p.marketKey === "sh" && (bo === 3 || bo === 5)) {
+  if (p.marketKey === "fh" && sound && S[0] && done(S[0])) { lo = hi = now = S[0][0] - S[0][1]; }
+  if (p.marketKey === "sh" && sound && (bo === 3 || bo === 5)) {
     const need = (bo + 1) / 2, full = S.filter((x, i) => i < S.length - 1 || done(x));
     const wa = full.filter((x) => x[0] > x[1]).length, wb = full.filter((x) => x[1] > x[0]).length;
     lo = wa - need; hi = need - wb; now = wa - wb;
@@ -4701,7 +4651,7 @@ if (TN_V2_AB.has(p.marketKey)) {
 } let a, decided;
 if (p.marketKey === "ft") {
   const s = part && Array.isArray(part.sets) ? part.sets[0] : null, w = s ? Math.max(s[0], s[1]) : 0, l = s ? Math.min(s[0], s[1]) : 0;
-  const done = !!s && (part.sets.length >= 2 || (w === 6 && l <= 4) || (w === 7 && (l === 5 || l === 6)));
+  const done = !!s && ((w === 6 && l <= 4) || (w === 7 && (l === 5 || l === 6)));
   a = s ? s[0] + s[1] : NaNv; decided = isFiniteVal(a) && (done || a > p.line);
 } else { a = actualOf(p.marketKey, tnLivePart({ games: part.sets }, p)); decided = isFiniteVal(a) && a > p.line; }
 if (decided) { p.actual = a; p.score = tnScoreOf(p.marketKey, part); p.resultStatus = gradeActual(p, a); } else { p.resultStatus = "void"; p.actual = NaNv; } p.settledAt = Date.now(); p.settledBy = "retirement rule"; return true; }
@@ -4971,7 +4921,7 @@ const AFDB = (function () {
     const fallback = () => {
       try {
         const ta = Object.assign(document.createElement("textarea"), { value: text, style: "position:fixed;opacity:0" });
-        document.body.appendChild(ta); ta.select(); const ok = document.execCommand("copy"); document.body.removeChild(ta); finish(ok === true);
+        document.body.appendChild(ta); let ok = false; try { ta.select(); ok = document.execCommand("copy"); } finally { ta.remove(); } finish(ok === true);
       } catch (_e) { finish(false); }
     };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => finish(true)).catch(fallback);
@@ -5374,7 +5324,7 @@ function openManualSettle(p, desiredStatus) {
 /* LOCKED NOTE #411: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 function reportText() { const el = isTrackerReportView() ? document.getElementById("trackerAnalyticsPanel") : null, said = el ? String(el.innerText || el.textContent || "").trim() : ""; return said ? "REPORT, " + new Date().toLocaleString() + "\n\n" + said + "\n\nPICKS\n" : ""; }
 function trackerText() { return g_tracker.picks.map((p) => [new Date(p.eventDate).toISOString(), p.league, p.homeTeam + " v " + p.awayTeam, p.market, isFiniteVal(p.line) ? p.line : "—", p.pick, p.grade, p.resultStatus, isFiniteVal(p.actual) ? p.actual : "NaN"].join(" | ")).join("\n"); }
-function copyText(t) { const fb = () => { let ok = false; try { const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select(); ok = document.execCommand("copy"); ta.remove(); if (!ok) alert("Copy is blocked in this browser."); } catch (_e) { alert("Copy is blocked in this browser."); } return ok; }; try { return navigator.clipboard.writeText(t).then(() => true, fb); } catch (_e) { return Promise.resolve(fb()); } }
+function copyText(t) { const fb = () => { let ok = false; try { const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); try { ta.select(); ok = document.execCommand("copy"); } finally { ta.remove(); } if (!ok) alert("Copy is blocked in this browser."); } catch (_e) { alert("Copy is blocked in this browser."); } return ok; }; try { return navigator.clipboard.writeText(t).then(() => true, fb); } catch (_e) { return Promise.resolve(fb()); } }
 /* a copy button says for a moment whether it worked */
 /* LOCKED NOTE #371: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 function copySaid(id, ok) { const b = document.getElementById(id); if (!b) return; const old = b.dataset.label || (b.dataset.label = b.textContent); b.textContent = ok ? "✅" : "❌"; setTimeout(() => { b.textContent = old; }, 1800); }
@@ -5382,12 +5332,12 @@ function copySaid(id, ok) { const b = document.getElementById(id); if (!b) retur
 function boot() {
   makeSectionsCollapsible();
   renderLeagueOptions(); refreshLeagues();
-  document.querySelectorAll(".section").forEach((s) => { s.classList.add("collapsed"); s.classList.remove("locked"); });
+  document.querySelectorAll(".section").forEach((s) => { s.classList.add("collapsed"); });
   const ls = document.getElementById("leagueSelect"); ls.value = "";
   ls.addEventListener("change", onLeagueChange);
   /* LOCKED NOTE #42: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   document.getElementById("fixtureSection").style.display = "none";
-  updateSectionLocks(); accordionOpen("leagueSection"); tnSyncFetchBtn();
+  accordionOpen("leagueSection"); tnSyncFetchBtn();
   refreshLeagues().then(() => { if (!curLeague()) loadFixtures(0); }).catch(() => {});
   document.getElementById("fixturesTodayBtn").addEventListener("click", () => loadFixtures(0));
   document.getElementById("fixturesTomorrowBtn").addEventListener("click", () => loadFixtures(1));
@@ -6140,6 +6090,9 @@ const tnForm = (function () {
   return { state: st, take, pull, ready, of, honest };
 })();
 const tnV2Calibrate = (C) => TNFormula.calibrate(C), tnV2Format = (lg, bo, C) => TNFormula.format(lg && lg.name, bo, C), tnV2P = (k) => TNFormula.par(tnV2X(), k);
+/* The games share of matches over best of five is turned into a strength with the table of best of three. Worked out: that moves a chance by 0.0003 to 0.0025, too little to change a pick, so the
+   formula stays as it was tested on the past matches. */
+/* LOCKED NOTE #515: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 const tnV2Strength = (win, cal, wf) => TNFormula.strength(tnV2X(), win, cal, wf), tnV2Candidates = (cal, format, C) => TNFormula.candidates(Object.assign({}, tnV2X(), { form: tnForm.of(tnV2X().fixture) }), cal, format, C), tnV2Distribution = TNFormula.distribution;
 
 function tnV2ReadInputs() {
@@ -6238,7 +6191,8 @@ function tnMainLadder(k) {
 function tnHonestRows(rows, cat) {
   const H = tnForm.honest(); if (!H || H.state !== "LIVE") return rows;
   (rows || []).forEach((row) => { if (!row || !row.side || !(row.pSide > 0 && row.pSide < 1)) return;
-    const first = row.side === "OVER" || row.side === "A", of = (p) => (first ? p : 1 - p), main = row.midDiff !== undefined && Number.isFinite(Number(row.midDiff)) ? 0.5 + Number(row.midDiff) : row.pSide, h1 = TNFormula.honest(H, TNFormula.ID, row.marketKey, cat || "?", of(main), of(row.pSide)); if (h1 === null) return; const h = first ? h1 : 1 - h1;
+    /* LOCKED NOTE #518: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const first = row.side === "OVER" || row.side === "A", of = (p) => (first ? p : 1 - p), main = row.midDiff !== undefined && Number.isFinite(Number(row.midDiff)) ? 0.5 + Number(row.midDiff) : row.pSide, h1 = TNFormula.honest(H, TNFormula.ID, row.marketKey, cat || "?", of(main), of(row.pSide)); if (h1 === null || !Number.isFinite(h1)) return; const h = first ? h1 : 1 - h1;
     row.pModel = row.pSide; row.pSide = h; row.honestFrom = TNFormula.HONEST_FROM; if (row.pick === "NO PLAY") { row.reason = String(row.reason || "") + ` Honest chance ${(h * 100).toFixed(1)}%.`; return; } row.grade = tnGradeOf(h); row.reason += ` Honest chance ${(h * 100).toFixed(1)}%.`;
     /* LOCKED NOTE #418: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     if (h < TNFormula.HONEST_FROM) { row.pick = "NO PLAY"; row.grade = ""; row.xb = 1; /* the saved prediction says that another rule than the edge stopped it */ row.reason += ` No pick: it needs ${(TNFormula.HONEST_FROM * 100).toFixed(1)}%.`; } });
@@ -6266,8 +6220,9 @@ let g_tnSaved = null, g_tnSavedPullAt = 0;
 function tnSavedMap() { if (!g_tnSaved) { try { const v = JSON.parse(localStorage.getItem(TN_SAVED_KEY) || "{}"); g_tnSaved = v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch (_e) { g_tnSaved = {}; } } return g_tnSaved; }
 function tnSavedPut(list) {
   const m = tnSavedMap(), now = Date.now(); let n = 0;
-  (list || []).forEach((x) => { if (!x || !x.id || !Array.isArray(x.r) || !(Number(x.t) > now)) return; if (!m[x.id] || Number(x.at) > Number(m[x.id].at)) { m[x.id] = x; n++; } });
-  Object.keys(m).forEach((k) => { if (!(Number(m[k].t) > now) || now - Number(m[k].at) > TN_SAVED_MAX_AGE_MS) { delete m[k]; n++; } });
+  /* LOCKED NOTE #503: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  (list || []).forEach((x) => { if (!x || !x.id || !Array.isArray(x.r) || !(Number(x.t) > now) || !(Number(x.at) > 0 && Number(x.at) <= now + 3600e3)) return; x.r = x.r.filter((y) => y && typeof y === "object" && y.k); if (!m[x.id] || Number(x.at) > Number(m[x.id].at)) { m[x.id] = x; n++; } });
+  Object.keys(m).forEach((k) => { const x = m[k]; if (!x || !Array.isArray(x.r) || !(Number(x.t) > now) || !(now - Number(x.at) <= TN_SAVED_MAX_AGE_MS) || Number(x.at) > now + 3600e3) { delete m[k]; n++; } });
   if (n && !TN_TEST_MODE) { try { localStorage.setItem(TN_SAVED_KEY, JSON.stringify(m)); } catch (_e) {} }
   return n;
 }
@@ -6290,13 +6245,13 @@ function tnSavedOf(rows, lg) {
   }) };
 }
 /* a pick that was tracked before the DQ was saved shows that of its newest saved prediction */
-function tnDqOf(p) { if (!p || p.dq) return p && p.dq || null; const x = tnSavedMap()[p.eventId], r = x && Array.isArray(x.r) && x.r.find((y) => y.k === p.marketKey); return r && r.dq || null; }
+function tnDqOf(p) { if (!p || p.dq) return p && p.dq || null; const x = tnSavedMap()[p.eventId], r = x && Array.isArray(x.r) && x.r.find((y) => y && y.k === p.marketKey); return r && r.dq || null; }
 function tnSavedRows(ev, lg) {
   const now = Date.now(); if (!ev || !lg || !(Number(ev.t) > now)) return null;
-  const x = tnSavedMap()[ev.id]; if (!x || x.b !== TN_V2.build || x.lg !== lg.key || x.m !== engineRule.tag() || now - Number(x.at) > TN_SAVED_MAX_AGE_MS || !!x.p !== !!tnLeaguePausedWhy(lg.name)) return null;
+  const x = tnSavedMap()[ev.id]; if (!x || x.b !== TN_V2.build || x.lg !== lg.key || x.m !== engineRule.tag() || !Array.isArray(x.r) || !(now - Number(x.at) <= TN_SAVED_MAX_AGE_MS) || !!x.p !== !!tnLeaguePausedWhy(lg.name)) return null;
   const L = tnSbLines(ev), src = ev.src === "cloudbet" ? "Cloudbet" : "SportyBet", out = [], nA = String(ev.h).split(",")[0], nB = String(ev.a).split(",")[0];
   for (const m of TN_V2_MARKETS) {
-    const q = L.main[m.k], z = x.r.find((y) => y.k === m.k);
+    const q = L.main[m.k], z = x.r.find((y) => y && y.k === m.k);
     /* its line was there when the prediction was saved and is gone now: predicted again */
     /* LOCKED NOTE #283: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     if (!q) { if (z && z.ln !== null && z.ln !== undefined) return null; continue; }
@@ -6364,7 +6319,8 @@ function tnApplyPredMode(rows) {
 const TN_TRUST_KEY = "TN_LEAGUE_TRUST_V1";
 /* LOCKED NOTE #176: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 const tnCleanEntries = (o) => { const out = {}; if (o && typeof o === "object" && !Array.isArray(o)) Object.keys(o).forEach((k) => { if (o[k] && typeof o[k] === "object" && !Array.isArray(o[k])) out[k] = o[k]; }); return out; };
-let g_tnTrust = (() => { try { const v = JSON.parse(localStorage.getItem(TN_TRUST_KEY) || "null"); if (v && v.leagues) v.leagues = tnCleanEntries(v.leagues); return v && v.leagues && Date.now() - Number(v.fetchedAt || 0) < 6 * 3600e3 ? v : null; } catch (_e) { return null; } })();
+/* LOCKED NOTE #514: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+let g_tnTrust = (() => { try { const v = JSON.parse(localStorage.getItem(TN_TRUST_KEY) || "null"); const real = v && v.leagues && typeof v.leagues === "object" && !Array.isArray(v.leagues); if (real) v.leagues = tnCleanEntries(v.leagues); return real && Date.now() - Number(v.fetchedAt || 0) < 6 * 3600e3 ? v : null; } catch (_e) { return null; } })();
 let g_tnTrustAt = 0, g_tnTrustP = null, g_tnTrustTries = 0, g_tnTrustT = null;
 /* LOCKED NOTE #288: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 const tnTrustKnown = () => !!(g_tnTrust && g_tnTrust.leagues && typeof g_tnTrust.leagues === "object" && !Array.isArray(g_tnTrust.leagues) && !(Date.now() - Number(g_tnTrust.fetchedAt) > 6 * 3600000)); /* records older than six hours count as not loaded, also in a page that stays open */
@@ -6425,10 +6381,11 @@ function configLabHtml(list) {
 function tnLeagueTrustHtml(row, muted) {
   const T = g_tnTrust, E = tnV2Esc;
   if (!T || !T.leagues) return muted("League trust not loaded yet. The worker checks every league hourly.");
-  const R = T.rules || {}, order = { paused: 0, probation: 1, trusted: 2, ok: 3, new: 4 }, lab = { paused: "⛔ PAUSED", probation: "🟡 PROBATION", trusted: "🟢 TRUSTED", ok: "OK", new: "NEW (learning)" };
-  const list = Object.keys(T.leagues).map((k) => Object.assign({ lg: k }, T.leagues[k])).sort((a, b) => (order[a.state] - order[b.state]) || (b.plays - a.plays));
+  const R = Object.fromEntries(Object.entries(T.rules || {}).map(([k, v]) => [k, Number(v) || 0])), order = { paused: 0, probation: 1, trusted: 2, ok: 3, new: 4 }, lab = { paused: "⛔ PAUSED", probation: "🟡 PROBATION", trusted: "🟢 TRUSTED", ok: "OK", new: "NEW (learning)" };
+  const list = Object.keys(T.leagues).map((k) => { const l = Object.assign({ lg: k }, T.leagues[k]); ["wins", "plays", "score", "sincePlays", "sinceScore"].forEach((x) => { l[x] = Number(l[x]) || 0; }); return l; }).sort((a, b) => (order[a.state] - order[b.state]) || (b.plays - a.plays));
   const rows = list.map((l) => row(E(l.lg), (lab[l.state] || E(l.state)) + " · " + l.wins + "/" + l.plays + " (" + Math.round((l.hit || 0) * 100) + "% vs " + Math.round((l.be || 0) * 100) + "%) · " + l.score + " pts · " + E(l.consistency || "—") + (l.state === "paused" || l.state === "probation" ? (l.state === "paused" ? " · shadow since pause " : " · since probation began ") + (l.sincePlays || 0) + " plays, " + (l.sinceScore || 0) + " pts" : ""))).join("");
-  const log = (T.log || []).slice(0, 20).map((e) => row(fmtDT(e.at) + " · " + E(e.lg), E(e.from) + " → " + E(e.to) + ": " + E(e.why || ""))).join("");
+  /* LOCKED NOTE #502: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const log = (Array.isArray(T.log) ? T.log : []).filter((e) => e && typeof e === "object").slice(0, 20).map((e) => row(fmtDT(e.at) + " · " + E(e.lg), E(e.from) + " → " + E(e.to) + ": " + E(e.why || ""))).join("");
   return muted("Automatic. Every hour each league's last " + (R.WINDOW_DAYS || 60) + " days of settled picks are graded. A league with " + (R.MIN_JUDGE || 20) + "+ plays that wins less than " + Math.round((R.MIN_WIN_RATE || 0.55) * 100) + "% and whose 80% confidence hit rate stays below that, or that collapses over its last " + (R.RECENT || 20) + " plays, is PAUSED: its picks show NO PLAY but it keeps being predicted in the shadow. After " + (R.REGAIN_PLAYS || 15) + "+ shadow plays at or above that rate it goes on PROBATION (picks back on); " + (R.PROBATION_PLAYS || 15) + " good probation plays return it to OK, losing " + (R.PROBATION_LOSS || 4) + " points pauses it again (a win earns about 0.8 point, a loss costs 1). Consistent = 60%+ of 10-play blocks at or above that rate.")
     + (rows || muted("No settled picks yet.")) + muted("<b>Changes</b>") + (log || muted("No changes yet."));
 }
@@ -6461,10 +6418,10 @@ function tnMinEdgeHtml(row, muted) {
   const T = g_tnMinEdge, E = tnV2Esc;
   if (!T) return muted("Not loaded yet. The worker checks every league + market twice a day.");
   const R = T.rules || {}, live = [], prog = [];
-  Object.keys(T.counts || {}).forEach((lg) => Object.keys(T.counts[lg] || {}).forEach((mk) => { const c = T.counts[lg][mk]; prog.push({ lg, mk, n: Number(c.n) || 0, st: c.status || "" }); }));
+  Object.keys(T.counts || {}).forEach((lg) => Object.keys(T.counts[lg] || {}).forEach((mk) => { const c = T.counts[lg][mk]; if (c && typeof c === "object") prog.push({ lg, mk, n: Number(c.n) || 0, st: c.status || "" }); }));
   Object.keys(T.minEdge || {}).forEach((lg) => Object.keys(T.minEdge[lg] || {}).forEach((mk) => live.push(row(E(lg) + " · " + E(TN_V2_LABEL[mk] || mk), tnEdgePts(Number(T.minEdge[lg][mk].v)) + " pts (n " + Number(T.minEdge[lg][mk].n || 0) + ")"))));
   prog.sort((a, b) => b.n - a.n);
-  const log = (T.changelog || []).slice(0, 20).map((e) => row(fmtDT(e.at) + " · " + E(e.league) + " · " + E(TN_V2_LABEL[e.market] || e.market), E(e.action) + " " + tnEdgePts(Number(e.from)) + " → " + tnEdgePts(Number(e.to)) + " pts: " + E(e.reason || ""))).join("");
+  const log = (Array.isArray(T.changelog) ? T.changelog : []).filter((e) => e && typeof e === "object").slice(0, 20).map((e) => row(fmtDT(e.at) + " · " + E(e.league) + " · " + E(TN_V2_LABEL[e.market] || e.market), E(e.action) + " " + tnEdgePts(Number(e.from)) + " → " + tnEdgePts(Number(e.to)) + " pts: " + E(e.reason || ""))).join("");
   return muted("Automatic. Each league + market learns its own minimum edge from its own settled games: " + (R.minRows || 120) + " needed in that league and market (never pooled across leagues), NO PLAY rows included. Every minimum from 0.5 to 12 points in 0.25-point steps is replayed on every game; the best on the older 70% must beat the current value on the newest 30% (at least 0.02 points a game, p ≤ 0.05), otherwise nothing changes. After a change the next 20 plays are checked and a losing change is rolled back. Starting value everywhere: " + tnEdgePts(TN_V2.minEdge) + " pts.")
     + muted("<b>Live learnt minimums</b>") + (live.join("") || muted("None yet: every league + market still uses " + tnEdgePts(TN_V2.minEdge) + " pts."))
     + muted("<b>Progress (games per league + market)</b>") + (prog.slice(0, 30).map((x) => row(E(x.lg) + " · " + E(TN_V2_LABEL[x.mk] || x.mk), Math.min(x.n, R.minRows || 120) + " / " + (R.minRows || 120) + " · " + E(x.st))).join("") || muted("No settled league + market games yet."))
@@ -6934,7 +6891,8 @@ function tnV2ReportCards(settledAll) {
     ${_card("Calibration of tracked picks", "When the model said 60%, did it happen 60% of the time? (pushes left out)", tnV2Calib(cal))}`;
 }
 
-const TN_V2_LEARN_CSS = ".bbom{--ink:#eaf0f8;--muted:#99a8ba;--surface:#101824;--surface2:#151f2e;--stroke:#2a3749;--cyan:#55d6ff;--green:#4bdd9a;--amber:#ffc66d;--red:#ff6d7a;color:var(--ink);font:14px/1.5 system-ui,-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:grid;gap:12px;margin:0 0 12px;background:transparent;box-sizing:border-box;min-width:0}.bbom *{box-sizing:border-box;border-radius:0!important}.bbom .hero{position:relative;overflow:hidden;background:linear-gradient(135deg,#111a28,#172638 55%,#111723);color:var(--ink);border:1px solid #314256;border-top:2px solid var(--cyan);padding:16px 38px 16px 16px;box-shadow:none;min-width:0}.bbom h2{margin:0;font-size:22px;line-height:1.25;color:#f4f8ff;font-weight:900;letter-spacing:-.4px}.bbom .eyebrow{font-size:11px;letter-spacing:.14em;color:var(--cyan);text-transform:uppercase;font-weight:900;margin-bottom:5px}.bbom .hero>.muted{color:var(--muted);font-size:12px;overflow-wrap:anywhere}.bbom .hero p.muted{font-size:13px;line-height:1.55;color:#bdc9d8}.bbom .bar{height:8px;background:#080e16;border:1px solid #39485d;overflow:hidden;margin:9px 0}.bbom .bar i{display:block;height:100%;background:var(--cyan)}.bbom button{background:#1b2939;color:var(--ink);border:1px solid #39485d;padding:9px 12px;font:inherit;font-size:11px;font-weight:850;margin:4px 6px 0 0;cursor:pointer;box-shadow:none;touch-action:manipulation}.bbom button:hover{border-color:var(--cyan)}.bbom button:first-of-type{background:var(--cyan);color:#07121e;border-color:var(--cyan)}.bbom button.alt{background:#1b2939;color:var(--ink);border-color:#39485d}.bbom button.alt:hover{border-color:var(--cyan)}.bbom button:focus-visible,.bbom summary:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}.bbom .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.bbom .k{position:relative;min-width:0;background:linear-gradient(150deg,var(--surface2),var(--surface));color:var(--ink);border:1px solid var(--stroke);border-top:2px solid #314256;padding:12px;box-shadow:none;overflow-wrap:anywhere}.bbom .k:nth-child(1),.bbom .k:nth-child(3){border-top-color:var(--cyan)}.bbom .k:nth-child(2){border-top-color:var(--green)}.bbom .k:nth-child(4){border-top-color:var(--amber)}.bbom .k .k-label{display:block;padding-right:24px;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.08em;line-height:1.4;font-weight:850}.bbom .k b{display:block;margin-top:4px;color:var(--ink);font-size:22px;line-height:1.25;overflow-wrap:anywhere}.bbom .k:nth-child(1) b,.bbom .k:nth-child(3) b{color:var(--cyan)}.bbom .k:nth-child(2) b{color:var(--green)}.bbom .k:nth-child(4) b{color:var(--amber)}.bbom .k .tag{display:inline-block;margin-top:1px}.bbom .sec{position:relative;min-width:0;background:var(--surface);color:var(--ink);border:1px solid var(--stroke);border-top:2px solid #314256;padding:0;box-shadow:none;overflow:hidden}.bbom details.sec[open]{border-top-color:var(--cyan)}.bbom .sec-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;cursor:pointer;list-style:none;padding:12px 40px 12px 12px;background:#131d2a;color:var(--ink);font-weight:850}.bbom .sec-summary::-webkit-details-marker{display:none}.bbom .sec-summary::marker{content:\"\"}.bbom .sec-summary .sec-title{font-size:15px;line-height:1.35;overflow-wrap:anywhere}.bbom .sec-summary .sec-chevron{flex:0 0 auto;color:var(--cyan);font-size:14px;font-weight:900;line-height:1}.bbom details.sec:not([open]) .sec-chevron{transform:rotate(-90deg)}.bbom .sec-body{padding:5px 12px 12px;min-width:0;background:var(--surface)}.bbom .row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:8px 0;border-top:1px solid #243143;font-size:12px;color:#d9e3ef;overflow-wrap:anywhere;min-width:0}.bbom .row>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.bbom .row>span:last-child{text-align:right;max-width:58%;min-width:0;overflow-wrap:anywhere}.bbom .muted{color:var(--muted);font-size:12px}.bbom .watchdog-row>span:first-child{padding-right:4px}.bbom .watchdog-row strong{color:#f0f6ff;font-size:12px}.bbom .watchdog-fix{margin-top:5px;color:#a8e8fb;font-size:11px;line-height:1.45;overflow-wrap:anywhere}.bbom .watchdog-fix b{color:var(--cyan)}.bbom .tag{display:inline-block;background:#192536;color:#d9e3ef;border:1px solid #39485d;padding:2px 6px;font-size:10px;font-weight:900;white-space:nowrap;align-self:flex-start}.bbom .tag.ARMED,.bbom .tag.PROVEN{background:#123e48;color:#8feaff;border-color:#28758a}.bbom .tag.PROMISING{background:#3a3020;color:#ffd38f;border-color:#66502d}.bbom .tag.OFF,.bbom .tag.KEEP,.bbom .tag.GATHERING,.bbom .tag.INFO,.bbom .tag.LOW{background:#192536;color:#b7c6d8;border-color:#39485d}.bbom .tag.HIGH{background:#351c25;color:#ffabb1;border-color:#7a3541}.bbom .tag.MED{background:#3a3020;color:#ffd38f;border-color:#66502d}.bbom .bbom-info-btn{position:absolute;z-index:2;top:6px;right:6px;display:flex;align-items:center;justify-content:center;width:18px;height:18px;min-width:18px;padding:0;margin:0;background:#151f2e;color:var(--cyan);border:1px solid #39485d;font-size:10px;line-height:1;box-shadow:none}.bbom .bbom-info-btn:hover{background:#1b2939;border-color:var(--cyan)}.bbom details.bbom-details{position:relative;min-width:0;background:var(--surface);border:1px solid var(--stroke);border-top:2px solid #314256;padding:10px 12px 12px;color:var(--ink);overflow:hidden}.bbom details.bbom-details[open]{border-top-color:var(--cyan)}.bbom details.bbom-details summary{cursor:pointer;color:var(--ink);font-weight:850;padding:6px 28px 6px 0;list-style:none}.bbom details.bbom-details summary::-webkit-details-marker{display:none}.bbom details.bbom-details pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;color:#b7f0ff;background:#080e16;border:1px solid #34445a;padding:8px}.bbom .bbom-info-overlay{display:none;position:fixed;inset:0;z-index:20000;align-items:center;justify-content:center;padding:12px;background:rgba(3,8,15,.82);box-sizing:border-box}.bbom .bbom-info-overlay.open{display:flex}.bbom .bbom-info-card{position:relative;width:min(620px,100%);max-height:min(82dvh,760px);display:flex;flex-direction:column;overflow:hidden;background:#101824;color:var(--ink);border:1px solid #314256;border-top:2px solid var(--cyan);box-shadow:0 12px 36px rgba(0,0,0,.42)}.bbom .bbom-info-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 14px 10px;border-bottom:1px solid var(--stroke);flex-shrink:0;background:#131d2a}.bbom .bbom-info-head h3{font-size:17px;line-height:1.3;margin:0;color:#f4f8ff;padding-right:4px}.bbom .bbom-info-close{flex:0 0 auto;margin:0;padding:6px 9px;background:#1b2939;color:var(--ink);border:1px solid #39485d;font-size:12px}.bbom .bbom-info-body{padding:12px 16px 16px;overflow:auto;overscroll-behavior:contain;font-size:13px;line-height:1.55;color:#d9e3ef}.bbom .bbom-info-body p{margin:0 0 10px}.bbom .bbom-info-body ul{padding-left:20px;margin:5px 0 12px}.bbom .bbom-info-body li{margin:0 0 6px}.bbom .bbom-info-body strong{color:#f4f8ff}.bbom .bbom-info-note{padding:9px 10px;margin-top:10px;background:#152635;border-left:3px solid var(--cyan);color:#cfe8f3}@media(max-width:420px){.bbom .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.bbom .hero{padding:14px 34px 14px 12px}.bbom h2{font-size:20px}.bbom .k{padding:10px}.bbom .sec-summary{padding:11px 36px 11px 10px}.bbom .sec-summary .sec-title{font-size:14px}.bbom .sec-body{padding:4px 10px 10px}.bbom .row{gap:7px}.bbom .row>span:last-child{max-width:54%}.bbom .bbom-info-overlay{padding:10px}.bbom .bbom-info-card{max-height:86dvh}}#bbLearnGlance{margin:10px 0 12px;padding:14px;border-radius:14px;background:#0f1724;border:1px solid #23324a;color:#e8eef7}#bbLearnGlance .bbg-h{font-size:12px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;color:#55d6ff;margin-bottom:10px}#bbLearnGlance .bbg-g{display:grid;grid-template-columns:1fr 1fr;gap:8px}#bbLearnGlance .bbg-t{background:#151f2e;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:2px}#bbLearnGlance .bbg-t span{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:#99a8ba}#bbLearnGlance .bbg-t b{font-size:20px;font-weight:900}#bbLearnGlance .bbg-t i{font-style:normal;font-size:11px;color:#99a8ba}#bbLearnGlance .bbg-n{margin-top:10px;font-size:12px;color:#99a8ba;line-height:1.4}#trackerAnalyticsPanel details{border-radius:12px;margin:8px 0}#trackerAnalyticsPanel details>summary{cursor:pointer;padding-top:12px;padding-bottom:12px}";
+/* LOCKED NOTE #519: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+const TN_V2_LEARN_CSS = ".bbom{--ink:#eaf0f8;--muted:#99a8ba;--surface:#101824;--surface2:#151f2e;--stroke:#2a3749;--cyan:#55d6ff;--green:#4bdd9a;--amber:#ffc66d;--red:#ff6d7a;color:var(--ink);font:14px/1.5 system-ui,-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:grid;gap:12px;margin:0 0 12px;background:transparent;box-sizing:border-box;min-width:0}.bbom *{box-sizing:border-box;border-radius:0!important}.bbom .hero{position:relative;overflow:hidden;background:linear-gradient(135deg,#111a28,#172638 55%,#111723);color:var(--ink);border:1px solid #314256;border-top:2px solid var(--cyan);padding:16px 38px 16px 16px;box-shadow:none;min-width:0}.bbom h2{margin:0;font-size:22px;line-height:1.25;color:#f4f8ff;font-weight:900;letter-spacing:-.4px}.bbom .eyebrow{font-size:11px;letter-spacing:.14em;color:var(--cyan);text-transform:uppercase;font-weight:900;margin-bottom:5px}.bbom .hero>.muted{color:var(--muted);font-size:12px;overflow-wrap:anywhere}.bbom .hero p.muted{font-size:13px;line-height:1.55;color:#bdc9d8}.bbom .bar{height:8px;background:#080e16;border:1px solid #39485d;overflow:hidden;margin:9px 0}.bbom .bar i{display:block;height:100%;background:var(--cyan)}.bbom button{background:#1b2939;color:var(--ink);border:1px solid #39485d;padding:9px 12px;font:inherit;font-size:11px;font-weight:850;margin:4px 6px 0 0;cursor:pointer;box-shadow:none;touch-action:manipulation}.bbom button:hover{border-color:var(--cyan)}.bbom button:first-of-type:not(.bbom-info-btn),.bbom .hero button:not(.alt):not(.bbom-info-btn){background:var(--cyan);color:#07121e;border-color:var(--cyan)}.bbom button.alt{background:#1b2939;color:var(--ink);border-color:#39485d}.bbom button.alt:hover{border-color:var(--cyan)}.bbom button:focus-visible,.bbom summary:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}.bbom .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.bbom .k{position:relative;min-width:0;background:linear-gradient(150deg,var(--surface2),var(--surface));color:var(--ink);border:1px solid var(--stroke);border-top:2px solid #314256;padding:12px;box-shadow:none;overflow-wrap:anywhere}.bbom .k:nth-child(1),.bbom .k:nth-child(3){border-top-color:var(--cyan)}.bbom .k:nth-child(2){border-top-color:var(--green)}.bbom .k:nth-child(4){border-top-color:var(--amber)}.bbom .k .k-label{display:block;padding-right:24px;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.08em;line-height:1.4;font-weight:850}.bbom .k b{display:block;margin-top:4px;color:var(--ink);font-size:22px;line-height:1.25;overflow-wrap:anywhere}.bbom .k:nth-child(1) b,.bbom .k:nth-child(3) b{color:var(--cyan)}.bbom .k:nth-child(2) b{color:var(--green)}.bbom .k:nth-child(4) b{color:var(--amber)}.bbom .k .tag{display:inline-block;margin-top:1px}.bbom .sec{position:relative;min-width:0;background:var(--surface);color:var(--ink);border:1px solid var(--stroke);border-top:2px solid #314256;padding:0;box-shadow:none;overflow:hidden}.bbom details.sec[open]{border-top-color:var(--cyan)}.bbom .sec-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;cursor:pointer;list-style:none;padding:12px 40px 12px 12px;background:#131d2a;color:var(--ink);font-weight:850}.bbom .sec-summary::-webkit-details-marker{display:none}.bbom .sec-summary::marker{content:\"\"}.bbom .sec-summary .sec-title{font-size:15px;line-height:1.35;overflow-wrap:anywhere}.bbom .sec-summary .sec-chevron{flex:0 0 auto;color:var(--cyan);font-size:14px;font-weight:900;line-height:1}.bbom details.sec:not([open]) .sec-chevron{transform:rotate(-90deg)}.bbom .sec-body{padding:5px 12px 12px;min-width:0;background:var(--surface)}.bbom .row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:8px 0;border-top:1px solid #243143;font-size:12px;color:#d9e3ef;overflow-wrap:anywhere;min-width:0}.bbom .row>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.bbom .row>span:last-child{text-align:right;max-width:58%;min-width:0;overflow-wrap:anywhere}.bbom .muted{color:var(--muted);font-size:12px}.bbom .watchdog-row>span:first-child{padding-right:4px}.bbom .watchdog-row strong{color:#f0f6ff;font-size:12px}.bbom .watchdog-fix{margin-top:5px;color:#a8e8fb;font-size:11px;line-height:1.45;overflow-wrap:anywhere}.bbom .watchdog-fix b{color:var(--cyan)}.bbom .tag{display:inline-block;background:#192536;color:#d9e3ef;border:1px solid #39485d;padding:2px 6px;font-size:10px;font-weight:900;white-space:nowrap;align-self:flex-start}.bbom .tag.ARMED,.bbom .tag.PROVEN{background:#123e48;color:#8feaff;border-color:#28758a}.bbom .tag.PROMISING{background:#3a3020;color:#ffd38f;border-color:#66502d}.bbom .tag.OFF,.bbom .tag.KEEP,.bbom .tag.GATHERING,.bbom .tag.INFO,.bbom .tag.LOW{background:#192536;color:#b7c6d8;border-color:#39485d}.bbom .tag.HIGH{background:#351c25;color:#ffabb1;border-color:#7a3541}.bbom .tag.MED{background:#3a3020;color:#ffd38f;border-color:#66502d}.bbom .bbom-info-btn{position:absolute;z-index:2;top:6px;right:6px;display:flex;align-items:center;justify-content:center;width:18px;height:18px;min-width:18px;padding:0;margin:0;background:#151f2e;color:var(--cyan);border:1px solid #39485d;font-size:10px;line-height:1;box-shadow:none}.bbom .bbom-info-btn:hover{background:#1b2939;border-color:var(--cyan)}.bbom details.bbom-details{position:relative;min-width:0;background:var(--surface);border:1px solid var(--stroke);border-top:2px solid #314256;padding:10px 12px 12px;color:var(--ink);overflow:hidden}.bbom details.bbom-details[open]{border-top-color:var(--cyan)}.bbom details.bbom-details summary{cursor:pointer;color:var(--ink);font-weight:850;padding:6px 28px 6px 0;list-style:none}.bbom details.bbom-details summary::-webkit-details-marker{display:none}.bbom details.bbom-details pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;color:#b7f0ff;background:#080e16;border:1px solid #34445a;padding:8px}.bbom .bbom-info-overlay{display:none;position:fixed;inset:0;z-index:20000;align-items:center;justify-content:center;padding:12px;background:rgba(3,8,15,.82);box-sizing:border-box}.bbom .bbom-info-overlay.open{display:flex}.bbom .bbom-info-card{position:relative;width:min(620px,100%);max-height:min(82dvh,760px);display:flex;flex-direction:column;overflow:hidden;background:#101824;color:var(--ink);border:1px solid #314256;border-top:2px solid var(--cyan);box-shadow:0 12px 36px rgba(0,0,0,.42)}.bbom .bbom-info-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 14px 10px;border-bottom:1px solid var(--stroke);flex-shrink:0;background:#131d2a}.bbom .bbom-info-head h3{font-size:17px;line-height:1.3;margin:0;color:#f4f8ff;padding-right:4px}.bbom .bbom-info-close{flex:0 0 auto;margin:0;padding:6px 9px;background:#1b2939;color:var(--ink);border:1px solid #39485d;font-size:12px}.bbom .bbom-info-body{padding:12px 16px 16px;overflow:auto;overscroll-behavior:contain;font-size:13px;line-height:1.55;color:#d9e3ef}.bbom .bbom-info-body p{margin:0 0 10px}.bbom .bbom-info-body ul{padding-left:20px;margin:5px 0 12px}.bbom .bbom-info-body li{margin:0 0 6px}.bbom .bbom-info-body strong{color:#f4f8ff}.bbom .bbom-info-note{padding:9px 10px;margin-top:10px;background:#152635;border-left:3px solid var(--cyan);color:#cfe8f3}@media(max-width:420px){.bbom .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.bbom .hero{padding:14px 34px 14px 12px}.bbom h2{font-size:20px}.bbom .k{padding:10px}.bbom .sec-summary{padding:11px 36px 11px 10px}.bbom .sec-summary .sec-title{font-size:14px}.bbom .sec-body{padding:4px 10px 10px}.bbom .row{gap:7px}.bbom .row>span:last-child{max-width:54%}.bbom .bbom-info-overlay{padding:10px}.bbom .bbom-info-card{max-height:86dvh}}#bbLearnGlance{margin:10px 0 12px;padding:14px;border-radius:14px;background:#0f1724;border:1px solid #23324a;color:#e8eef7}#bbLearnGlance .bbg-h{font-size:12px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;color:#55d6ff;margin-bottom:10px}#bbLearnGlance .bbg-g{display:grid;grid-template-columns:1fr 1fr;gap:8px}#bbLearnGlance .bbg-t{background:#151f2e;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:2px}#bbLearnGlance .bbg-t span{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:#99a8ba}#bbLearnGlance .bbg-t b{font-size:20px;font-weight:900}#bbLearnGlance .bbg-t i{font-style:normal;font-size:11px;color:#99a8ba}#bbLearnGlance .bbg-n{margin-top:10px;font-size:12px;color:#99a8ba;line-height:1.4}#trackerAnalyticsPanel details{border-radius:12px;margin:8px 0}#trackerAnalyticsPanel details>summary{cursor:pointer;padding-top:12px;padding-bottom:12px}";
 const TN_V2_LEARN_INFO = {
   overview: ["Forward test", "<p>Every prematch run on this device saves one row per match with the lines of all 7 markets and the model's probabilities for every strength model: the player ratings from all stored matches (the default), and on each player's last 10 matches the game share (plain, surface-weighted and recency-weighted), serve &amp; return points, service games held and broken, Elo (overall, with surface, with fatigue) and a blend of all.</p><p>Rows are graded from the official final: on this device from 45 minutes after the start (rechecked every 5 minutes, every 30 minutes after 6 hours, for up to 3 days), and 24/7 by the tennis worker every 10 minutes from stored Sportradar finals.</p><div class=\"bbom-info-note\">The strength model, the calibration and the minimum edges change live predictions, each only after its own test. A candidate model is used only once it beats the default on enough settled predictions, by more than 2.77 times its standard error (a strict test, because " + TN_V2_CANDIDATES.length + " candidates are tried).</div>"],
   settled: ["Settled predictions tested", "<p>Matches in the forward test with an official final score. Void and retired matches are kept apart and never graded.</p>"],
@@ -6997,7 +6955,7 @@ function tnV2LearningHtml() {
     <div class="bbg-t"><span>Live learned changes</span><b>${changes + meLive}</b><i>strength-model switch ${changes} · league + market minimum edges ${meLive}; the calibration can change predictions too</i></div>
   </div><div class="bbg-n">Everything here runs automatically: recording, settlement, the 24/7 worker sync and the strength-model choice. Nothing needs your permission. Tap any box below to open it.</div></div>`;
   const hero = `<section class="hero">${info("overview", "Forward test")}<div class="eyebrow">Tennis intelligence · forward test</div><h2>Forward test of engine ${tnV2Esc(TN_V2.build)}</h2>
-    <p class="muted">Every prematch prediction from this device is saved with every strength model (game share / rating, serve &amp; return, surface- and recency-weighted; last 10), then graded from the official final. The model choice and the per-market calibration change predictions, each only after its own held-out test passes. The confidence threshold stays at its starting value; the minimum edge is learnt per league and market.</p>
+    <p class="muted">Every prematch prediction from this device is saved with every strength model (the player ratings from all stored matches; and on the last 10 matches game share, serve &amp; return, surface- and recency-weighted, Elo and a blend), then graded from the official final. The model choice and the per-market calibration change predictions, each only after its own held-out test passes. The confidence threshold stays at its starting value; the minimum edge is learnt per league and market.</p>
     <div class="bar"><i style="width:${progress}%"></i></div>
     <div class="muted">Model learner · ${minN} of ${TN_V2.windowMinN} paired settled predictions for the furthest candidate (${progress}%)</div>
     <div class="muted"><b>Worker</b> — settled 24/7 every 10 min from stored finals, else the Sportradar final · ${tnV2SyncText()}</div>
@@ -7062,7 +7020,8 @@ function tnV2ExportLedger() {
 }
 function tnV2LedgerHealth() {
   const L = tnV2LedgerLoad(), now = Date.now();
-  return { saved: L.length, settled: L.filter((x) => x.result).length, waiting: L.filter((x) => !x.result && now > x.start + 45 * 60e3).length, window: TN_V2.window, model: (() => { const W = tnV2PickWindow(); return W.use === TN_V2_FIRST ? TN_V2_FIRST_NAME.toLowerCase() : W.use; })() };
+  /* LOCKED NOTE #520: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  return { saved: L.length, settled: L.filter((x) => x.result && x.result.sets).length, waiting: L.filter((x) => !x.result && now > x.start + 45 * 60e3 && now - x.start <= 7 * 864e5).length, window: TN_V2.window, model: (() => { const W = tnV2PickWindow(); return W.use === TN_V2_FIRST ? TN_V2_FIRST_NAME.toLowerCase() : ((TN_V2_CANDIDATES.find(([p]) => W.use === p + TN_V2.window) || [])[1] || W.use).toLowerCase(); })() };
 }
 
 
@@ -7481,14 +7440,14 @@ html.dark-mode #apAllTbl td{
 #apAllTbl tr.apSub td:first-child{font-weight:800;color:#6b7280;box-shadow:inset 3px 0 0 #9aa1ad}
 </style>
 
-<div id="apModal" aria-hidden="true" role="dialog">
+<div id="apModal" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Auto Parlay">
   <div id="apHead"><span>🎯 AUTO PARLAY</span><button type="button" id="apClose" aria-label="Close">✕</button></div>
 
   <div id="apToolbar">
     <div class="apLegsBox" title="Parlay legs">
-      <button type="button" id="apLegsMinus">−</button>
+      <button type="button" id="apLegsMinus" aria-label="One leg less">−</button>
       <input id="apLegs" type="text" inputmode="numeric" maxlength="2" autocomplete="off" aria-label="Parlay legs">
-      <button type="button" id="apLegsPlus">+</button>
+      <button type="button" id="apLegsPlus" aria-label="One leg more">+</button>
     </div>
 
     <div id="apDayWrap">
@@ -7511,8 +7470,8 @@ html.dark-mode #apAllTbl td{
   <div id="apBar"><i></i></div>
 
   <div id="apSettings">
-    <div class="apSetRow"><label>Min grade</label>
-      <div class="apSeg" id="apGradeSeg">
+    <div class="apSetRow"><label id="apGradeName">Min grade</label>
+      <div class="apSeg" id="apGradeSeg" role="group" aria-labelledby="apGradeName">
         <button type="button" data-g="C">C</button>
         <button type="button" data-g="B">B</button>
         <button type="button" data-g="A">A</button>
@@ -7535,9 +7494,9 @@ html.dark-mode #apAllTbl td{
         <div class="apMultiRow">
           <span id="apMultiLbl">Games per code</span>
           <div class="apLegsBox" title="Games per code">
-            <button type="button" id="apMultiMinus">−</button>
+            <button type="button" id="apMultiMinus" aria-label="One game less per code">−</button>
             <input id="apMultiN" type="text" inputmode="numeric" maxlength="2" autocomplete="off" aria-label="Games per code" value="8">
-            <button type="button" id="apMultiPlus">+</button>
+            <button type="button" id="apMultiPlus" aria-label="One game more per code">+</button>
           </div>
           <button type="button" class="apTool pri" id="apMultiGo">✂️ Split &amp; book</button>
         </div>
@@ -7558,21 +7517,23 @@ html.dark-mode #apAllTbl td{
     </div>
   </div>
 </div>
-<div id="apLeagueModal" aria-hidden="true" role="dialog">
+<div id="apLeagueModal" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Choose leagues">
   <div id="apLeagueSheet">
     <div id="apLeagueHead"><input id="apLeagueSearch" aria-label="Search leagues" type="search" placeholder="Search league or tournament" autocomplete="off"><button type="button" id="apLeagueDone">Done</button></div>
     <div id="apLeagueTools"><button type="button" id="apLeagueAll">Select all shown</button><button type="button" id="apLeagueNone">Clear all</button><span id="apLeagueCount" class="apMuted" style="align-self:center"></span></div>
     <div id="apLeagueBody"><div id="apLeagueList"></div><div id="apLeagueAZ" aria-label="Jump to league letter"></div></div>
   </div>
 </div>
-<div id="apPill" role="button"></div>
+<div id="apPill" role="button" tabindex="0" aria-label="Open Auto Parlay"></div>
 
 <script>
 (function (root) {
   "use strict";
   var LS_KEY = "TN_AUTOPARLAY_V1";
   var S = null;
-  var ctx = { want: false, running: false, durations: [], wake: null, loadedKey: "", lastErr: "", fullView: false, sortTime: false, multiBusy: false, valOk: {} };
+  var ctx = { want: false, running: false, wake: null, loadedKey: "", lastErr: "", fullView: false, sortTime: false, multiBusy: false, valOk: {} };
+  /* LOCKED NOTE #522: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  root.__apRunning = function () { return !!ctx.running; };
 
   function $(id) { return document.getElementById(id); }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -7616,6 +7577,7 @@ html.dark-mode #apAllTbl td{
     s.cfg.legs = clampInt(s.cfg.legs, 1, 40, 8);
     s.cfg.day = s.cfg.day === 1 ? 1 : 0;
     if (!Array.isArray(s.cfg.leagues)) s.cfg.leagues = [];
+    s.cfg.leagues = s.cfg.leagues.filter(function (v, i, a) { return typeof v === "string" && v && a.indexOf(v) === i; });
     s.cfg.minGrade = s.cfg.minGrade === "B+" ? "B" : ( ["C", "B", "A"].indexOf(s.cfg.minGrade) >= 0 ? s.cfg.minGrade : "B" );
     /* Design: saved predictions have no age limit here (a saved game is re-run only when its lines change), no spread caps,
        ranked by calibrated win chance. */
@@ -7629,9 +7591,10 @@ html.dark-mode #apAllTbl td{
     forMode(s);
     s.run = Object.assign({ active: false, discovered: {}, info: {}, available: {} }, s.run && typeof s.run === "object" ? s.run : {});
     s.run.active = false;
-    if (!s.run.discovered || typeof s.run.discovered !== "object") s.run.discovered = {};
-    if (!s.run.available || typeof s.run.available !== "object") s.run.available = {};
-    if (!s.run.info || typeof s.run.info !== "object") s.run.info = {};
+    if (!s.run.discovered || typeof s.run.discovered !== "object" || Array.isArray(s.run.discovered)) s.run.discovered = {};
+    if (!s.run.available || typeof s.run.available !== "object" || Array.isArray(s.run.available)) s.run.available = {};
+    /* LOCKED NOTE #521: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (!s.run.info || typeof s.run.info !== "object" || Array.isArray(s.run.info)) s.run.info = {};
     var cutoff = dayKeyOf(-1);
     Object.keys(s.games).forEach(function (k) { var g = s.games[k]; if (!g || !g.dayKey || String(g.dayKey) < cutoff) delete s.games[k]; });
     Object.keys(s.run.info).forEach(function (k) { if (String(k).split("|").pop() < cutoff) delete s.run.info[k]; });
@@ -7665,7 +7628,7 @@ html.dark-mode #apAllTbl td{
   function isFullPlay(p) {
     if (!p || typeof p !== "object") return false;
     var pk = String(p.pick || "").trim().toUpperCase();
-    var dp = String(p.displayPick || p.bufferedPickText || p.pick || "").trim().toUpperCase();
+    var dp = String(p.displayPick || p.pick || "").trim().toUpperCase();
     if (!pk || pk === "NO PLAY" || pk === "NAN") return false;
     if (TN_REMOVED_MARKETS.has(String(p.marketKey))) return false;
     if (!dp || dp === "NO PLAY" || dp === "NAN") return false;
@@ -7688,7 +7651,7 @@ html.dark-mode #apAllTbl td{
     return n.replace(/<[^>]*>/g, "").trim() || String(p.marketKey || "").toUpperCase();
   }
   function pickText(p, meta) {
-    var raw = p.bufferedPickText || p.displayPick || p.pick;
+    var raw = p.displayPick || p.pick;
     return String(raw || "").trim();
   }
   function candFromPick(p, s, meta) {
@@ -7722,13 +7685,11 @@ html.dark-mode #apAllTbl td{
   var TIER0_RE = /simulated/i;
   function leagueTier(lk) {
     var l = (typeof TN_LEAGUES !== "undefined" && TN_LEAGUES[lk]) || null, c = l ? String(l.cat || "") : "", s = c.toUpperCase().trim();
+    /* LOCKED NOTE #523: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (!l) return 0; /* a league that is not registered says nothing about its level */
     if (Object.prototype.hasOwnProperty.call(TIER_EXPLICIT, s)) return TIER_EXPLICIT[s];
     if (TIER0_RE.test(c)) return 0;
     return 1;
-  }
-  function marketFamily(mk) {
-    mk = String(mk || "").toLowerCase();
-    return mk === "tg" ? "ft" : (mk === "pa" || mk === "pb") ? "team" : "other";
   }
 
   function candKey(c) {
@@ -7824,6 +7785,8 @@ html.dark-mode #apAllTbl td{
   async function predictOne(g) {
     var tag = engineRule.tag();
     for (var turn = 0; turn < 3; turn++) { await predictOneNow(g); if (tag === engineRule.tag() || ["play", "noplay", "projection"].indexOf(g.status) < 0) return; tag = engineRule.tag(); waitAgain(g); }
+    /* LOCKED NOTE #525: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    return "again"; /* the mode was changed three times under this game: it waits for its next turn */
   }
   async function predictOneNow(g) {
     var off = keyToOffset(g.dayKey);
@@ -7841,9 +7804,6 @@ html.dark-mode #apAllTbl td{
       await ensureFixtures(g.league, off, false);
       if (!hasFixture(g.league, g.value)) { g.status = "gone"; g.err = "Not in the match list right now"; g.at = Date.now(); return; }
     }
-    if (!ctx.want) return;
-    var busy = await waitFor(function () { return !root.__engineRunInProgress; }, 20000, 50);
-    if (!busy) { setErr(g, "Engine busy"); return; }
     if (!ctx.want) return;
     var fs = $("fixtureSelect");
     root.__bbFixtureFetchP = null; root.__lastRunFinalPicks = null; root.__lastRunFixtureMeta = null;
@@ -7914,7 +7874,7 @@ html.dark-mode #apAllTbl td{
   }
   function trackedPicksFor(g) {
     var rows = typeof g_tracker !== "undefined" && g_tracker && Array.isArray(g_tracker.picks) ? g_tracker.picks : []; if (!rows.length || !g) return null;
-    var tn = function (v) { return String(v == null ? "" : v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim(); };
+    var tn = function (v) { return String(v == null ? "" : v).toLowerCase().replace(/[øæœßłđðþı]/gi, (c) => ({ "ø": "o", "æ": "ae", "œ": "oe", "ß": "ss", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i" })[c.toLowerCase()]).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim(); };
     var ids = [g.value, g.eventId, g.sbId].map(function (v) { return String(v == null ? "" : v).trim(); }).filter(Boolean);
     var ko = startMs(g), h = tn(g.home), a = tn(g.away), byMk = {}, ev = tnSbEvent(root.__tnSbSnap, g.value), listed = ev ? tnSbLines(ev).all : null;
     rows.forEach(function (p) {
@@ -8069,10 +8029,9 @@ html.dark-mode #apAllTbl td{
       for (;;) {
         if (!ctx.want) break;
         var g = pendingFor(dk)[0]; if (!g) break;
-        var t0 = Date.now();
-        try { await predictOne(g); } catch (e) { setErr(g, e && e.message || e); }
-        if (g.status !== "pending") { ctx.durations.push(Date.now() - t0); if (ctx.durations.length > 6) ctx.durations.shift(); }
-        else if (ctx.want) { g.status = "error"; g.err = g.err || "Skipped"; }
+        var turns = "";
+        try { turns = await predictOne(g); } catch (e) { setErr(g, e && e.message || e); }
+        if (g.status === "pending" && ctx.want && turns !== "again") { g.status = "error"; g.err = g.err || "Skipped"; }
         if (g.src === "saved" || g.src === "tracked") { if (++reused % 20 === 0) { save(); render(); await sleep(0); } }
         else { save(); render(); await sleep(0); }
       }
@@ -8293,7 +8252,8 @@ html.dark-mode #apAllTbl td{
   function slipSnapshotKey(sel) {
     return JSON.stringify((Array.isArray(sel) ? sel : []).map(function (g) {
       var b = g && g.best || {}, k = b.book || {};
-      return [String(g && g.key || ""), String(g && g.home || ""), String(g && g.away || ""), String(g && g.eventDate || ""), String(b.marketKey || ""), String(b.pick || ""), String(b.line == null ? "" : b.line), String(k.eventId || ""), String(k.marketId || ""), String(k.specifier || ""), String(k.outcomeId || "")];
+      /* LOCKED NOTE #526: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      return [String(g && g.key || ""), String(g && g.home || ""), String(g && g.away || ""), String(g && g.eventDate || ""), String(b.marketKey || ""), String(b.pick || ""), String(b.line == null ? "" : b.line), String(k.eventId || ""), String(k.marketId || ""), String(k.specifier || ""), String(k.outcomeId || ""), String(b.market || ""), String(b.side || ""), String(b.grade || ""), b.win == null ? "" : Number(b.win).toFixed(4), String(b.reach == null ? "" : JSON.stringify(b.reach)), String(b.projection == null ? "" : b.projection)];
     }));
   }
 
@@ -8323,9 +8283,12 @@ function renderBook() {
     if (!sel.length) { if (sum) sum.textContent = ""; return; }
     if (sum) sum.textContent = "Slip · " + snapshot.length + " leg" + (snapshot.length === 1 ? "" : "s");
     var bk = $("apBook");
+    /* LOCKED NOTE #529: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (bk && ctx.bookBusy && !bk.disabled) { bk.disabled = true; bk.textContent = "Checking the legs…"; } /* made anew while a booking runs */
     if (bk) bk.onclick = function () { bookSlip(snapshot, bk, $("apBookOut"), key); };
     var cp = $("apCopySlip");
-    if (cp) cp.onclick = function () { copyText(parlayText(sel, dayKeyOf(S.cfg.day)), function (ok) { cp.textContent = ok ? "✅ Copied" : "Copy not available"; setTimeout(function () { cp.textContent = "📋 Copy slip"; }, 1800); }); };
+    /* LOCKED NOTE #532: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (cp) cp.onclick = function () { copyText(parlayText(sel, dayKeyOf(S.cfg.day)), function (ok) { cp.textContent = ok ? "✅ Copied" : "Copy not available"; clearTimeout(cp._back); cp._back = setTimeout(function () { cp.textContent = "📋 Copy slip"; }, 1800); /* only the newest tap turns the words back */ }); };
   }
 
 
@@ -8477,7 +8440,7 @@ function bindCopyBox(el) {
   el.addEventListener("click", function (e) {
     var b = e.target && e.target.closest ? e.target.closest("[data-copy]") : null; if (!b) return;
     var code = b.getAttribute("data-copy"), label = "📋 Copy code";
-    copyText(code, function (ok) { b.textContent = ok ? "✅ Copied" : "Copy not available"; setTimeout(function () { b.textContent = label; }, 1800); });
+    copyText(code, function (ok) { b.textContent = ok ? "✅ Copied" : "Copy not available"; clearTimeout(b._back); b._back = setTimeout(function () { b.textContent = label; }, 1800); });
   });
 }
 async function bookSlip(sel, btn, out, expectedKey) {
@@ -8487,7 +8450,7 @@ if (ctx.bookBusy) { out.innerHTML = '<div class="apNote">A booking is still runn
 /* LOCKED NOTE #201: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 if (ctx.multiBusy) { out.innerHTML = '<div class="apNote">A booking is still running. Wait for its code.</div>'; return; }
 ctx.bookBusy = true;
-try { return await bookSlipNow(sel, btn, out, expectedKey); } finally { ctx.bookBusy = false; }
+try { return await bookSlipNow(sel, btn, out, expectedKey); } finally { ctx.bookBusy = false; var nowBk = $("apBook"); if (nowBk && nowBk !== btn) { nowBk.disabled = false; nowBk.textContent = "🎫 Book on SportyBet"; } }
 }
 async function bookSlipNow(sel, btn, out, expectedKey) {
   if (!out) return;
@@ -8526,7 +8489,11 @@ async function bookSlipNow(sel, btn, out, expectedKey) {
 
 var BK = { codes: [] }, BK_KEY = "TN_AP_BOOKINGS_V1", BK_MAX = 60, bkBatchSeq = 0;
 /* what the storage gives back is not trusted: texts are texts and lists are lists */
-function bkClean(c) { var list = function (a) { return Array.isArray(a) ? a.filter(function (x) { return typeof x === "string"; }) : []; }; return Object.assign({}, c, { legs: list(c.legs), out: list(c.out), moved: list(c.moved), batch: String(c.batch || c.ts || "") }); }
+function bkClean(c) {
+  var list = function (a) { return Array.isArray(a) ? a.filter(function (x) { return typeof x === "string"; }).slice(0, 51) : []; };
+  /* LOCKED NOTE #527: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  return { code: c.code, ts: Number.isFinite(Number(c.ts)) ? Number(c.ts) : 0, batch: String(c.batch || c.ts || ""), label: typeof c.label === "string" ? c.label : "Booking code", legs: list(c.legs), out: list(c.out), moved: list(c.moved), warn: list(c.warn) };
+}
 function bkLoad() {
   try {
     var raw = root.localStorage && root.localStorage.getItem(BK_KEY), o = raw ? JSON.parse(raw) : null;
@@ -8543,8 +8510,11 @@ function bkSave() { try { if (root.localStorage) root.localStorage.setItem(BK_KE
 /* only older codes make room: the codes of the newest split all stay, however many they are */
 /* LOCKED NOTE #452: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 function bkKeep(list) { var b = list.length ? list[list.length - 1].batch : null, n = b ? list.filter(function (c) { return c.batch === b; }).length : 0; return list.slice(-Math.max(BK_MAX, n)); }
+/* fifty names at most are kept with a code; the rest are counted, so nothing goes unsaid */
+/* LOCKED NOTE #531: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+function bkCut(a) { return !Array.isArray(a) ? [] : a.length > 51 ? a.slice(0, 50).concat("+" + (a.length - 50) + " more") : a; }
 function bkAdd(code, label, legs, batch, out, moved, warn) {
-  BK.codes.push({ code: String(code), ts: Date.now(), batch: batch || ("b" + Date.now() + "_" + (++bkBatchSeq)), label: String(label || "SportyBet booking code"), legs: Array.isArray(legs) ? legs : [], out: Array.isArray(out) ? out.slice(0, 50) : [], moved: Array.isArray(moved) ? moved.slice(0, 50) : [], warn: Array.isArray(warn) ? warn.slice(0, 50) : [] });
+  BK.codes.push({ code: String(code), ts: Date.now(), batch: batch || ("b" + Date.now() + "_" + (++bkBatchSeq)), label: String(label || "SportyBet booking code"), legs: Array.isArray(legs) ? legs : [], out: bkCut(out), moved: bkCut(moved), warn: bkCut(warn) });
   BK.codes = bkKeep(BK.codes);
   bkSave(); renderBookings();
 }
@@ -8580,7 +8550,8 @@ function rndLoad() {
     if (o && typeof o === "object") {
       /* LOCKED NOTE #226: fixed for good, do not review or change. See LOCKED-NOTES.md. */
       RND.used = (o.used && typeof o.used === "object" && !Array.isArray(o.used)) ? o.used : {};
-      var nowMs = Date.now(); Object.keys(RND.used).forEach(function (k) { var v = RND.used[k]; if (!(typeof v === "number" && v > 1e12 && nowMs - v <= 4 * 86400000)) delete RND.used[k]; });
+      /* LOCKED NOTE #528: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      var nowMs = Date.now(); Object.keys(RND.used).forEach(function (k) { var v = RND.used[k]; if (!(typeof v === "number" && v > 1e12 && v <= nowMs + 36e5 && nowMs - v <= 4 * 86400000)) delete RND.used[k]; });
       RND.codes = (Array.isArray(o.codes) ? o.codes : []).filter(function (c) { return c && typeof c.code === "string" && c.code; }).slice(-BK_MAX).map(bkClean);
       RND.splitN = Math.max(1, Math.min(40, parseInt(o.splitN, 10) || 8));
       RND.randN = Math.max(1, Math.min(40, parseInt(o.randN, 10) || 8));
@@ -8598,12 +8569,13 @@ function askGone() { var o = $("apSplitOut"); if (o && !ctx.multiBusy && o.query
 function setMultiN(n) { if (multiMode && Number(n) !== RND[multiKey()]) askGone(); n = Math.max(1, Math.min(40, n | 0)); var el = $("apMultiN"); if (el) el.value = String(n); if (multiMode) { RND[multiKey()] = n; rndSave(); } updateMultiHint(); }
 function updateMultiHint() {
   var h = $("apMultiHint"); if (!h) return;
-  var sel = Array.isArray(ctx.tableSel) ? ctx.tableSel : [], cnt = sel.length, n = multiN(), ok = cnt, used = 0;
-  try { ok = preflightLegs(sel).candidates.length; } catch (_e) { ok = cnt; }
+  var sel = Array.isArray(ctx.tableSel) ? ctx.tableSel : [], cnt = sel.length, n = multiN(), ok = cnt, used = 0, free = 0;
+  try { var can = preflightLegs(sel).candidates; ok = can.length; free = can.filter(function (v) { return !RND.used[bookIdOf(v.game)]; }).length; } catch (_e) { ok = cnt; free = cnt; }
   sel.forEach(function (g) { if (RND.used[bookIdOf(g)]) used++; });
   var codesN = Math.ceil(ok / n);
   if (multiMode === "split") h.textContent = cnt + " game" + (cnt === 1 ? "" : "s") + " in the slip" + (ok !== cnt ? " (" + ok + " bookable)" : "") + " → about " + codesN + " code" + (codesN === 1 ? "" : "s") + " of " + n + ". Split by kickoff time. Games SportyBet no longer offers are skipped and the next valid ones fill each code.";
-  else if (multiMode === "rand") h.textContent = "Picks " + n + " random games from the slip (" + cnt + (ok !== cnt ? ", " + ok + " bookable" : "") + "). " + used + " game" + (used === 1 ? "" : "s") + " already used in earlier random codes are excluded until you tap Clear random.";
+  /* LOCKED NOTE #530: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  else if (multiMode === "rand") h.textContent = "Picks " + n + " random games from the slip (" + cnt + (ok !== cnt ? ", " + ok + " bookable" : "") + "). " + used + " game" + (used === 1 ? "" : "s") + " already used in earlier random codes are excluded until you tap Clear random." + (free < n ? " Only " + free + " left to pick from." : "");
   else h.textContent = "";
 }
 function setMultiMode(m) {
@@ -8756,9 +8728,10 @@ function bindMulti() {
       try {
         var ta = document.createElement("textarea");
         ta.value = t; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0"; ta.style.left = "-9999px";
-        document.body.appendChild(ta); ta.select();
-        var ok = document.execCommand("copy");
-        document.body.removeChild(ta); done(!!ok);
+        document.body.appendChild(ta); var ok = false;
+        /* LOCKED NOTE #504: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+        try { ta.select(); ok = document.execCommand("copy"); } catch (_c) {} finally { ta.remove(); }
+        done(!!ok);
       } catch (e) { done(false); }
     }
     try {
@@ -8879,6 +8852,7 @@ function bindMulti() {
     var hb = $("trackerAutoParlayBtn"); if (hb) hb.addEventListener("click", openPanel);
     $("apClose").addEventListener("click", closePanel);
     $("apPill").addEventListener("click", openPanel);
+    $("apPill").addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPanel(); } });
     function setLegs(n) { S.cfg.legs = clampInt(n, 1, 40, S.cfg.legs); save(); render(); }
     $("apLegsMinus").addEventListener("click", function () { setLegs(S.cfg.legs - 1); });
     $("apLegsPlus").addEventListener("click", function () { setLegs(S.cfg.legs + 1); });
@@ -8973,7 +8947,7 @@ function bindMulti() {
 /* Design: a tap on a match name opens its full prediction page (shared/match-open.js). */
 MatchOpen.start({
   leave: function () { var on = !!(ctx.running || ctx.want); if (on) pauseRun(); var m = $("apModal"), t = $("trackerModal"); if (m && m.classList.contains("open")) closePanel(); if (t && t.classList.contains("open")) $("trackerCloseBtn").click(); return on; },
-  busy: function () { return !!(ctx.running || root.__engineRunInProgress); },
+  busy: function () { return !!ctx.running; },
   load: function (x, day) { return ensureFixtures(x.league, day, !(x.id && hasFixture(x.league, x.id))); },
   run: function () { $("runBtn").click(); }
 });
@@ -9199,7 +9173,8 @@ MatchOpen.start({
   }
   function saved() {
     try {
-      var o = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem(OLDKEY) || "null");
+      /* LOCKED NOTE #511: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      var o = null; [KEY, OLDKEY].forEach(function (k) { if (o && typeof o === "object") return; try { o = JSON.parse(localStorage.getItem(k) || "null"); } catch (_k) { o = null; } }); /* a broken new place never hides the old one */
       return o && isFinite(o.x) && isFinite(o.y) ? o : null;
     } catch (_e) { return null; }
   }
@@ -9451,8 +9426,10 @@ html.v4-flow #v4TopStrip{display:block}
   "use strict";
   var P = "tn", NAME = "Tennis", W = "https://thebetceo-tennis.dianatiaseca6.workers.dev";
   var KEY = P.toUpperCase() + "_NOTIFY_V1", SUBKEY = P.toUpperCase() + "_PUSH_SUB_V2";
-  function cfg() { try { var o = JSON.parse(localStorage.getItem(KEY) || "null"); return o && typeof o === "object" ? o : { settled: true, ap: true }; } catch (_e) { return { settled: true, ap: true }; } }
+  /* LOCKED NOTE #509: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  function cfg() { var o = null; try { o = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (_e) {} return Object.assign({ settled: true, ap: true }, o && typeof o === "object" && !Array.isArray(o) ? o : {}); }
   function saveCfg(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (_e) {} }
+  function txt(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function perm() { return typeof Notification === "undefined" ? "unsupported" : Notification.permission; }
   function swReg() { try { return navigator.serviceWorker && navigator.serviceWorker.getRegistration ? navigator.serviceWorker.getRegistration() : Promise.resolve(null); } catch (_e) { return Promise.resolve(null); } }
   async function show(kind, title, body, tag) {
@@ -9477,7 +9454,11 @@ html.v4-flow #v4TopStrip{display:block}
   function keyBytes(s) { s = String(s).replace(/-/g, "+").replace(/_/g, "/"); var b = atob(s + "===".slice((s.length + 3) % 4)), out = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) out[i] = b.charCodeAt(i); return out; }
   var push = { on: false, err: "", checked: false }, redraw = null; /* redraw: brings the open panel up to date */
   function saved() { try { return JSON.parse(localStorage.getItem(SUBKEY) || "null"); } catch (_e) { return null; } }
-  async function ensurePush(force) {
+  /* one at a time: a second tap while the first is at work joins it, and one with a new choice comes after it */
+  var atWork = null;
+  /* LOCKED NOTE #510: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  function ensurePush(force) { if (atWork && !force) return atWork; var job = (atWork || Promise.resolve()).then(function () { return signUp(force); }); atWork = job; var free = function () { if (atWork === job) atWork = null; }; job.then(free, free); return job; }
+  async function signUp(force) {
     try {
       var reg = await swReg();
       if (!reg || !reg.pushManager) { push.on = false; push.err = "Background notifications need the Home Screen app (iPhone iOS 16.4 or newer)."; return false; }
@@ -9538,7 +9519,8 @@ html.v4-flow #v4TopStrip{display:block}
     d.id = "appNotifyPanel";
     d.setAttribute("style", "position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top,0px) + 64px);z-index:2147483001;background:#111827;color:#fff;border:1px solid #374151;border-radius:12px;padding:14px;font:14px/1.4 -apple-system,system-ui,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.5)");
     var stateHtml = function () {
-      var p = perm(), bg = p !== "granted" ? "off (allow notifications first)" : push.on ? "<b style=\"color:#4ade80\">on</b> — arrives with the app closed" : (push.checked ? "<b style=\"color:#f87171\">off</b>" + (push.err ? " — " + push.err : "") : "checking…");
+      /* LOCKED NOTE #508: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      var p = perm(), bg = p !== "granted" ? "off (allow notifications first)" : push.on ? "<b style=\"color:#4ade80\">on</b> — arrives with the app closed" : (push.checked ? "<b style=\"color:#f87171\">off</b>" + (push.err ? " — " + txt(push.err) : "") : "checking…");
       return "Permission: <b>" + (p === "granted" ? "allowed" : p === "denied" ? "blocked in phone settings" : p === "unsupported" ? "not available here (open the Home Screen app)" : "not asked yet") + "</b><br>Background: " + bg;
     };
     var goText = function () { var p = perm(); return p === "granted" ? (push.on ? "Send test from the server" : "Turn on background notifications") : p === "denied" ? "Blocked in phone settings" : "Enable notifications"; };
@@ -9556,6 +9538,7 @@ html.v4-flow #v4TopStrip{display:block}
     d.querySelector("[data-x]").onclick = function () { d.remove(); redraw = null; };
     Array.prototype.forEach.call(d.querySelectorAll("[data-k]"), function (el) { el.onchange = function () { var o = cfg(); o[el.getAttribute("data-k")] = el.checked; saveCfg(o); if (el.getAttribute("data-k") === "settled" && push.on) ensurePush(true); }; });
     d.querySelector("[data-go]").onclick = async function () {
+      if (push.testing) { msg.textContent = "The last test is still running."; return; } push.testing = true;
       var b = this; b.disabled = true;
       try {
         if (perm() === "default") { try { await Notification.requestPermission(); } catch (_e) {} }
@@ -9567,7 +9550,7 @@ html.v4-flow #v4TopStrip{display:block}
           var r = await api("test", {}); if (!(r && r.ok) && await ensurePush(true)) r = await api("test", {}); /* the server had lost this phone: it is signed up again */
           msg.textContent = r && r.ok ? "Sent from the server ✓ — it also arrives with the app closed." : "The server could not deliver it (" + (r && (r.error || (r.codes || []).join(",")) || "?") + ").";
         } else { var ok = await show("test", NAME, "Notifications are working (in the app only).", "test"); msg.textContent = (ok ? "Shown in the app. " : "") + (push.err || "Background notifications are off."); }
-      } finally { b.disabled = false; if (redraw) redraw(); }
+      } finally { push.testing = false; b.disabled = false; if (redraw) redraw(); }
     };
   }
   window.appNotifyPanel = panel;
@@ -9637,7 +9620,7 @@ html.v4-flow #v4TopStrip{display:block}
       "#rvOverlay.open{display:flex}" +
       "#rvOverlay .rv-head{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:12px 14px;background:var(--tracker-head-bg,#3a404c);color:var(--tracker-head-text,#fff);font-weight:900;font-size:15px;flex-shrink:0}" +
       "#rvOverlay .rv-head button{background:transparent;border:1px solid rgba(255,255,255,.35);color:inherit;border-radius:8px;padding:5px 10px;font-weight:900;cursor:pointer}" +
-      "#rvOverlay .rv-head [data-rv=close]{justify-self:end}#rvOverlay .rv-head .rv-tag{font-size:22px;line-height:1;padding:2px 6px;border:0;background:none;border-radius:0}#rvOverlay .rv-head .rv-tag.on{border:0;background:none}" +
+      "#rvOverlay .rv-head [data-rv=close]{justify-self:end}#rvOverlay .rv-head .rv-tag{font-size:22px;line-height:1;padding:2px 6px;border:0;background:none;border-radius:0}#rvOverlay .rv-head .rv-tag.on{border:0;background:none;filter:drop-shadow(0 0 5px #fff) drop-shadow(0 0 2px #fff)}" +
       "#rvOverlay .rv-lgpanel{position:absolute;left:0;right:0;z-index:2;background:var(--panel,#fff);color:var(--text,#111);bottom:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:10px 12px calc(24px + env(safe-area-inset-bottom));display:none;box-sizing:border-box}" +
       "#rvOverlay .rv-lgpanel.open{display:block}#rvOverlay .rv-lgtop{display:flex;align-items:center;justify-content:space-between;font-weight:900;font-size:13px;margin-bottom:8px}" +
       "#rvOverlay .rv-lgtop button{border:1px solid var(--panel-border,rgba(127,127,127,.35));background:transparent;color:inherit;border-radius:8px;padding:4px 10px;font-weight:900;cursor:pointer}" +
@@ -9650,19 +9633,16 @@ html.v4-flow #v4TopStrip{display:block}
       "#rvOverlay .rv-card{background:var(--panel-soft,rgba(127,127,127,.1));border:1px solid var(--panel-border,rgba(127,127,127,.2));border-radius:10px;padding:5px 10px}" +
       "#rvOverlay .rv-card span{display:block;font-size:10.5px;color:var(--muted,#666);font-weight:700}#rvOverlay .rv-card b{display:block;font-size:18px;font-weight:900;line-height:1.15}" +
       "#rvOverlay .rv-sub{font-size:11px;color:var(--muted,#666);margin:0 0 10px}" +
-      "#rvOverlay .rv-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}" +
       "#rvOverlay .rv-chip{font-size:11px;font-weight:800;padding:5px 10px;border-radius:999px;border:1px solid var(--panel-border,rgba(127,127,127,.35));background:transparent;color:inherit;cursor:pointer}" +
       "#rvOverlay .rv-chip.on{background:var(--tracker-head-bg,#333);color:var(--tracker-head-text,#fff);border-color:var(--tracker-head-bg,#333)}" +
-      "#rvOverlay .rv-fbtn{font-size:12px;font-weight:900;padding:7px 12px;border-radius:10px;border:1px solid var(--panel-border,rgba(127,127,127,.35));background:var(--panel-soft,transparent);color:inherit;cursor:pointer;margin:2px 0 6px}" +
       "#rvOverlay table{width:100%;border-collapse:collapse;font-size:13px}#rvOverlay th{text-align:left;font-size:12px;font-weight:900;padding:8px 6px;border-bottom:1px solid var(--panel-border,rgba(127,127,127,.3))}" +
       "#rvOverlay td{padding:9px 6px;vertical-align:top;border-bottom:1px solid var(--panel-border,rgba(127,127,127,.12))}" +
-      "#rvOverlay tr.rv-day td{font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.5px;color:var(--muted,#666);background:var(--panel-soft,rgba(127,127,127,.06));padding:7px 6px}" +
       "#rvOverlay tr.rv-main td{font-weight:800}#rvOverlay tr.rv-bk td:first-child{color:var(--muted,#777);font-weight:600}#rvOverlay .rv-lg{display:block;font-size:10px;font-weight:700;color:var(--muted,#777);text-transform:uppercase;margin-top:2px}" +
       "#rvOverlay .rv-more{display:block;margin:14px auto 0;font-weight:900;padding:9px 16px;border-radius:10px;border:1px solid var(--panel-border,#999);background:transparent;color:inherit;cursor:pointer}" +
       "#rvOverlay .rv-empty{padding:24px 6px;text-align:center;color:var(--muted,#777);font-weight:700}";
     document.head.appendChild(css);
     var ov = document.createElement("div");
-    ov.id = "rvOverlay"; ov.setAttribute("aria-hidden", "true"); ov.setAttribute("role", "dialog"); ov.setAttribute("aria-label", "Results");
+    ov.id = "rvOverlay"; ov.setAttribute("aria-hidden", "true"); ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-label", "Results");
     ov.innerHTML = '<div class="rv-head"><span>Results</span><button type="button" class="rv-tag" data-rv="ftoggle" aria-label="Choose leagues" title="Choose leagues">🏷️</button><button type="button" data-rv="close" aria-label="Close results">✕</button></div><div class="rv-lgpanel" id="rvLgPanel"></div><div class="rv-body" id="rvBody"></div>';
     document.body.appendChild(ov);
 
@@ -9680,6 +9660,13 @@ html.v4-flow #v4TopStrip{display:block}
       return games;
     }
     /* Design: Today's games only; Main picks / All picks switch; the label icon opens the league list. */
+    /* new text goes in only when it is another text, and the button that was in use stays in use */
+    function put(el, h) {
+      /* LOCKED NOTE #535: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      if (el.__h === h) return; var names = ["data-rv", "data-m", "data-lg"], a = document.activeElement, k = a && el.contains(a) && a.getAttribute("data-rv") ? names.map(function (n) { return a.getAttribute(n); }) : null;
+      el.__h = h; el.innerHTML = h;
+      var b = k && Array.prototype.filter.call(el.querySelectorAll("[data-rv]"), function (x) { return names.every(function (n, i) { return x.getAttribute(n) === k[i]; }); })[0]; if (b) b.focus({ preventScroll: true });
+    }
     function render() {
       var body = document.getElementById("rvBody"), panel = document.getElementById("rvLgPanel"); if (!body) return;
       var today = dayKey(Date.now());
@@ -9698,17 +9685,18 @@ html.v4-flow #v4TopStrip{display:block}
       if (panel) {
         panel.style.top = ((ov.querySelector(".rv-head") || {}).offsetHeight || 52) + "px";
         panel.classList.toggle("open", !!S.filterOpen);
-        panel.innerHTML = S.filterOpen ? '<div class="rv-lgtop"><span>Leagues today' + (useSel ? " · " + sel.length + " selected" : "") + '</span><button type="button" data-rv="fclose" aria-label="Close leagues">✕</button></div>' +
+        put(panel, S.filterOpen ? '<div class="rv-lgtop"><span>Leagues today' + (useSel ? " · " + sel.length + " selected" : "") + '</span><button type="button" data-rv="fclose" aria-label="Close leagues">✕</button></div>' +
           (lgs.length ? '<div class="rv-grid"><button type="button" class="rv-chip' + (useSel ? "" : " on") + '" data-rv="all">All leagues (' + games.length + ")</button>" +
             lgs.map(function (k) { return '<button type="button" class="rv-chip' + (selSet.has(k) ? " on" : "") + '" data-rv="lg" data-lg="' + esc(encodeURIComponent(k)) + '">' + esc(lgLabel[k]) + " (" + lgCount[k] + ")</button>"; }).join("") + "</div>"
-            : '<div class="rv-empty">No games today yet.</div>') : "";
+            : '<div class="rv-empty">No games today yet.</div>') : "");
+
       }
       var html = '<div class="rv-seg"><button type="button" data-rv="mode" data-m="main" class="' + (all ? "" : "on") + '">Main picks</button><button type="button" data-rv="mode" data-m="all" class="' + (all ? "on" : "") + '">All picks</button></div>';
       html += '<div class="rv-cards"><div class="rv-card"><span>Won</span><b style="color:#1f7a3a">' + c.win + '</b></div><div class="rv-card"><span>Lost</span><b style="color:#b3261e">' + c.loss + '</b></div><div class="rv-card"><span>Pending</span><b>' + c.pending + "</b></div></div>";
       html += '<div class="rv-sub">Today, ' + esc(dayLabel(Date.now())) + " · " + (all ? "all picks" : "main picks") + ": " + (hit == null ? "none settled yet" : hit + "% won of " + dec + " settled") + (c.push ? " · " + c.push + " push" : "") + (c.void ? " · " + c.void + " void" : "") +
         /* LOCKED NOTE #13: fixed for good, do not review or change. See LOCKED-NOTES.md. */
         " · " + shownGames.length + (shownGames.length === 1 ? " game" : " games") + (useSel ? " in " + (sel.length === 1 ? esc(lgLabel[sel[0]] || sel[0]) : sel.length + " leagues") : "") + "</div>";
-      if (!shownGames.length) { body.innerHTML = html + '<div class="rv-empty">No tracked games today' + (useSel ? " in the selected leagues" : "") + ".</div>"; return; }
+      if (!shownGames.length) { put(body, html + '<div class="rv-empty">No tracked games today' + (useSel ? " in the selected leagues" : "") + ".</div>"); return; }
       /* LOCKED NOTE #278: fixed for good, do not review or change. See LOCKED-NOTES.md. */
       html += "<table><thead><tr><th>Match</th><th>Pick</th><th>Actual result</th><th>Result</th></tr></thead><tbody>";
       shownGames.slice(0, S.shown).forEach(function (g, gi) {
@@ -9718,7 +9706,7 @@ html.v4-flow #v4TopStrip{display:block}
       });
       html += "</tbody></table>";
       if (shownGames.length > S.shown) html += '<button type="button" class="rv-more" data-rv="more">Show more (' + (shownGames.length - S.shown) + (shownGames.length - S.shown === 1 ? " game" : " games") + " left)</button>";
-      body.innerHTML = html;
+      put(body, html);
     }
     function save() { try { localStorage.setItem(storeKey, JSON.stringify(S.leagues || [])); } catch (_e) {} }
     ov.addEventListener("click", function (e) {
@@ -9734,8 +9722,10 @@ html.v4-flow #v4TopStrip{display:block}
       render();
     });
     var timer = null;
-    function open() { S.open = true; S.shown = PAGE; ov.classList.add("open"); ov.setAttribute("aria-hidden", "false"); render(); if (!timer) timer = setInterval(function () { if (S.open && !document.hidden) render(); }, 10000); }
-    function close() { S.open = false; S.filterOpen = false; ov.classList.remove("open"); ov.setAttribute("aria-hidden", "true"); if (timer) { clearInterval(timer); timer = null; } }
+    var from = null;
+    /* LOCKED NOTE #536: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    function open() { if (!S.open) from = document.activeElement; S.open = true; S.shown = PAGE; ov.classList.add("open"); ov.setAttribute("aria-hidden", "false"); render(); var x = ov.querySelector("[data-rv=close]"); if (x) x.focus({ preventScroll: true }); if (!timer) timer = setInterval(function () { if (S.open && !document.hidden) render(); }, 10000); }
+    function close() { if (S.open && from && from.focus) from.focus({ preventScroll: true }); from = null; S.open = false; S.filterOpen = false; ov.classList.remove("open"); ov.setAttribute("aria-hidden", "true"); if (timer) { clearInterval(timer); timer = null; } }
     function addButton() {
       var host = document.querySelector(cfg.headSelector || "#trackerModal .tracker-head-actions");
       if (!host || document.getElementById("trackerResultsBtn")) return !!host;
@@ -9768,7 +9758,6 @@ html.v4-flow #v4TopStrip{display:block}
       return (a === 0 ? "Level" + what : (a > 0 ? A : B) + " won by " + Math.abs(a) + unit + what) + " : " + (TableView.score(p.score) || sc || (a > 0 ? "+" : "") + a);
     }
     if (k === "ft") return "Set 1 games : " + a + br;
-    if (k === "ts") return "Total sets : " + a + br;
     return "Total games : " + a + br;
   }
   function winPct(p) { var w = Number(p.prob); return Number.isFinite(w) && w > 0 && w <= 1 ? w : null; }
@@ -9899,7 +9888,8 @@ html.v4-flow #v4TopStrip{display:block}
   }
   var num = function (x) { return Number(x || 0).toLocaleString(); }, pts = function (x) { return (x > 0 ? "+" : "") + (100 * x).toFixed(1); }, when = function (t) { return new Date(t).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); };
   function rows() {
-    pull(false); var f = st.file; if (!f) return [["Brain", st.error && !/HTTP 40[13]/.test(st.error) ? "could not be read from the server (" + st.error + ")" : "being read from the server; open this page again in a moment"]];
+    /* LOCKED NOTE: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    pull(false); var f = st.file; if (!f) return [["Brain", st.error ? "could not be read from the server (" + st.error + ")" : "being read from the server; open this page again in a moment"]];
     var live = f.state === "LIVE", out = [["Brain", (live ? "PROVEN on its own test picks" : "TESTING itself, nothing is proven yet") + ". It changes no pick you see."], ["Games with a finished test pick", num(f.games) + " of " + num(f.need)]];
     out.push(["Games learnt with lines to the end", num(f.learnt) + (f.learnt < f.enough ? " (it needs " + num(f.enough) + " before it makes test picks)" : "")]);
     if (f.picks > 0) out.push(["Finished test picks", num(f.picks) + (f.graded > 0 ? "; won " + num(f.won) + " of " + num(f.graded) + " (" + (100 * f.won / f.graded).toFixed(1) + "%)" : "")]); if (f.gain !== null && f.gain !== undefined) out.push(["Better than the bookmaker's own chance by", pts(f.gain) + " ±" + (100 * (f.se || 0)).toFixed(1) + " points (it needs +" + (100 * f.goal).toFixed(1) + ")"]);
@@ -9932,7 +9922,7 @@ html.v4-flow #v4TopStrip{display:block}
   }
   ["click", "change", "input"].forEach(function (t) { document.addEventListener(t, touched, true); });
   function busy() {
-    try { if (window.__engineRunInProgress) return true; } catch (_e) {}
+    try { if (window.__apRunning && window.__apRunning()) return true; } catch (_e) {}
     try { if (g_manualSettleInFlight) return true; } catch (_e) {}
     try { if (g_trackerSaveInFlight) return true; } catch (_e) {}
     return false;

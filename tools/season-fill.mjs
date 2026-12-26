@@ -20,7 +20,8 @@ export async function runFill(store = openStore(), src = source(), now = Date.no
   const silent = new Set(), work = async () => {
     while (!stop && read < max && Date.now() < late) {
       if (!queue.length) return; const p = queue.shift();
-      try { const d = await src.ask("stats_team_lastx/" + p + "/" + EACH), x = readPlayer(d); if (!d || !d.data) { if (!silent.has(p)) none++; silent.add(p); continue; } S.add(x); S.index.players[p] = [now, x.rows.length]; read++; } catch (e) { stop = String((e && e.message) || e); }
+      /* LOCKED NOTE #583: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      try { const d = await src.ask("stats_team_lastx/" + p + "/" + EACH), x = readPlayer(d); if (!d || !d.data || !x.rows.length /* he has four matches or more in the day lists: an answer without any is none */) { if (!silent.has(p)) none++; silent.add(p); continue; } S.add(x); S.index.players[p] = [now, x.rows.length]; read++; } catch (e) { stop = String((e && e.message) || e); }
     }
   };
   /* players met on the way are read too, in rounds */

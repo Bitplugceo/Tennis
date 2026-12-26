@@ -59,7 +59,8 @@ export function cleanSelections(sels) {
     if (!eventId || !marketId || !outcomeId) return { error: "selection_" + i + "_missing_required_field" };
     if (/^\d+$/.test(eventId)) eventId = "sr:match:" + eventId;
     if (!/^sr:match:\d{1,20}$/.test(eventId) || !/^\d{1,6}$/.test(marketId) || !/^\d{1,8}$/.test(outcomeId) || specifier.length > 80 || /[^\w=|.+\-:]/.test(specifier) || productId.length > 40 || /[^\w:.\-]/.test(productId)) return { error: "selection_" + i + "_malformed" };
-    const k = eventId + "|" + marketId + "|" + specifier; if (seen.has(k)) return { error: "selection_" + i + "_duplicate_market" }; seen.add(k);
+    /* LOCKED NOTE #605: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const plain = (v) => (/^[+-]?\d+(\.\d+)?$/.test(v) ? String(Number(v)) : v), k = eventId.replace(/:0+(?=\d)/, ":") + "|" + plain(marketId) + "|" + specifier.split("|").map((x) => x.split("=").map(plain).join("=")).sort().join("|"); /* 0189 is 189, 21.50 is 21.5 */ if (seen.has(k)) return { error: "selection_" + i + "_duplicate_market" }; seen.add(k);
     const sel = { eventId, marketId, outcomeId, specifier }; if (productId !== "") sel.productId = productId;
     out.push(sel);
   }
@@ -80,7 +81,8 @@ export async function bookSelections(env, selections) {
   let data = null; try { data = JSON.parse(r.text); } catch (_e) {}
   if (!data) return { ok: false, status: 502, error: "upstream_not_json", upstreamStatus: r.status };
   const bizCode = data.bizCode != null ? Number(data.bizCode) : null, message = data.message != null ? String(data.message) : "";
-  if (bizCode === 10000 && data.data && data.data.shareCode) return { ok: true, status: 200, bizCode, data: { shareCode: String(data.data.shareCode), shareURL: String(data.data.shareURL || data.data.shareUrl || "") } };
+  /* LOCKED NOTE #547: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (bizCode === 10000 && data.data && typeof data.data.shareCode === "string" && data.data.shareCode.trim()) return { ok: true, status: 200, bizCode, data: { shareCode: data.data.shareCode.trim(), shareURL: [data.data.shareURL, data.data.shareUrl].find((x) => typeof x === "string" && x) || "" } };
   /* LOCKED NOTE #209: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   return { ok: false, status: r.status >= 200 && r.status < 300 && bizCode !== 10000 ? 422 : 502, error: message || "upstream_error", reason: bizCode === 10000 ? "missing_share_code" : bookReason(bizCode, message), bizCode, upstreamStatus: r.status };
 }

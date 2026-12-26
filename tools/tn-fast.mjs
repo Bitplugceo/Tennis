@@ -18,7 +18,8 @@ function put(out, fmt, c, d, w) {
 }
 /* the chances for a level c, a gap d and a spread s; mix: [{ fmt, w }] */
 export function table(c, d, s, mix) { const out = new Float64Array(SIZE); for (const x of mix) if (s > 0) for (let i = 0; i < 9; i++) { if (x.w * QW[i] > 1e-6) put(out, x.fmt, c, d + QZ[i] * s, x.w * QW[i]); } else put(out, x.fmt, c, d, x.w); return out; }
-export const chance = (t, k, v) => { const [z, n, h] = AT[k], i = z + v; return i >= z - (h || 0) && i < z - (h || 0) + n ? t[i] : 0; };
+/* LOCKED NOTE #590: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+export const chance = (t, k, v) => { const [z, n, h] = AT[k], i = z + v; return Number.isInteger(v) && i >= z - (h || 0) && i < z - (h || 0) + n ? t[i] : 0; };
 export function mean(t, k) { const [z, n, h] = AT[k], a = -(h || 0); let s = 0, w = 0; for (let v = a; v < a + n; v++) { const p = t[z + v]; s += p * v; w += p; } return s / w; }
 export function over(t, k, l) { const [z, n, h] = AT[k], a = -(h || 0); let o = 0, w = 0; for (let v = a; v < a + n; v++) { if (v === l) continue; /* the stake comes back */ const p = t[z + v]; w += p; if (v > l) o += p; } return o / w; }
 

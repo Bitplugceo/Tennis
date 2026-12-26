@@ -12,8 +12,11 @@ const { endRun } = require("./run-end.js");
 /* no request may wait without end */
 /* LOCKED NOTE #252: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 const fetch = (url, opt) => globalThis.fetch(url, Object.assign({ signal: AbortSignal.timeout(120000) }, opt));
-const ROOT = path.join(__dirname, ".."), MAX = Number(process.env.SHADOW_MAX) || 120, DRY = !!process.env.SHADOW_DRY;
-const HORIZON_H = Number(process.env.SHADOW_HORIZON_H) || 48, RESAVE_MS = (Number(process.env.SHADOW_RESAVE_MIN) || 120) * 60e3;
+/* a number from the start form: left empty it is the usual one, anything else that is no whole number ends the run */
+const numberOf = (name, usual, least) => { const v = String(process.env[name] == null ? "" : process.env[name]).trim(); if (v === "") return usual; if (!/^\d{1,6}$/.test(v) || Number(v) < least) { console.log("::error::" + name + " must be a whole number from " + least + " up, not: " + v.slice(0, 20)); process.exit(1); } return Number(v); };
+/* LOCKED NOTE #628: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+const ROOT = path.join(__dirname, ".."), MAX = numberOf("SHADOW_MAX", 120, 0), DRY = !!process.env.SHADOW_DRY;
+const HORIZON_H = numberOf("SHADOW_HORIZON_H", 48, 1), RESAVE_MS = (Number(process.env.SHADOW_RESAVE_MIN) || 120) * 60e3;
 /* today and tomorrow, not the day after: the end is midnight in Lagos (one hour ahead of UTC, all year) */
 const untilOf = (now) => Math.min(now + HORIZON_H * 3600e3, (Math.floor((now + 36e5) / 864e5) + 2) * 864e5 - 36e5);
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png" };
@@ -23,8 +26,9 @@ const FIXED_AT_MS = Date.UTC(2026, 11, 24, 19, 30);
 function serve() {
   return new Promise((resolve) => {
     const srv = http.createServer((req, res) => {
-      const rel = decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/^\/+/, "") || "index.html";
-      const file = path.join(ROOT, rel); if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
+      let rel = ""; try { rel = decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/^\/+/, "") || "index.html"; } catch (_e) { res.writeHead(400); return res.end(); }
+      /* LOCKED NOTE #591: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      const file = path.join(ROOT, rel); if (!file.startsWith(ROOT + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
       res.writeHead(200, { "Content-Type": TYPES[path.extname(file)] || "application/octet-stream" }); fs.createReadStream(file).pipe(res);
     }).listen(0, "127.0.0.1", () => resolve(srv));
   });

@@ -43,7 +43,8 @@ export function report(bets, prev, formula, now = Date.now()) {
   if (state === "TESTING" && !need.length) { state = "LIVE"; live = now; why = "passed on " + T.games + " new games: called " + pc(T.called) + ", won " + pc(T.won); }
   else if (state === "LIVE") { const d = mean(plays.filter((x) => x.b.at >= live).map(seen), (x) => x.y - x.h); if (d.games >= 100 && Math.abs(d.m) > RULE.wrong * d.se) { state = "TESTING"; live = null; start = now; why = "proved wrong on " + d.games + " games since it went live: won " + pc(Math.abs(d.m)) + (d.m < 0 ? " less" : " more") + " than called"; } }
   const tidy = (o, n) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, rd(v, n)])), log = (same && Array.isArray(prev.log) ? prev.log : []).concat(state !== from ? [{ at: now, from, to: state, why }] : []).slice(-20);
-  return { v: 1, id, at: now, state, since: start, live, needs: state === "LIVE" ? [] : need, test: start === since ? T : score([]), before: B, par: { trust: tidy(W.par.trust, 3), lean: tidy(W.par.lean, 3), seen: W.par.seen }, games: W.games, log, judged: W.judged };
+  /* LOCKED NOTE #578: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  return { v: 1, id, at: now, state, since: start, live, needs: state === "LIVE" ? [] : start === now && same ? ["0 of " + RULE.games + " new games"] : need, /* a test that begins anew has its own needs */ test: start === since ? T : score([]), before: B, par: { trust: tidy(W.par.trust, 3), lean: tidy(W.par.lean, 3), seen: W.par.seen }, games: W.games, log, judged: W.judged };
 }
 
 /* Design: The engine's own games in plain numbers: won, bets, share, how sure (by game). First the bets it played, then all of them at its likelier side. */

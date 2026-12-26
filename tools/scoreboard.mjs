@@ -14,7 +14,8 @@ export function scoreboard(M, S) {
     add(group, b, loss, miss) {
       if (group !== key || b !== block) { close(); key = group; block = b; }
       for (let m = 0; m < M; m++) {
-        let ok = true; for (let s = 0; s < S && ok; s++) ok = Number.isFinite(loss[m * S + s]); if (!ok) continue;
+        /* LOCKED NOTE #586: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+        let ok = true; for (let s = 0; s < S && ok; s++) ok = Number.isFinite(loss[m * S + s]) && Number.isFinite(miss[m * S + s]); if (!ok) continue;
         c.n[b * M + m]++; gn[m]++; for (let s = 0; s < S; s++) { const i = (b * M + m) * S + s; c.loss[i] += loss[m * S + s]; c.miss[i] += miss[m * S + s]; gd[m * S + s] += loss[m * S + s] - loss[m * S]; }
       }
     },

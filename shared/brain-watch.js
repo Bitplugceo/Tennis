@@ -17,7 +17,8 @@
   }
   var num = function (x) { return Number(x || 0).toLocaleString(); }, pts = function (x) { return (x > 0 ? "+" : "") + (100 * x).toFixed(1); }, when = function (t) { return new Date(t).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); };
   function rows() {
-    pull(false); var f = st.file; if (!f) return [["Brain", st.error && !/HTTP 40[13]/.test(st.error) ? "could not be read from the server (" + st.error + ")" : "being read from the server; open this page again in a moment"]];
+    /* LOCKED NOTE: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    pull(false); var f = st.file; if (!f) return [["Brain", st.error ? "could not be read from the server (" + st.error + ")" : "being read from the server; open this page again in a moment"]];
     var live = f.state === "LIVE", out = [["Brain", (live ? "PROVEN on its own test picks" : "TESTING itself, nothing is proven yet") + ". It changes no pick you see."], ["Games with a finished test pick", num(f.games) + " of " + num(f.need)]];
     out.push(["Games learnt with lines to the end", num(f.learnt) + (f.learnt < f.enough ? " (it needs " + num(f.enough) + " before it makes test picks)" : "")]);
     if (f.picks > 0) out.push(["Finished test picks", num(f.picks) + (f.graded > 0 ? "; won " + num(f.won) + " of " + num(f.graded) + " (" + (100 * f.won / f.graded).toFixed(1) + "%)" : "")]); if (f.gain !== null && f.gain !== undefined) out.push(["Better than the bookmaker's own chance by", pts(f.gain) + " ±" + (100 * (f.se || 0)).toFixed(1) + " points (it needs +" + (100 * f.goal).toFixed(1) + ")"]);

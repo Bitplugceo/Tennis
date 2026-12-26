@@ -8,6 +8,8 @@ const KEY = "brain/v1/key.json", REPO = process.env.BRAIN_REPO || "git@github.co
 const [sport, part = "auto"] = process.argv.slice(2).filter((x) => !x.startsWith("--")), MUST = process.argv.includes("--must"); if (!["basketball", "hockey", "football", "tennis", "baseball"].includes(sport)) { console.log("::error::which sport?"); process.exit(1); }
 /* LOCKED NOTE #237: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 const store = openStore(), dir = fs.mkdtempSync(path.join(os.homedir(), ".brain-")), file = path.join(dir, "key"), hosts = path.join(dir, "hosts"), code = path.join(dir, "code"); fs.writeFileSync(hosts, HOST);
+/* LOCKED NOTE #615: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true })); /* the key never stays on the machine, also when something fails */
 let key = await store.json(KEY);
 if (!key) { execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "engine runner " + sport, "-f", file]); key = { v: 1, at: Date.now(), secret: fs.readFileSync(file, "utf8"), open: fs.readFileSync(file + ".pub", "utf8").trim() }; await store.save(KEY, key); console.log("A new key was made."); }
 else fs.writeFileSync(file, key.secret, { mode: 0o600 });
@@ -18,5 +20,13 @@ const closed = /permission denied|repository not found|does not appear to be a g
 if (!there && !closed) console.log("::error::The private brain could not be fetched: " + why);
 else if (!there) console.log((MUST ? "::error::" : "::notice::") + "The private brain is not open to this repository yet. The key its owner has to add there (read only): " + String(key.open || "").replace(/[^\w +/=.@-]/g, ""));
 fs.rmSync(file, { force: true }); let bad = !there && (MUST || !closed);
+/* one brain at a time: by hand it waits for the hour's own run, the hour's run leaves this hour to the one by hand */
+const BUSY = "brain/v1/busy.json", me = String(process.env.GITHUB_RUN_ID || process.pid), STEP = Number(process.env.BRAIN_WAIT_MS) || 30e3; let mine = false;
+for (let i = 0; there && !mine; i++) {
+  /* LOCKED NOTE #597: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const b = await store.json(BUSY).catch(() => null), age = Date.now() - Number(b && b.at); if (!(b && b.id !== me && age > -60e3 && age < 45 * 60e3)) { await store.save(BUSY, { id: me, at: Date.now() }); mine = true; break; }
+  if (!MUST) { console.log("::notice::The brain is at work in another run: this hour is left to that one."); process.exit(0); }
+  if (i >= 60) { console.log("::error::The brain is still at work in another run."); process.exit(1); } await new Promise((r) => setTimeout(r, STEP));
+}
 if (there) { const link = path.join(code, sport, "engine"); fs.rmSync(link, { force: true }); fs.symlinkSync(process.cwd(), link); try { execFileSync(process.execPath, ["--max-old-space-size=6000", path.join(code, sport, "brain.mjs"), part], { stdio: "inherit" }); } catch (_e) { bad = true; } }
-fs.rmSync(dir, { recursive: true, force: true }); if (bad) process.exit(1);
+if (mine) await store.remove(BUSY).catch(() => {}); if (bad) process.exit(1);

@@ -13,6 +13,8 @@ let out = html.slice(0, a) + block() + html.slice(b + E.length);
 /* Design: the shared files stand whole in the page's head, between their own marks, the same text in all engines. */
 for (const [name, from] of [["PHONE-ROOM", "phone-room.js"], ["LINE-WATCH", "line-watch.js"], ["SLIP-BOOK", "slip-book.js"], ["BRAIN-WATCH", "brain-watch.js"], ["RAID", "raid.js"], ["ONE-RULE", "one-rule.js"], ["DATA-QUALITY", "data-quality.js"], ["MATCH-OPEN", "match-open.js"], ["TABLE-VIEW", "table-view.js"], ["DECIDED", "decided.js"], ["EDGE-LAB", "edge-lab.js"]]) { const x = "/* === " + name + " BEGIN === */", y = "/* === " + name + " END === */", text = fs.readFileSync(path.join(root, "shared", from), "utf8").trimEnd(), i = out.indexOf(x), j = out.indexOf(y);
   /* LOCKED NOTE #495: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  /* LOCKED NOTE #574: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (/<\/script/i.test(text)) throw new Error(from + " would end the page's script");
   if (i < 0 || j < i || out.indexOf(x, i + 1) >= 0 || out.indexOf(y, j + 1) >= 0) { console.error(name + ": its marks must stand in index.html exactly once"); process.exit(1); } out = out.slice(0, i) + text + out.slice(j + y.length); }
 if (process.argv.includes("--check")) { if (out !== html) { console.error("index.html is out of date: run node tools/build.js"); process.exit(1); } console.log("index.html is up to date"); }
 else { fs.writeFileSync(file, out); console.log("index.html written (" + out.length + " bytes)"); }

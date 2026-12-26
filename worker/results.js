@@ -3,7 +3,8 @@ export const MARKET_KEYS = ["tg", "gh", "pa", "pb", "sh", "ft", "fh"];
 /* Design: The removed markets are never stored or settled. */
 export const REMOVED_MARKETS = new Set(["mw", "fw", "ts", "wt"]);
 
-export function normName(n) { return String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
+/* LOCKED NOTE #570: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+export function normName(n) { return String(n || "").replace(/[øæœßłđðþı]/gi, (c) => ({ "ø": "o", "æ": "ae", "œ": "oe", "ß": "ss", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i" })[c.toLowerCase()]).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
 export function nameKey(n) { return normName(n).split(" ").filter(Boolean).sort().join(" "); }
 export const isDoubles = (h, a) => /\//.test(String(h || "") + String(a || ""));
 export const isSimulated = (cat) => /simulated/i.test(String(cat || ""));
@@ -44,8 +45,9 @@ export function finalOf(row) {
   for (let i = 0; i < n; i++) {
     const [x, y] = sets[i], w = Math.max(x, y), l = Math.min(x, y), last = i === n - 1;
     if (ra === W || rb === W) return null;
-    const decider = last && (n === 3 || n === 5) && ra === rb, mtb = decider && n === 3 && (w >= 10 || (w === 1 && l === 0)); if (last) lastMtb = mtb;
-    const ok = (w === 6 && l <= 4) || (w === 7 && (l === 5 || l === 6)) || (mtb && (w === 1 || (w - l >= 2 && (w === 10 || w - l === 2)))) || (decider && !mtb && ((w >= 8 && w - l === 2) || (n === 5 && w === 13 && l === 12)));
+    /* LOCKED NOTE #568: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const decider = last && (n === 3 || n === 5) && ra === rb, mtb = decider && n === 3 && (w >= 10 && w - l >= 2 || (w === 1 && l === 0)); if (last) lastMtb = mtb;
+    const ok = (w === 6 && l <= 4) || (w === 7 && (l === 5 || l === 6)) || (mtb && (w === 1 || (w - l >= 2 && (w === 10 || w - l === 2)))) || (decider && !mtb && ((w >= 8 && w - l === 2) || (w === 13 && l === 12)));
     if (!ok) return null;
     if (x > y) ra++; else rb++;
   }
@@ -105,10 +107,11 @@ export function settleRetiredRow(p, row, opt) {
   if (AB.has(p.marketKey)) {
     if (p.side !== "A" && p.side !== "B") return null;
     const bo = Number(p.bo || p.bestOf);
-    const done = (x) => !!x && ((Math.max(x[0], x[1]) === 6 && Math.min(x[0], x[1]) <= 4) || (Math.max(x[0], x[1]) === 7 && Math.min(x[0], x[1]) >= 5));
+    /* LOCKED NOTE #569: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const done = (x) => !!x && ((Math.max(x[0], x[1]) === 6 && Math.min(x[0], x[1]) <= 4) || (Math.max(x[0], x[1]) === 7 && (Math.min(x[0], x[1]) === 5 || Math.min(x[0], x[1]) === 6))), sound = S.every((x, i) => i === S.length - 1 || done(x)); /* a set that can not be over with another one after it: the score is not to be trusted */
     let lo = NaN, hi = NaN, now = NaN, whole = "";
-    if (p.marketKey === "fh" && S[0] && (S.length >= 2 || done(S[0]))) { lo = hi = now = S[0][0] - S[0][1]; }
-    if (p.marketKey === "sh" && (bo === 3 || bo === 5)) {
+    if (p.marketKey === "fh" && sound && S[0] && done(S[0])) { lo = hi = now = S[0][0] - S[0][1]; }
+    if (p.marketKey === "sh" && sound && (bo === 3 || bo === 5)) {
       const need = (bo + 1) / 2, full = S.filter((x, i) => i < S.length - 1 || done(x));
       const wa = full.filter((x) => x[0] > x[1]).length, wb = full.filter((x) => x[1] > x[0]).length;
       lo = wa - need; hi = need - wb; now = wa - wb;
@@ -123,7 +126,7 @@ export function settleRetiredRow(p, row, opt) {
   let a, decided;
   if (p.marketKey === "ft") {
     const s = S[0] || null, w = s ? Math.max(s[0], s[1]) : 0, l = s ? Math.min(s[0], s[1]) : 0;
-    const done = !!s && (S.length >= 2 || (w === 6 && l <= 4) || (w === 7 && (l === 5 || l === 6)));
+    const done = !!s && ((w === 6 && l <= 4) || (w === 7 && (l === 5 || l === 6)));
     a = s ? s[0] + s[1] : NaN; decided = Number.isFinite(a) && (done || a > line);
   } else if (p.marketKey === "tg" || p.marketKey === "pa" || p.marketKey === "pb") {
     const dec = Number(p.bo) || 3, mtbPossible = !!(opt && typeof opt.mtbPossible === "function" && opt.mtbPossible(p));

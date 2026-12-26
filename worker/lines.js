@@ -28,7 +28,10 @@ async function cloudbet(env, path) {
 /* the moment stays the last thing in the name; a later page has its number in front of it, so two pages of one moment do not write over each other */
 /* LOCKED NOTE #498: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 const piece = (bucket, src, at, head, text, page = 1) => bucket.put(PREFIX + "raw/" + src + (page > 1 ? "-p" + page : "") + "-" + at + ".json", '{"v":1,"src":"' + src + '","at":' + at + "," + head + ',"raw":' + text + "}", JSON_TYPE);
-export async function linesPage(bucket, page) { if (!bucket || !page || !page.text) return false; await piece(bucket, "sb", Number(page.at) || Date.now(), '"page":' + (Number(page.page) || 1), page.text, Number(page.page) || 1); return true; }
+/* cut off or no list at all: such a text would make a piece that nobody can read */
+/* LOCKED NOTE #560: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+const whole = (t) => t[0] === "{" && t.trimEnd().endsWith("}");
+export async function linesPage(bucket, page) { if (!bucket || !page || !page.text || !whole(String(page.text))) return false; await piece(bucket, "sb", Number(page.at) || Date.now(), '"page":' + (Number(page.page) || 1), page.text, Number(page.page) || 1); return true; }
 
 /* One timer run: at most one read of Cloudbet. Its errors stay here. */
 export async function linesTick(env, bucket, now = Date.now(), ask = cloudbet) {
@@ -40,7 +43,8 @@ export async function linesTick(env, bucket, now = Date.now(), ask = cloudbet) {
   try { st = JSON.parse(text0 || "{}"); } catch (_e) { st = {}; } if (!st || typeof st !== "object" || Array.isArray(st)) st = {}; if (!st.last || typeof st.last !== "object") st.last = {};
   const last = {}; for (const k of Object.keys(READS)) last[k] = Number(st.last && st.last[k]) || 0;
   const task = linesNext(last, now); if (!task) return { ok: true, task: null, why: "not_due" };
-  const today = new Date(now).toISOString().slice(0, 10), s = st.cb = Object.assign({}, st.cb);
+  /* LOCKED NOTE #561: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const today = new Date(now).toISOString().slice(0, 10), s = st.cb = Object.assign({}, st.cb && typeof st.cb === "object" && !Array.isArray(st.cb) ? st.cb : null);
   /* LOCKED NOTE #450: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   if (s.day !== today) Object.assign(s, { before: s.day ? [s.day, s.tries, s.oks] : undefined, day: today, tries: 0, oks: 0, err: undefined, errAt: undefined /* a fault of yesterday is none of today */ });
   /* written before the work: a run that is cut off shows as a try without a success, and is not repeated at once */
@@ -52,7 +56,7 @@ export async function linesTick(env, bucket, now = Date.now(), ask = cloudbet) {
   try {
     const r = await ask(env, linesPath(task, now)), text = String((r && r.text) || "");
     /* only two words are looked for: games without a single line are a failure, a time without games is not */
-    if (text[0] !== "{" || r.error) why = String((r && r.error) || "unexpected_answer");
+    if (!whole(text) || r.error) why = String((r && r.error) || "unexpected_answer");
     else if (text.indexOf('"cutoffTime"') < 0) n = 0;
     else if (text.indexOf('"outcome"') < 0) why = "games_without_lines";
     else { n = text.length; await piece(bucket, "cb", now, '"task":"' + task + '"', text); }

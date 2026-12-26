@@ -341,7 +341,7 @@ Where: `worker/backend.js`
 
 **#68 Whole-number lines in the learners**  
 Before: The pick is played half a point better than a whole-number line, but the learners graded the whole number, so a win counted as a push.  
-Now: The learners grade the line that is played.  
+Now: The learners grade the line that is played. (Since 26 Dec 2026 the check also holds what the function does, issue 590.)  
 Where: `worker/backend.js`
 
 **#69 The newest saved prediction counts**  
@@ -851,7 +851,7 @@ Where: `index.html`
 
 **#170 Audit issue 132: Malformed learner canary crashes training finish; invalid appliedAt counts pre-promotion events as fresh**  
 Before: One malformed learner canary crashes the training finish; invalid appliedAt counts pre-promotion events as fresh (basketball audit issue 132, present in tennis).  
-Now: Fixed in tennis (Phase 5, local commit b21035a): No canaries; equivalent is the min-edge rollback check in 'worker/edge-learn.js' 'tuneEdge()'. Proof with real module: stored 'changedAt:"junk"' → "checking the last change (0/20 plays)" forever, never tunes. Rollback check now requires a finite positive numeric 'changedAt' (and object 'prev'); same rows then tune normally.  
+Now: Fixed in tennis (Phase 5, local commit b21035a): No canaries; equivalent is the min-edge rollback check in 'worker/edge-learn.js' 'tuneEdge()'. Proof with real module: stored 'changedAt:"junk"' → "checking the last change (0/20 plays)" forever, never tunes. Rollback check now requires a finite positive numeric 'changedAt' (and object 'prev'); same rows then tune normally. (Since 26 Dec 2026 the number must also be one that can be learnt, issue 573.)  
 Where: `worker/edge-learn.js`
 
 **#171 Audit issue 133: Backup stream parser silently drops non-object batch elements and reports success**  
@@ -1071,7 +1071,7 @@ Where: `tools/honest-core.mjs`
 
 **#214 Audit issue 273: The settings report prints one way of counting under the name of another**  
 Before: The settings report prints one way of counting under the name of another. Proven: WAYS[6]='ratings + best settings', WAYS[7]=league's own weights, but prove() took index 7 under that name; changed to 6 (issue itself names tennis)  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: WAYS[6]='ratings + best settings', WAYS[7]=league's own weights, but prove() took index 7 under that name; changed to 6 (issue itself names tennis)  
+Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: WAYS[6]='ratings + best settings', WAYS[7]=league's own weights, but prove() took index 7 under that name; changed to 6 (issue itself names tennis) (Since 26 Dec 2026 a number exactly on the line is no bet, issue 585.)  
 Where: `tools/settings-core.mjs`
 
 **#215 Audit issue 278: The Military Raid log leaves out a step that is still running**  
@@ -1176,7 +1176,7 @@ Where: `tools/shadow-run.js`
 
 **#235 The backtest of every setting stands in all five engines**  
 Before: Baseball had no test of its settings on past seasons; the other four had one.  
-Now: Baseball has it too, started by hand (Backtest, settings); it only reads. It judges the whole game and the first five innings. The run line is no line for the margin there, because it is always one and a half with uneven prices, so the margin is judged without a line. Older notes that say that baseball has no such test are out of date. Football has no formula yet.  
+Now: Baseball has it too, started by hand (Backtest, settings); it only reads. It judges the whole game and the first five innings. The run line is no line for the margin there, because it is always one and a half with uneven prices, so the margin is judged without a line. Older notes that say that baseball has no such test are out of date. Football has no formula yet. (Since 26 Dec 2026 the check also holds what the function does, issue 590.)  
 Where: `tools/settings-job.mjs`
 
 **#236 The Config lab stands in all five engines**  
@@ -2416,7 +2416,7 @@ Where: `worker/edge-learn.js`
 
 **#483 Audit issue 2438: a learnt edge of a league without matches**  
 Before: A learnt minimum edge stays for ever, also when the league had no game for 120 days.  
-Now: It is kept for when they come back, but it does not play until then. In American football and baseball the few leagues rest every summer or winter and keep what they learned: note on issue 145 there.  
+Now: It is kept for when they come back, but it does not play until then. In American football and baseball the few leagues rest every summer or winter and keep what they learned: note on issue 145 there. (Since 26 Dec 2026 it needs as many matches as it took to learn it, as in American football and baseball, issue 475.)  
 Where: `worker/edge-learn.js`
 
 **#484 Audit issue 2439: a games handicap of a match that was given up**  
@@ -2508,3 +2508,648 @@ Where: `shared/one-rule.js`
 Before: Two timer rounds at the same time would ask Cloudbet twice. A round takes seconds and the next comes minutes later.  
 Now: The second leaves the read to the first. Basketball has one recorder that no other run can start.  
 Where: `worker/lines.js`
+
+**#502 Audit issue 376: numbers and empty log rows in the league trust page**  
+Before: Numbers from your own server are put in the page without a check.  
+Now: Numbers are read as numbers and an empty row is left out. See American football 292 and baseball 333.  
+Where: `engine/tn-app-v2.js`
+
+**#503 Audit issue 375: a saved prediction without a time or without rows**  
+Before: A saved prediction without a time would never grow old. The engine always writes the time.  
+Now: It is not taken. American football and baseball have it under 298.  
+Where: `engine/tn-app-v2.js`
+
+**#504 Audit issue 312: the hidden box of a copy that failed**  
+Before: After a failed copy an invisible box stays in the page.  
+Now: It always goes from the page. Football has no such copy.  
+Where: `index.html`
+
+**#505 Audit issue 316: a lock note on an input block that can not be read**  
+Before: A wrongly written lock mark would not be noticed. All 32 real ones are written well.  
+Now: The check says so and fails, and it is never saved as in order.  
+Where: `tools/lock-inputs.mjs`
+
+**#506 Audit issue 329: thickness of letters in the tracker that never counted**  
+Before: Some columns of the tracked picks were meant to be bolder than they are. Only the look.  
+Now: The lines are gone; the look is the same.  
+Where: `index.html`
+
+**#507 Audit issue 335: a time that is not there**  
+Before: A missing time would be shown as 1 January 1970.  
+Now: It reads "time not known", not 1 January 1970. The other engines have no such function.  
+Where: `index.html`
+
+**#508 Audit issue 341: words of the server in the notifications card**  
+Before: An error message of your own server is put in the page without a check.  
+Now: They go in as text.  
+Where: `index.html`
+
+**#509 Audit issue 417: a broken notifications setting**  
+Before: If the saved notification settings had a wrong form, changes would not be kept. The engine never writes that form.  
+Now: What is missing or broken is read as on.  
+Where: `index.html`
+
+**#510 Audit issue 420: two sign-ups for notifications at the same time**  
+Before: Open and close the notification panel quickly and a test message can come twice.  
+Now: One goes after the other, and a second test waits for the first.  
+Where: `index.html`
+
+**#511 Audit issue 416: a broken saved place of the refresh button**  
+Before: If the saved place of the Refresh button were broken, the older saved place is not tried.  
+Now: The older saved place is then used.  
+Where: `index.html`
+
+**#512 Audit issue 344: two copies of the lock script**  
+Before: One pointer to a locked note is missing in the page's copy of the lock. The lock itself is the same.  
+Now: A test compares them on every change. Basketball has its own lock and football builds its page from the one file.  
+Where: `tools/engine-lock.client.js`
+
+**#513 Audit issue 354: the turning wheel**  
+Before: The loading circle is 10 by 8 and wobbles a little. Only the look.  
+Now: It is a circle.  
+Where: `index.html`
+
+**#514 Audit issue 355: a broken league trust file**  
+Before: If the server sent the league records in a wrong form, a paused league would play. The server never sends that form.  
+Now: It is no answer; before it was read as "nothing is paused". The other engines count the trust on the phone or on their server only.  
+Where: `engine/tn-app-v2.js`
+
+**#515 Audit issue 356: the games share in matches over best of five**  
+Before: For best-of-5 matches one step uses the best-of-3 table. Calculated: the difference is 0.0003 to 0.0025, far too small to change a pick.  
+Now: The formula stays; the page says why: it moves a chance by 0.0003 to 0.0025. Only tennis has it.  
+Where: `engine/tn-app-v2.js`
+
+**#516 Audit issue 359: sections that could be locked**  
+Before: Old code to lock a section of the page. Nothing ever locks one.  
+Now: That part never worked here and is gone. Basketball and ice hockey really lock their sections.  
+Where: `index.html`
+
+**#517 Audit issue 363: empty blocks in the look of the tracker**  
+Before: Style rules that are written twice. No effect.  
+Now: They are gone. Only tennis had them.  
+Where: `index.html`
+
+**#518 Audit issue 372: an honest chance that is no number**  
+Before: A wrong word in the ratings file would give "chance NaN". The server only writes numbers there.  
+Now: The first chance stays. American football and baseball give NO PLAY then (287, 322); basketball and football have no such step.  
+Where: `engine/tn-app-v2.js`
+
+**#519 Audit issue 380: the colour of the main button in the learning page**  
+Before: On the Learning page the small info buttons have the colour that the big button should have. Only the look.  
+Now: The main button has it, the small info button has not. The other engines have no info buttons there.  
+Where: `engine/tn-app-v2.js`
+
+**#520 Audit issue 381: the words of the learning page**  
+Before: Some texts on the Learning page say less than what the engine does.  
+Now: They say which model is live and count only matches that can still get a result as waiting. Only tennis has this page.  
+Where: `engine/tn-app-v2.js`
+
+**#521 Audit issue 384: a list where a map belongs in the saved Auto Parlay**  
+Before: If a saved list had a wrong form, its entries would be lost. The engine never saves that form.  
+Now: It is made new. Football has no Auto Parlay with these parts.  
+Where: `index.html`
+
+**#522 Audit issue 385: whether an Auto Parlay run is at work**  
+Before: Leftover code that nothing uses.  
+Now: The run says it itself, so the page never loads itself anew in the middle of it. Football has no Auto Parlay with these parts.  
+Where: `index.html`
+
+**#523 Audit issue 386: the level of a league that is not registered**  
+Before: The rank "0" for simulated leagues can never be given. Those leagues are not let in at all.  
+Now: It is 0, not 1. Ice hockey has its own fixed rule for this; the other engines show no such level.  
+Where: `index.html`
+
+**#524 Audit issue 387: Auto Parlay with a keyboard**  
+Before: The small Auto Parlay pill can not be used with a keyboard. On a phone it works.  
+Now: The pill can be reached and opened, and the buttons for more and less have names. Football has no Auto Parlay with these parts.  
+Where: `index.html`
+
+**#525 Audit issue 393: the mode is changed three times under one game**  
+Before: Tap Hard/Normal three times during one prediction and that match ends as "Skipped".  
+Now: The game waits for its next turn and is not marked as failed. Football has no Auto Parlay with these parts.  
+Where: `index.html`
+
+**#526 Audit issue 396: whether the slip has changed**  
+Before: When a pick's chance or grade changes during the check of a slip, this is not seen as a change. The bet itself is watched well.  
+Now: Market, side, grade, chance, reach and projection count too. Football has no Auto Parlay with these parts.  
+Where: `index.html`
+
+**#527 Audit issue 398: a saved booking code**  
+Before: A broken saved booking code would be kept as it is. The engine never writes one.  
+Now: It is built anew from its own fields only. American football and baseball did so already; football books one game and keeps no list.  
+Where: `index.html`
+
+**#528 Audit issue 399: a used game with a time in the future**  
+Before: If the phone's clock was once wrong into the future, a game stays out of the random picks for too long.  
+Now: It is forgotten. Football has no Auto Parlay with these parts.  
+Where: `index.html`
+
+**#529 Audit issue 404: the booking button while a booking runs**  
+Before: Turn the phone during a booking and the Book button looks usable again. A second booking does not start.  
+Now: It stays off when the slip is drawn anew. Football has no Auto Parlay with these parts.  
+Where: `index.html`
+
+**#530 Audit issue 405: random codes when too few games are left**  
+Before: The hint says "picks 8" also when only 1 game is left. It does say how many are used.  
+Now: It says how many are left. Football has no Auto Parlay with these parts.  
+Where: `index.html`
+
+**#531 Audit issue 406: long lists that are kept with a booking code**  
+Before: Only the first 50 left-out games are kept with a code.  
+Now: Fifty names are kept and the rest is counted. Football has no Auto Parlay with these parts.  
+Where: `index.html`
+
+**#532 Audit issue 407: two quick taps on copy**  
+Before: Tap Copy twice quickly and the word "Copied" goes away too early.  
+Now: The words stay for the full time after the last tap. Football has no Auto Parlay with these parts.  
+Where: `index.html`
+
+**#533 Audit issue 423: the league filter of the results when it is on**  
+Before: The filter button in Results looks the same whether a filter is on or off.  
+Now: It glows; there is still no box around it.  
+Where: `index.html`
+
+**#534 Audit issue 424: leftovers in the results view**  
+Before: Leftover styles and one leftover line for the removed "total sets" market.  
+Now: They are gone.  
+Where: `index.html`
+
+**#535 Audit issue 425: the results view every ten seconds**  
+Before: Results is drawn again every 10 seconds. Only somebody with a keyboard notices.  
+Now: It is drawn anew only when something changed, and the button in use stays in use.  
+Where: `index.html`
+
+**#536 Audit issue 426: a keyboard in the results view**  
+Before: The Results window is not perfect for keyboard and screen reader users.  
+Now: It begins at the close button and goes back to where it was.  
+Where: `index.html`
+
+**#537 Audit issue 430: the watch of the learning when the server says no**  
+Before: If the server keeps refusing, a page says "is being read, open again in a moment" for ever.  
+Now: It says "could not be read" with the reason. Football has no such watch.  
+Where: `shared/brain-watch.js`
+
+**#538 Audit issue 438: a prediction without a time on the server**  
+Before: A learning row without a time could replace a newer one. The page always sends the time.  
+Now: It never takes the place of one with a time. The other engines refuse a row without a time or write the time on the server.  
+Where: `worker/backend.js`
+
+**#539 Audit issue 441: a trust or learning file that can not be read**  
+Before: If the file with the league records were damaged, all leagues would count as new. Files are written whole, so it has not happened.  
+Now: It is left as it is and the round fails loudly; a pause is not forgotten. Ice hockey and basketball have no such file on the server; football keeps its trust with the results.  
+Where: `worker/backend.js`
+
+**#540 Audit issue 444: what the unlock is signed with**  
+Before: If the server were set up without its storage, PIN tries would not be limited. It is always set up with it.  
+Now: A random secret in the store of the engine, never the PIN alone. Each phone enters the PIN once again. Ice hockey and basketball did so already.  
+Where: `worker/engine-lock.js`
+
+**#541 Audit issue 445: a saved result with a broken set**  
+Before: A broken set in a saved result would stop the league records. The engine only saves whole sets.  
+Now: It is left out and the learning goes on. Only tennis has sets.  
+Where: `worker/backend.js`
+
+**#542 Audit issue 451: the count of server requests at midnight**  
+Before: The use of the server shown just after midnight can be of the day before, for 5 minutes at most.  
+Now: The count of yesterday is not shown for today.  
+Where: `worker/usage.js`
+
+**#543 Audit issue 452: an answer about the requests that is no count**  
+Before: A broken answer about the server's use counts as "0 used".  
+Now: It is told as not readable, not as 0.  
+Where: `worker/usage.js`
+
+**#544 Audit issue 454: a tour name that is known and unknown at once**  
+Before: A page only for checking leaves out half of some market names.  
+Now: Both are shown. Only tennis has this page.  
+Where: `worker/tennis-worker.js`
+
+**#545 Audit issue 455: a day or a start that does not exist**  
+Before: A date that does not exist gives a server error and not a clear message. The page never asks that.  
+Now: It is refused. The other engines get no day from outside at this place.  
+Where: `worker/tennis-worker.js`
+
+**#546 Audit issue 456: one match asked with one name**  
+Before: When only one player name is sent, the sides are not checked. The page always sends both.  
+Now: It is refused: nobody can say which way round the lines stand. Only tennis turns the lines round by the names.  
+Where: `worker/tennis-worker.js`
+
+**#547 Audit issue 457: a booking code that is no text**  
+Before: An empty booking code would count as a good one. SportyBet does not send that.  
+Now: It is no booking.  
+Where: `worker/sporty.js`
+
+**#548 Audit issue 463: files that must never go into the public repository**  
+Before: The list of files that must never be uploaded is short. Nothing wrong is uploaded today.  
+Now: The list names them.  
+Where: `.gitignore`
+
+**#549 Audit issue 465: two saves of one match in one parcel**  
+Before: If two copies of a match came in one batch, the older could win. The page sends each match once.  
+Now: The newer one stays. The other engines have no such parcels.  
+Where: `worker/backend.js`
+
+**#550 Audit issue 466: numbers written as text in a saved match**  
+Before: An empty rating would be read as 0. The daily job never sends one.  
+Now: They are refused. Only tennis keeps these numbers.  
+Where: `worker/backend.js`
+
+**#551 Audit issue 467: a path with dots**  
+Before: The door to Sportradar lets ".." through. It can only reach the same public source.  
+Now: It is refused. In ice hockey and basketball this stands in a locked block; the other engines have no such path.  
+Where: `worker/backend.js`
+
+**#552 Audit issue 468: a watched match whose names were put right**  
+Before: The list of matches to watch keeps an old player name when the source corrects it. It is used only to ask for results.  
+Now: The new names count. The other engines watch by number only.  
+Where: `worker/backend.js`
+
+**#553 Audit issue 470: markets that were taken out, in old saved rows**  
+Before: Old price fields could stay in saved rows. The page does not send them any more.  
+Now: They go from every part of the row. Only tennis took markets out of rows of this kind.  
+Where: `worker/backend.js`
+
+**#554 Audit issue 474: a chance that is not there in the learning of the edge**  
+Before: The part that learns the smallest edge would read an empty number as 0. The page always sends the numbers.  
+Now: It is left out, not read as 0. American football and baseball did so already; the others learn in another way.  
+Where: `worker/edge-learn.js`
+
+**#555 Audit issue 475: a learnt minimum whose games are gone**  
+Before: A learnt smallest edge of a league that is not played any more stays in the file for ever. Nothing is predicted there.  
+Now: It plays only with as many games as it takes to learn it, and is forgotten when its last game is over the window. The other engines learn in another way.  
+Where: `worker/edge-learn.js`
+
+**#556 Audit issue 476: a bad change when there are few games**  
+Before: A bad learnt change is only taken back while the league still has 120 matches in the window. In a shrinking league it could stay.  
+Now: It is taken back also then. The other engines learn in another way.  
+Where: `worker/edge-learn.js`
+
+**#557 Audit issue 477: the chance shown for a change that always loses**  
+Before: A sum used to judge a change gives 0.5 where it should give 1. Both mean "not proven", so nothing changes.  
+Now: It is 1, not one half. Basketball and ice hockey did so already.  
+Where: `worker/edge-learn.js`
+
+**#558 Audit issue 479: a league with a name that the language itself uses**  
+Before: A league with the name "__proto__" would get lost. No such league exists.  
+Now: It is kept like any other. The others did so already.  
+Where: `worker/edge-learn.js`
+
+**#559 Audit issue 483: a new secret for the unlock**  
+Before: If the lock key were ever made anew, some phones would be asked for the PIN on and off.  
+Now: Every copy of the server takes it within a minute. Basketball gets its secret with each new server.  
+Where: `worker/engine-lock.js`
+
+**#560 Audit issue 484: a page of lines that was cut off**  
+Before: A half-read piece of bookmaker lines would be saved as if it were good.  
+Now: It is not stored and counts as a failed read. Basketball records lines in another way.  
+Where: `worker/lines.js`
+
+**#561 Audit issue 485: broken notes of the line recorder**  
+Before: If the recorder's own file had a wrong form it would stop every time.  
+Now: They are begun anew. Basketball records lines in another way.  
+Where: `worker/lines.js`
+
+**#562 Audit issue 489: a phone whose clock is ahead**  
+Before: A phone whose clock is a year ahead could make the engine throw away its league records for a while.  
+Now: Its records do not name the formula that plays. The other engines take the time from the server.  
+Where: `worker/backend.js`
+
+**#563 Audit issue 490: an empty line in the learner**  
+Before: An empty line would be read as 0. The engine never saves an empty line.  
+Now: It is no line and is not graded. The other engines have no such step.  
+Where: `worker/backend.js`
+
+**#564 Audit issue 492: the days that the ratings are made of**  
+Before: "The last 120 days" are really the last 120 files. There is a file for every day.  
+Now: They are the last days, not the last files. Only tennis makes its ratings this way.  
+Where: `worker/backend.js`
+
+**#565 Audit issue 493: games outside the window in the learning of the edge**  
+Before: The learning of the smallest edge does not look at the date itself. The rows are already limited to 120 days when read.  
+Now: They do not count. American football and baseball read by day.  
+Where: `worker/backend.js`
+
+**#566 Audit issue 494: the count of stored records**  
+Before: A counter in an answer can be one too low. The data are right.  
+Now: Each record that was taken counts once. The other engines count each row.  
+Where: `worker/backend.js`
+
+**#567 Audit issue 495: the count of changes in the log**  
+Before: A counter in the log can be wrong when the list of changes is full.  
+Now: It is the changes of this run. The other engines learn in another way.  
+Where: `worker/backend.js`
+
+**#568 Audit issue 498: a last set of 13-12 over best of three**  
+Before: A third set without a tiebreak (12:10) would be read as a match tiebreak. No tournament plays that any more.  
+Now: It is a set of games. A last set won with ten or more by two is still read as a match tie-break: the score alone can not tell. Only tennis has sets.  
+Where: `worker/results.js`
+
+**#569 Audit issue 499: a match that was given up with an impossible set before the last one**  
+Before: For a match given up, an impossible set score would still be used. The source does not send that.  
+Now: The score is not trusted and the pick is void. Only tennis has sets.  
+Where: `worker/results.js`
+
+**#570 Audit issue 500: names with letters like ø, æ, ß and ł**  
+Before: Letters as ø, ł and ß split a name in two (Møller and Moller). Both sources mostly write plain letters.  
+Now: They are read as o, ae, ss and l, so both ways of writing meet. American football and baseball have American team names only; football matches by number.  
+Where: `worker/results.js`
+
+**#571 Audit issue 504: the first day of a backtest when one part had nothing to judge**  
+Before: A date in a report can say 1970 when one part had no matches.  
+Now: It is the real first day. The other engines did so already.  
+Where: `tools/backtest-job.mjs`
+
+**#572 Audit issue 506: who gave up when the sets are level**  
+Before: For a match given up at 0:0 the wrong player may be marked as tired. It is only a test, not in use.  
+Now: Nobody is named. Only tennis has this.  
+Where: `tools/body-core.mjs`
+
+**#573 Audit issue 508: the check with mixed-up results**  
+Before: The mixing for the control fails at exactly 7,919 matches (or twice that). Practically never.  
+Now: It mixes all of them, whatever their number. Baseball and football mix in another way.  
+Where: `tools/body-core.mjs`
+
+**#574 Audit issue 510: a shared file that would end the script of the page**  
+Before: The build tool does not check shared files for one kind of dangerous text. None has it.  
+Now: It is refused. Football makes such a text harmless itself.  
+Where: `tools/build.js`
+
+**#575 Audit issue 511: an answer about the use of Cloudflare without an account**  
+Before: The usage report stops with a raw error when Cloudflare sends an empty answer.  
+Now: It is read as not readable, without a crash. The other engines did so already.  
+Where: `tools/cf-usage.py`
+
+**#576 Audit issue 512: a daily job behind many runs by hand**  
+Before: The clock looks at the last 30 runs only. You would have to start 30 runs by hand on one day.  
+Now: The clock looks at the last hundred runs.  
+Where: `tools/clock.mjs`
+
+**#577 Audit issue 513: a request with its own stop sign, and two unlock tokens in one address**  
+Before: The lock helper does not handle some ways of asking that the page never uses.  
+Now: The sign is heard while the page waits for the PIN, and there is never more than one token. Basketball has its own lock.  
+Where: `tools/engine-lock.client.js`
+
+**#578 Audit issue 515: the needs of the honest chance after it was proved wrong**  
+Before: A text in a report is one run behind after a restart of the test.  
+Now: They are those of the new test. Basketball and football have no such test.  
+Where: `tools/honest-core.mjs`
+
+**#579 Audit issue 519: a list of files that breaks off**  
+Before: If the storage said "there is more" without telling where, the list would be taken as complete.  
+Now: It is an error, not a whole list.  
+Where: `tools/r2-store.mjs`
+
+**#580 Audit issue 520: recorded pieces that nobody can read**  
+Before: Pieces of lines that can not be read are kept but give no warning.  
+Now: They are told, and after a day the job ends red. Football said it already; basketball records in another way.  
+Where: `tools/lines-job.mjs`
+
+**#581 Audit issue 521: women in the score lists of the WTA**  
+Before: A mark "women" is missing for the WTA in the recorder. Nothing uses that mark in tennis.  
+Now: They are marked as women. Only tennis has the WTA.  
+Where: `tools/lines-core.mjs`
+
+**#582 Audit issue 523: a group of matches that the first part had none of**  
+Before: A table in a report can miss a group.  
+Now: It is printed too. Only tennis has this tool.  
+Where: `tools/ratings-look.mjs`
+
+**#583 Audit issue 525: a player answered with no matches at all**  
+Before: A player with an empty answer is marked as read and only asked again later.  
+Now: He is asked for again in the next run. The other engines keep their past games in another way.  
+Where: `tools/season-fill.mjs`
+
+**#584 Audit issue 530: a set without a score in the second source**  
+Before: A missing set score at the second source counts as 0, in a check only.  
+Now: It is no 0; the match is left out. Only tennis has this tool.  
+Where: `tools/season-check.mjs`
+
+**#585 Audit issue 531: two matches of the same two players within two days**  
+Before: The same players twice in a day and a half: the check looks at the first match only.  
+Now: Each is looked at before a difference is named. Only tennis has this tool.  
+Where: `tools/season-check.mjs`
+
+**#586 Audit issue 532: a miss that is no number**  
+Before: A broken number could spoil a score board. It has not happened.  
+Now: The game does not count on the scoreboard. The others have no such scoreboard.  
+Where: `tools/scoreboard.mjs`
+
+**#587 Audit issue 533: a settings run without competitions, or with a thread that stops**  
+Before: A check over an empty list ends green.  
+Now: It ends red. Football has no such run.  
+Where: `tools/settings-run.mjs`
+
+**#588 Audit issue 534: events whose players are neither called men nor women**  
+Before: A tournament without "men" or "women" counts as men in a test of settings.  
+Now: They are a group of their own. Only tennis has this tool.  
+Where: `tools/settings-job.mjs`
+
+**#589 Audit issue 535: a match with a number that is none, and a tournament that changed its name**  
+Before: A match number that is no number would be stored as empty. The source does not send it.  
+Now: The match is refused, the new name is taken and only the surface is kept. The other engines keep their past games in another way.  
+Where: `tools/season-store.mjs`
+
+**#590 Audit issue 536: a chance asked for half a game**  
+Before: A helper gives "nothing" for a half number. It is never asked that.  
+Now: It is 0. Only tennis has this tool.  
+Where: `tools/tn-fast.mjs`
+
+**#591 Audit issue 537: the small file server of the background run**  
+Before: The small local server of the background run is not strict about paths. Nobody can reach it from outside.  
+Now: It gives nothing from a folder beside the engine, and a broken address does not end it. Football has no such server.  
+Where: `tools/shadow-run.js`
+
+**#592 Audit issue 538: a number typed in when a job is started by hand**  
+Before: Somebody with write access to your project could put a command in a form field. They could change everything anyway.  
+Now: It can not run as a command. The other jobs have no such number, or pass it on this way already.  
+Where: `.github/workflows/backtest.yml`
+
+**#593 Audit issue 544: a Cloudflare token that reaches several accounts**  
+Before: With several Cloudflare accounts on one key, the first is taken. You have one.  
+Now: No account is guessed. The other engines have the account number as a secret.  
+Where: `.github/workflows/shadow-run.yml`
+
+**#594 Audit issue 545: the question whether the storage is there**  
+Before: The check whether the storage exists also accepts a name that only looks like it.  
+Now: Its whole name is looked for. Basketball's storage has a fixed name.  
+Where: `.github/workflows/deploy-tennis-worker.yml`
+
+**#595 Audit issue 546: a change of the papers alone**  
+Before: A change of only the documents does not start one test that reads them.  
+Now: The tests run. Only tennis has tests that read papers.  
+Where: `.github/workflows/tests.yml`
+
+**#596 Audit issue 547: the look at the use of Cloudflare when every question is refused**  
+Before: The usage report can end green without a figure.  
+Now: It ends red. The other engines have no such look.  
+Where: `tools/cf-usage.py`
+
+**#597 Audit issue 549: two brains at the same time**  
+Before: Two jobs could write the same file at the same time when one is started by hand.  
+Now: One waits for the other: a mark in the store says who is at work. The backtest and the clock write other files. Football has no private brain.  
+Where: `tools/brain-open.mjs`
+
+**#598 Audit issue 550: a background run on a day when the free use is up**  
+Before: The background run installs its browser before it looks whether the daily limit is reached. Only wasted time.  
+Now: The browser is not fetched. Basketball did so already; football needs no browser.  
+Where: `.github/workflows/shadow-run.yml`
+
+**#599 Audit issue 551: how the PIN is sent by the background run**  
+Before: A PIN with a quote mark would break the unlock. Your PIN is digits.  
+Now: As real JSON, whatever stands in it. The others do not send it from the job file.  
+Where: `.github/workflows/shadow-run.yml`
+
+**#600 Audit issue 552: a job started by hand on another branch**  
+Before: A deploy started by hand from another branch would go live. Only you can start it.  
+Now: It touches nothing that is live, and a backtest there stores nothing.  
+Where: `.github/workflows/deploy-tennis-worker.yml`
+
+**#601 Audit issue 553: a pick made on a phone whose clock is ahead**  
+Before: A phone whose clock is ahead can make a pick that can not be deleted until that time.  
+Now: It can be deleted like any other. Basketball and ice hockey go by the time of the last change; football makes its picks on the server.  
+Where: `worker/backend.js`
+
+**#602 Audit issue 561: a final whose history of the players could not be written**  
+Before: When one save fails halfway, a final score is missing in the player's last matches.  
+Now: It is written when the final comes again, up to two times. The other engines make the history of the teams from ready lists.  
+Where: `worker/backend.js`
+
+**#603 Audit issue 563: one broken competition in the answer of Cloudbet**  
+Before: One broken tournament from Cloudbet gives an error for all. It has not happened.  
+Now: The others are still read. Only tennis has this route.  
+Where: `worker/tennis-worker.js`
+
+**#604 Audit issue 564: the number of a match in the address to Cloudbet**  
+Before: A page only for checking puts a match number unchecked in an address.  
+Now: It can not change the address. Only tennis has this route.  
+Where: `worker/tennis-worker.js`
+
+**#605 Audit issue 565: the same market sent twice in two ways of writing**  
+Before: The same market written two ways (1.5 and 1.50) would pass as two. The page writes one way.  
+Now: It is refused as a double. Basketball and ice hockey leave a double to the bookmaker, who refuses it; football has no codes.  
+Where: `worker/sporty.js`
+
+**#606 Audit issue 573: a stored edge that can not have been learnt**  
+Before: A learnt value outside the allowed range would not be put right. The engine never writes one.  
+Now: It is not used and not gone back to. American football and baseball learn a chance between fixed steps and check it when it is read.  
+Where: `worker/edge-learn.js`
+
+**#607 Audit issue 574: an old unlock token in the address beside a good one**  
+Before: A wrong pass in one place hides a good pass in another. The page sends the same in both.  
+Now: The good one counts.  
+Where: `worker/engine-lock.js`
+
+**#608 Audit issue 575: a phone that signs up with a key that is none**  
+Before: A made-up phone key is accepted and gets no notifications.  
+Now: It is refused, and a good key is stored in its short form.  
+Where: `worker/push.js`
+
+**#609 Audit issue 577: a line at which both sides are exactly even**  
+Before: When a bookmaker's line is exactly 50/50 and has no line beside it, a report shows no fair line.  
+Now: It is the fair line itself. Football's copy stands in a locked block and waits for the owner's word.  
+Where: `tools/lines-core.mjs`
+
+**#610 Audit issue 578: a market of a set without the number of the set**  
+Before: Set markets without a set number would be stored under an odd name.  
+Now: It is left out. Only tennis has sets; the number of a period 0 is refused in the others too.  
+Where: `tools/lines-core.mjs`
+
+**#611 Audit issue 580: a result whose first period is missing**  
+Before: When the score of the first set is missing, the later sets are thrown away.  
+Now: The later periods are kept, each with its number. Football's copy stands in a locked block.  
+Where: `tools/lines-core.mjs`
+
+**#612 Audit issue 584: the older formula where it had no number**  
+Before: A report counts "the old formula" as equal to today's when the old one is missing.  
+Now: Its games are counted apart, so the comparison is over its own games. Football has no such run.  
+Where: `tools/settings-core.mjs`
+
+**#613 Audit issue 585: a prediction exactly on the line**  
+Before: When a prediction is exactly on the line, a report counts a bet that nobody would make.  
+Now: It is no bet. Football has no such run.  
+Where: `tools/settings-core.mjs`
+
+**#614 Audit issue 586: a market for which nothing could be chosen**  
+Before: A check stops with an error when one part had no matches in its first period.  
+Now: It is left out of the proof. Football has no such run.  
+Where: `tools/settings-core.mjs`
+
+**#615 Audit issue 587: the private key after a fault**  
+Before: When the opening of the private brain fails, a key file stays behind on GitHub's machine. That machine is thrown away after the job.  
+Now: It never stays on the machine. Football has no private brain.  
+Where: `tools/brain-open.mjs`
+
+**#616 Audit issue 590: a note that only holds the head of a function**  
+Before: The guard of the locked notes accepts an empty text. No note has one.  
+Now: It is refused, also with export or async before it.  
+Where: `tools/locked-notes.mjs`
+
+**#617 Audit issue 592: how sure a comparison over one match is**  
+Before: A comparison with one single match shows an enormous certainty. It is always run with thousands.  
+Now: Not at all. Only tennis has this tool.  
+Where: `tools/ratings-duel.mjs`
+
+**#618 Audit issue 593: ratings without a single player**  
+Before: An empty ratings file could be saved without an error, if no player had enough matches.  
+Now: They are not handed to the app; the run ends red. In the other engines a day without games is normal.  
+Where: `tools/ratings-job.mjs`
+
+**#619 Audit issue 594: a finished game that lies in the future**  
+Before: A match with a date in the future would be accepted in the ratings.  
+Now: It is not taken. Football did so already; American football and baseball take a game only when ESPN says that it is over.  
+Where: `tools/season-store.mjs`
+
+**#620 Audit issue 595: a stored month that has lost matches**  
+Before: A shortened file of past matches would not be noticed.  
+Now: The run ends red. The other engines keep their past games in another way.  
+Where: `tools/season-store.mjs`
+
+**#621 Audit issue 596: a market without games to choose on**  
+Before: A choice of settings without any check matches takes the first one.  
+Now: Nothing is chosen for it. Football has no such run.  
+Where: `tools/settings-core.mjs`
+
+**#622 Audit issue 597: bets that only exist in the newer games**  
+Before: A report leaves out some rules that only exist in the second period.  
+Now: They are printed too. Football has no such run.  
+Where: `tools/settings-core.mjs`
+
+**#623 Audit issue 598: fitting the numbers without earlier matches**  
+Before: A fit without matches prints nonsense and ends green.  
+Now: The run ends red. Only tennis has this tool.  
+Where: `tools/ratings-fit.mjs`
+
+**#624 Audit issue 599: the old version after a comparison that failed**  
+Before: A failed comparison leaves a temporary folder behind.  
+Now: It is put away. Only tennis has this tool.  
+Where: `tools/ratings-duel.mjs`
+
+**#625 Audit issue 600: an account number that is only spaces**  
+Before: If the account number on GitHub were only spaces, the deploy would fail.  
+Now: The one that was found is used. The other engines stop at once then.  
+Where: `.github/workflows/deploy-tennis-worker.yml`
+
+**#626 Audit issue 601: several jobs that wait for each other**  
+Before: GitHub keeps only one waiting job, so with three started by hand the middle one is dropped.  
+Now: Everyone gets a turn. Football's jobs do the same work each time.  
+Where: `.github/workflows/backtest.yml`
+
+**#627 Audit issue 603: a daily backtest that stores nothing**  
+Before: A dry run of the daily job, started by hand, counts as the real one of that day.  
+Now: It is named so and does not take the place of the real one. Football has no such job.  
+Where: `.github/workflows/backtest.yml`
+
+**#628 Audit issue 604: 0 or a word as the number of games of a background run**  
+Before: A minus number in the form of the background run ends green and does nothing.  
+Now: 0 is 0 and a word is refused. Football has no such run.  
+Where: `tools/shadow-run.js`
+
+**#629 Audit issue 605: the check of the locked blocks on other branches**  
+Before: The test of locked inputs does not run on side branches. You work on main.  
+Now: It runs there too. Football did so already in its tests.  
+Where: `.github/workflows/locked-inputs.yml`
+
+**#630 Audit issue 606: the start of the next hour when the files could not be fetched**  
+Before: If fetching the code fails, the clock can not start its next hour. The background run starts it then.  
+Now: It names its repository and works.  
+Where: `.github/workflows/clock.yml`

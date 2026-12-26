@@ -34,7 +34,8 @@ export function sportyMarkets(markets) {
   const out = {};
   for (const m of markets || []) {
     if (!m || !S.SPORTY.includes(String(m.id))) continue; const row = sportyRow(m); if (!row) continue;
-    const nr = part(m.specifier, "(?:periodnr|quarternr|setnr)"), key = String(m.id) + (nr ? "." + nr : ""); (out[key] = out[key] || []).push(row);
+    /* LOCKED NOTE #610: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const id = String(m.id), nr = part(m.specifier, "setnr"), ofSet = /^20[234]$/.test(id); if (ofSet && !/^[1-5]$/.test(nr || "")) continue; /* a market of a set needs its set */ const key = id + (ofSet ? "." + nr : ""); (out[key] = out[key] || []).push(row);
   }
   return out;
 }
@@ -63,7 +64,7 @@ export function packCloudbet(answer, at) {
         for (const s of (box && box.selections) || []) {
           const side = s.outcome === "over" || s.outcome === "home" ? 0 : s.outcome === "under" || s.outcome === "away" ? 1 : null, line = rule.line ? get(s, rule.line) : "0", nr = rule.part ? get(s, rule.part) : "";
           const key = Array.isArray(rule.to) ? rule.to[["home", "away"].indexOf(get(s, "team"))] : rule.to + nr, id = key + "|" + line;
-          if (side === null || !key || (rule.part && !/^\d$/.test(nr || "")) || line === null || line.trim() === "" || !Number.isFinite(Number(line))) continue;
+          if (side === null || !key || (rule.part && !/^[1-9]$/.test(nr || "")) || line === null || line.trim() === "" || !Number.isFinite(Number(line))) continue;
           if (!pairs.has(id)) pairs.set(id, { key, line: Number(line), two: [] }); pairs.get(id).two[side] = s;
         }
         for (const x of pairs.values()) {
@@ -83,17 +84,20 @@ export function packScores(js, day, at) {
   const g = [], data = js && js.doc && js.doc[0] && js.doc[0].data, cats = (data && data.sport && data.sport.realcategories) || [], team = (x) => { x = x || {}; return [String(x.name || ""), String(x.mediumname || ""), String(x.nickname || ""), String(x.abbr || "")]; }, pair = (x) => (x && whole(x.home) && whole(x.away) ? [Number(x.home), Number(x.away)] : undefined);
   for (const c of cats) for (const t of (c && Array.isArray(c.tournaments) ? c.tournaments : [])) for (const m of (t && Array.isArray(t.matches) ? t.matches : [])) {
     if (!m || !m._id || !m.teams || !m.teams.home || !m.teams.away || blocked([c.name, t.name], m.teams.home.name, m.teams.away.name)) continue;
-    const p = m.periods || {}, per = []; for (let i = 1; i <= 9; i++) { const x = pair(p["p" + i]); if (!x) break; per.push(x); }
+    /* LOCKED NOTE #611: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const p = m.periods || {}, per = [], px = {}; for (let i = 1; i <= 9; i++) { const x = pair(p["p" + i]); if (!x) continue; if (per.length === i - 1) per.push(x); else px[i] = x; /* after a gap: kept with its own number */ }
     g.push({ i: Number(m._id), t: Number(m._dt && m._dt.uts) * 1000 || 0, h: team(m.teams.home), a: team(m.teams.away), hi: number(m.teams.home.uid), ai: number(m.teams.away.uid), l: String(t.name || ""), li: t._utid != null ? Number(t._utid) : null,
-      si: t.seasonid != null ? Number(t.seasonid) : m._seasonid != null ? Number(m._seasonid) : null, c: String(c.name || ""), w: /women|femen|femin|damen|ladies|\bw\b/i.test([c.name, t.name].join(" ")) ? 1 : undefined,
-      ng: m.neutralground === true ? 1 : undefined, bo: Number(m.bestofsets) > 0 ? Number(m.bestofsets) : undefined, s: m.status && m.status._id != null ? Number(m.status._id) : null, ms: m.matchstatus != null ? String(m.matchstatus) : undefined, r: pair(m.result), ft: pair(p.ft), p: per.length ? per : undefined, ot: pair(p.ot) });
+      /* LOCKED NOTE #581: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      si: t.seasonid != null ? Number(t.seasonid) : m._seasonid != null ? Number(m._seasonid) : null, c: String(c.name || ""), w: /women|femen|femin|damen|ladies|\bw\b|\bwta\b/i.test([c.name, t.name].join(" ")) ? 1 : undefined,
+      ng: m.neutralground === true ? 1 : undefined, bo: Number(m.bestofsets) > 0 ? Number(m.bestofsets) : undefined, s: m.status && m.status._id != null ? Number(m.status._id) : null, ms: m.matchstatus != null ? String(m.matchstatus) : undefined, r: pair(m.result), ft: pair(p.ft), p: per.length ? per : undefined, px: Object.keys(px).length ? px : undefined, ot: pair(p.ot) });
   }
   return { v: 1, src: "sr", at, day, g };
 }
 
 /* the line where the bookmaker sees 50%, read between the two lines around it */
 export function fairLine(rows) {
-  const s = rows.filter((r) => r[1] !== null).sort((a, b) => a[0] - b[0]);
+  /* LOCKED NOTE #609: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const s = rows.filter((r) => r[1] !== null).sort((a, b) => a[0] - b[0]), even = s.find((r) => r[1] === 5000); if (even) return r2(even[0]); /* the line itself */
   for (let i = 1; i < s.length; i++) { const a = s[i - 1], b = s[i]; if (a[1] !== b[1] && (a[1] - 5000) * (b[1] - 5000) <= 0) return r2(a[0] + (b[0] - a[0]) * (a[1] - 5000) / (a[1] - b[1])); }
   return null;
 }
@@ -149,7 +153,7 @@ export function foldPiece(st, piece) {
       const x = gameAt(st, String(g.i), g.t); x.t = g.t; if (g.h[0]) { x.hn = g.h; x.an = g.a; } if (!x.h) { x.h = g.h[0]; x.a = g.a[0]; x.l = g.l; x.c = g.c; x.li = g.li; }
       for (const k of ["hi", "ai", "si", "w", "ng", "bo"]) if (g[k] != null) x[k] = g[k];
       /* LOCKED NOTE #424: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-      if (VOID.has(g.s)) { x.void = g.s; delete x.r; delete x.st; } else if (g.r && (ENDED.has(g.s) || g.ms === "result")) { x.r = { s: g.s, r: g.r, ft: g.ft, p: g.p, ot: g.ot, at: piece.at }; delete x.st; delete x.void; } else { if (g.t > piece.at) { delete x.void; delete x.r; } /* planned again for later: it is no longer called off or over */ if (!x.r && !x.void) x.st = [g.s, g.ms || null, piece.at]; }
+      if (VOID.has(g.s)) { x.void = g.s; delete x.r; delete x.st; } else if (g.r && (ENDED.has(g.s) || g.ms === "result")) { x.r = { s: g.s, r: g.r, ft: g.ft, p: g.p, px: g.px, ot: g.ot, at: piece.at }; delete x.st; delete x.void; } else { if (g.t > piece.at) { delete x.void; delete x.r; } /* planned again for later: it is no longer called off or over */ if (!x.r && !x.void) x.st = [g.s, g.ms || null, piece.at]; }
       used++; continue;
     }
     if (!(g.t > piece.at)) continue;

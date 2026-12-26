@@ -124,8 +124,9 @@ async function pushRoute(request, url, env, cfg) {
     try { const u = new URL(String(s && s.endpoint || "")); host = u.protocol === "https:" ? u.hostname : ""; } catch (_e) { host = ""; }
     /* LOCKED NOTE #491: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     if (!PUSH_HOSTS.test(host)) return out({ ok: false, error: "endpoint_not_a_push_service" }, 400); if (String(s.endpoint).length > 4000) return out({ ok: false, error: "endpoint_too_long" }, 400); /* a cut address could never be reached and never be taken off */
-    const keys = s.keys || {}; try { if (pushUnb64u(keys.p256dh).length !== 65 || pushUnb64u(keys.auth).length !== 16) throw 0; } catch (_e) { return out({ ok: false, error: "bad_keys" }, 400); }
-    const rec = { endpoint: String(s.endpoint), keys: { p256dh: String(keys.p256dh), auth: String(keys.auth) }, at: Date.now(), off: body.settled === false };
+    /* LOCKED NOTE #608: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const keys = s.keys || {}; let pk = null, au = null; try { pk = pushUnb64u(keys.p256dh); au = pushUnb64u(keys.auth); if (pk.length !== 65 || au.length !== 16) throw 0; await crypto.subtle.importKey("raw", pk, { name: "ECDH", namedCurve: "P-256" }, false, []); /* a key that is none could never be written to */ } catch (_e) { return out({ ok: false, error: "bad_keys" }, 400); }
+    const rec = { endpoint: String(s.endpoint), keys: { p256dh: pushB64u(pk), auth: pushB64u(au) }, at: Date.now(), off: body.settled === false };
     await pushVapid(env, st); st = await pushChange(env, (x) => { x.subs = [rec].concat((x.subs || []).filter((s) => s.endpoint !== rec.endpoint)).slice(0, PUSH_MAX_SUBS); });
     return out({ ok: true, subs: st.subs.length });
   }

@@ -16,14 +16,18 @@ export function duel(all, old, now) {
   const mine = new Map(); for (let i = 0; i < old.length; i += W + 1) mine.set(old[i], i); const out = {};
   for (let i = 0; i < now.length; i += W + 1) { const j = mine.get(now[i]), m = all[now[i]]; if (j === undefined) continue; const half = m.t >= LATER_FROM ? "since" : "before"; let sum = 0; const d = MARKETS.map((_k, h) => { const x = old[j + 1 + h] - now[i + 1 + h]; sum += x; return x; }); d.push(sum);
     for (const g in GROUPS) if (GROUPS[g](m)) { const o = ((out[g] = out[g] || {})[half] = out[g][half] || { n: 0, s: d.map(() => 0), q: d.map(() => 0) }); o.n++; d.forEach((x, h) => { o.s[h] += x; o.q[h] += x * x; }); } }
-  for (const g in out) for (const h in out[g]) { const o = out[g][h]; out[g][h] = { n: o.n, r: o.s.map((s, k) => { const mean = s / o.n, se = Math.sqrt(Math.max(1e-18, o.q[k] / o.n - mean * mean) / o.n); return [mean, mean / se]; }) }; }
+  /* LOCKED NOTE #617: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  for (const g in out) for (const h in out[g]) { const o = out[g][h]; out[g][h] = { n: o.n, r: o.s.map((s, k) => { const mean = s / o.n, se = Math.sqrt(Math.max(1e-18, o.q[k] / o.n - mean * mean) / o.n); return [mean, o.n > 1 ? mean / se : 0 /* one match says nothing about how sure it is */]; }) }; }
   return out;
 }
 if (!isMainThread) { const S = await openSeasons(openStore()), core = await import(workerData.core); parentPort.postMessage(losses(S.all(), S.tours, core, workerData.part, workerData.parts)); }
 else if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const sha = (process.argv.find((x) => x.startsWith("--old=")) || "").slice(6); if (!/^[0-9a-f]{7,40}$/.test(sha)) throw new Error("--old=<commit> is missing"); const root = path.join(path.dirname(fileURLToPath(import.meta.url)), ".."), dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "old-")), "old"), git = (...a) => execFileSync("git", ["-C", root, ...a], { stdio: ["ignore", "pipe", "pipe"] });
   try { git("cat-file", "-e", sha + "^{commit}"); } catch (_e) { git("fetch", "--depth=1", "origin", sha); } git("worktree", "add", "--detach", dir, sha);
+  /* the old version is put away also when the run fails */
+  /* LOCKED NOTE #624: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  process.on("exit", () => { try { git("worktree", "remove", "--force", dir); } catch (_e) { /* gone already */ } fs.rmSync(path.dirname(dir), { recursive: true, force: true }); });
   const N = 4, run = (core) => Promise.all(Array.from({ length: N }, (_, part) => new Promise((ok, no) => { const w = new Worker(fileURLToPath(import.meta.url), { workerData: { core, part, parts: N } }); w.on("message", ok); w.on("error", no); }))).then((x) => { const out = []; for (const l of x) for (const v of l) out.push(v); return out; });
   const S = await openSeasons(openStore()), { prepare, RATING } = await import("./ratings-core.mjs"), old = await run(pathToFileURL(path.join(dir, "tools/ratings-core.mjs")).href), now = await run(new URL("./ratings-core.mjs", import.meta.url).href), D = duel(prepare(S.all(), S.tours), old, now);
-  console.log("The numbers that would play: " + JSON.stringify(RATING) + "\nHow much nearer than " + sha + ", in thousandths (how sure): " + MARKETS.join(", ") + ", all"); for (const g in D) for (const h of ["before", "since"]) if (D[g][h]) console.log("  " + (g + " " + h).padEnd(13) + String(D[g][h].n).padStart(6) + "  " + D[g][h].r.map(([a, z]) => (1e3 * a).toFixed(1) + " (" + z.toFixed(1) + ")").join("  ")); git("worktree", "remove", "--force", dir);
+  console.log("The numbers that would play: " + JSON.stringify(RATING) + "\nHow much nearer than " + sha + ", in thousandths (how sure): " + MARKETS.join(", ") + ", all"); for (const g in D) for (const h of ["before", "since"]) if (D[g][h]) console.log("  " + (g + " " + h).padEnd(13) + String(D[g][h].n).padStart(6) + "  " + D[g][h].r.map(([a, z]) => (1e3 * a).toFixed(1) + " (" + z.toFixed(1) + ")").join("  ")); process.exit(0);
 }

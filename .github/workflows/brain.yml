@@ -15,9 +15,11 @@ permissions:
 concurrency:
   group: brain
   cancel-in-progress: false
+  queue: max # everyone who waits gets a turn; without this the newest one pushes the others out
 
 jobs:
   run:
+    if: github.ref == 'refs/heads/main' # started by hand on another branch it touches nothing that is live
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:

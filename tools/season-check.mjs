@@ -8,13 +8,16 @@ export function samePerson(a, b) { const x = plainName(a), y = plainName(b), [s,
 /* ESPN's answer -> [{ a, b, sets: [[x, y], ...] }], finished matches only */
 export function espnMatches(js) {
   const out = []; for (const e of (js && js.events) || []) for (const g of e.groupings || [e]) for (const c of g.competitions || []) {
-    const [p, q] = c.competitors || []; if (!p || !q || !p.athlete || !q.athlete || !(c.status && c.status.type && c.status.type.completed)) continue; const l = (x) => (x.linescores || []).map((s) => Number(s.value)), A = l(p), B = l(q);
-    if (A.length && A.length === B.length) out.push({ a: p.athlete.displayName, b: q.athlete.displayName, t: Date.parse(c.date) / 1000, sets: A.map((x, i) => [x, B[i]]) }); } return out;
+    const [p, q] = c.competitors || []; if (!p || !q || !p.athlete || !q.athlete || !(c.status && c.status.type && c.status.type.completed)) continue; const l = (x) => (x.linescores || []).map((s) => (s && s.value != null && String(s.value).trim() !== "" ? Number(s.value) : NaN)), A = l(p), B = l(q);
+    /* LOCKED NOTE #584: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (A.length && A.length === B.length && A.concat(B).every(Number.isInteger)) out.push({ a: p.athlete.displayName, b: q.athlete.displayName, t: Date.parse(c.date) / 1000, sets: A.map((x, i) => [x, B[i]]) }); } return out;
 }
 /* "same", "different" or "not found" */
 export function hold(row, nameA, nameB, list) {
+  let met = false; /* the same two can meet twice in two days: every such match is looked at */
   for (const m of list) { const right = samePerson(nameA, m.a) && samePerson(nameB, m.b), turned = samePerson(nameA, m.b) && samePerson(nameB, m.a); if (!right && !turned) continue; if (Number.isFinite(m.t) && Math.abs(m.t - row[1]) > 1.5 * DAY) continue;
-    return row[5].length === m.sets.length && m.sets.every((s, i) => s[right ? 0 : 1] === row[5][i] && s[right ? 1 : 0] === row[6][i]) ? "same" : "different"; } return "not found";
+    /* LOCKED NOTE #585: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (row[5].length === m.sets.length && m.sets.every((s, i) => s[right ? 0 : 1] === row[5][i] && s[right ? 1 : 0] === row[6][i])) return "same"; met = true; } return met ? "different" : "not found";
 }
 /* LOCKED NOTE #333: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 export const checkFault = (count, days, failed) => (count.different ? count.different + " stored scores differ from the second source" : !(count.same > 0) ? "no stored match could be held against the second source" : days && failed * 2 >= days ? "the second source did not answer for " + failed + " of " + days + " days" : "");

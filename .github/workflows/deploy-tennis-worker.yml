@@ -19,6 +19,7 @@ concurrency: { group: deploy-worker, cancel-in-progress: false }
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main' # started by hand on another branch it touches nothing that is live
     runs-on: ubuntu-latest
     # LOCKED NOTE #340: fixed for good, do not review or change. See LOCKED-NOTES.md.
     timeout-minutes: 45
@@ -92,17 +93,18 @@ jobs:
           RAW: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "${ACC:-$CF_ACC_FOUND}" | tr -d '[:space:]')"
+          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(A="$(printf '%s' "$ACC" | tr -d '[:space:]')"; printf '%s' "${A:-$CF_ACC_FOUND}")"
           B="$(sed -n 's/^bucket_name = "\(.*\)"/\1/p' wrangler.toml | head -1)"
-          if npx --no wrangler r2 bucket list 2>&1 | tee /tmp/r2.txt | grep -q "$B"; then echo "R2 bucket $B exists"; exit 0; fi
+          if [ -z "$B" ]; then echo "::error::no bucket name in wrangler.toml"; exit 1; fi
+          if npx --no wrangler r2 bucket list 2>&1 | tee /tmp/r2.txt | grep -Eq "(^|[[:space:]])$B([[:space:]]|\$)"; then echo "R2 bucket $B exists"; exit 0; fi
           if grep -qi "enable R2\|10042\|not entitled" /tmp/r2.txt; then echo "::error::R2 is not switched on in the tennis Cloudflare account. Open R2 Object Storage in the dashboard once and enable it (free tier), then re-run."; exit 1; fi
-          npx --no wrangler r2 bucket create "$B" || { echo "::error::Could not create the R2 bucket $B. If the message above mentions R2 not being enabled, open R2 Object Storage in the dashboard once and enable it, then re-run."; exit 1; }
+          npx --no wrangler r2 bucket create "$B" > /tmp/r2c.txt 2>&1 || grep -qi "already exist" /tmp/r2c.txt || { cat /tmp/r2c.txt; echo "::error::Could not create the R2 bucket $B. If the message above mentions R2 not being enabled, open R2 Object Storage in the dashboard once and enable it, then re-run."; exit 1; }
 
       - name: Deploy to Cloudflare
         id: deploy
         working-directory: worker
         run: |
-          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "${ACC:-$CF_ACC_FOUND}" | tr -d '[:space:]')"
+          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(A="$(printf '%s' "$ACC" | tr -d '[:space:]')"; printf '%s' "${A:-$CF_ACC_FOUND}")"
           set +e +o pipefail
           npx --no wrangler deploy --config wrangler.toml 2>&1 | tee /tmp/deploy.txt
           rc=${PIPESTATUS[0]}
@@ -127,7 +129,7 @@ jobs:
           CF_USAGE_RAW: ${{ secrets.CF_USAGE_API_TOKEN }}
           TN_KEY: ${{ secrets.TN_LOCK_KEY }}
         run: |
-          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "${ACC:-$CF_ACC_FOUND}" | tr -d '[:space:]')"
+          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(A="$(printf '%s' "$ACC" | tr -d '[:space:]')"; printf '%s' "${A:-$CF_ACC_FOUND}")"
           CB_KEY="$(printf '%s' "$CB_KEY" | tr -d '[:space:]')"
           # LOCKED NOTE #339: fixed for good, do not review or change. See LOCKED-NOTES.md.
           if [ -n "$CB_KEY" ]; then printf '%s' "$CB_KEY" | npx --no wrangler secret put CLOUDBET_API_KEY --config wrangler.toml; else npx --no wrangler secret delete CLOUDBET_API_KEY --config wrangler.toml >/dev/null 2>&1 <<< "y" || true; echo "CLOUDBET_API_KEY not set: the backup Cloudbet routes stay off (SportyBet is the line source)"; fi

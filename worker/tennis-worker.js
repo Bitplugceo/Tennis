@@ -60,7 +60,8 @@ async function fixturesFor(env, dates) {
   const events = [], errors = [];
   results.forEach((r, i) => {
     if (!r.body || !Array.isArray(r.body.competitions)) { errors.push({ date: dates[i], error: r.error || "unexpected_shape", detail: r.detail || null }); return; }
-    r.body.competitions.forEach((c) => (c.events || []).forEach((e) => { if (e && e.id != null) events.push(Object.assign({}, e, { _comp: { key: c.key, name: c.name, category: c.category || null } })); }));
+    /* LOCKED NOTE #603: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    r.body.competitions.forEach((c) => (c && Array.isArray(c.events) ? c.events : []).forEach((e) => { if (e && e.id != null) events.push(Object.assign({}, e, { _comp: { key: c.key, name: c.name, category: c.category || null } })); }));
   });
   return { events, errors };
 }
@@ -78,10 +79,15 @@ function linesPayload(ev, swapped, quote) {
   };
 }
 
+/* a day that exists */
+/* LOCKED NOTE #545: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+const realDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d)) && new Date(Date.parse(d)).toISOString().slice(0, 10) === d;
 async function matchRoute(url, env) {
   const home = String(url.searchParams.get("home") || "").trim(), away = String(url.searchParams.get("away") || "").trim();
   const start = Number(url.searchParams.get("start") || NaN);
+  /* LOCKED NOTE #546: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   if (!home || !away) return json({ ok: false, error: "home_and_away_required" }, 400);
+  if (Number.isFinite(start) && !(Math.abs(start) < 8e15)) return json({ ok: false, error: "bad_start" }, 400);
   const base = Number.isFinite(start) ? start : Date.now();
   const dates = [...new Set([utcDate(base - 864e5), utcDate(base), utcDate(base + 864e5)])];
   const fx = await fixturesFor(env, dates);
@@ -99,6 +105,7 @@ async function matchRoute(url, env) {
 
 async function eventRoute(url, env) {
   const id = String(url.searchParams.get("id") || ""); if (!/^\d{1,14}$/.test(id)) return json({ ok: false, error: "bad_id" }, 400);
+  if (!url.searchParams.get("home") !== !url.searchParams.get("away")) return json({ ok: false, error: "home_and_away_required" }, 400); /* with one name nobody can say which way round the lines stand */
   const ev = await cbGet(env, "/events/" + id, FRESH.event);
   if (ev.error) return json({ ok: false, error: ev.error, detail: ev.detail || null }, ev.error === "missing_cloudbet_key" ? 503 : 502);
   const home = url.searchParams.get("home"), away = url.searchParams.get("away");
@@ -108,22 +115,24 @@ async function eventRoute(url, env) {
 }
 
 async function fixturesRoute(url, env) {
-  const d = String(url.searchParams.get("date") || utcDate(Date.now())); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return json({ ok: false, error: "bad_date" }, 400);
+  const d = String(url.searchParams.get("date") || utcDate(Date.now())); if (!realDay(d)) return json({ ok: false, error: "bad_date" }, 400);
   const fx = await fixturesFor(env, [d]);
   return json({ ok: !fx.errors.length || fx.events.length > 0, date: d, count: fx.events.length, errors: fx.errors, events: fx.events.map((e) => ({ cloudbetId: String(e.id), home: e.home && e.home.name, away: e.away && e.away.name, startTime: e.startTime || e.cutoffTime || null, status: e.status, competition: e._comp })) });
 }
 
 async function keysRoute(url, env) {
   const d = String(url.searchParams.get("date") || utcDate(Date.now())); const limit = Math.min(25, Math.max(1, Number(url.searchParams.get("limit")) || 12));
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return json({ ok: false, error: "bad_date" }, 400);
+  if (!realDay(d)) return json({ ok: false, error: "bad_date" }, 400);
   const fx = await fixturesFor(env, [d]);
   const ids = fx.events.filter((e) => !/\//.test(String(e.home && e.home.name) + String(e.away && e.away.name))).slice(0, limit).map((e) => e.id);
   const keys = {};
   for (const id of ids) {
-    const ev = await cbGet(env, "/events/" + id, FRESH.event); if (!ev.body) continue;
+    /* LOCKED NOTE #604: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const ev = await cbGet(env, "/events/" + encodeURIComponent(id), FRESH.event); if (!ev.body) continue;
     const m = mapEvent(ev.body);
     m.lines.forEach((l) => { const k = l.cbKey; keys[k] = keys[k] || { classifiedAs: {}, events: 0, exampleSub: l.sub, verified: l.verified }; keys[k].classifiedAs[l.tnKey] = (keys[k].classifiedAs[l.tnKey] || 0) + 1; });
-    Object.keys(m.unclassified).forEach((k) => { keys[k] = keys[k] || { classifiedAs: {}, events: 0, unclassified: m.unclassified[k] }; });
+    /* LOCKED NOTE #544: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    Object.keys(m.unclassified).forEach((k) => { if (!keys[k]) keys[k] = { classifiedAs: {}, events: 0 }; if (!keys[k].unclassified) keys[k].unclassified = m.unclassified[k]; });
     Object.keys(ev.body.markets || {}).forEach((k) => { if (keys[k]) keys[k].events++; });
   }
   return json({ ok: !fx.errors.length || fx.events.length > 0, build: BUILD, date: d, eventsChecked: ids.length, errors: fx.errors, keys, note: "Check each classification by hand on cloudbet.com, then add verified pairs to VERIFIED_KEYS in worker/cloudbet-map.js." });

@@ -14,7 +14,8 @@ async function main() {
   const base = (process.env.GITHUB_API_URL || "https://api.github.com") + "/repos/" + process.env.GITHUB_REPOSITORY + "/actions/workflows/", names = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(JOBS).filter((n) => n !== "clock.yml"); let bad = 0;
   const call = (url, opt) => fetch(base + url, Object.assign({ signal: AbortSignal.timeout(30000) }, opt, { headers: { Authorization: "Bearer " + process.env.GH_TOKEN, Accept: "application/vnd.github+json" } }));
   for (const n of names) try {
-    const r = await call(n + "/runs?per_page=30"); if (!r.ok) throw new Error("GitHub answered " + r.status); const runs = (await r.json()).workflow_runs || [];
+    /* LOCKED NOTE #576: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const r = await call(n + "/runs?per_page=100"); if (!r.ok) throw new Error("GitHub answered " + r.status); const runs = (await r.json()).workflow_runs || [];
     if (!late(JOBS[n], runs, Date.now())) { console.log(n + ": on time"); continue; }
     const s = await call(n + "/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: JOBS[n].inputs || {} }) }); if (!s.ok) throw new Error("GitHub answered " + s.status + " to the start"); console.log(n + ": was late, started");
   } catch (e) { bad++; console.log("::warning::" + n + " could not be checked or started: " + ((e && e.message) || e)); }

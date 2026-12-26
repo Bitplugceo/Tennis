@@ -751,10 +751,10 @@
   "n": 68,
   "title": "Whole-number lines in the learners",
   "was": "The pick is played half a point better than a whole-number line, but the learners graded the whole number, so a win counted as a push.",
-  "now": "The learners grade the line that is played.",
+  "now": "The learners grade the line that is played. (Since 26 Dec 2026 the check also holds what the function does, issue 590.)",
   "file": "worker/backend.js",
   "has": [
-   "export function playedLine(side, line)"
+   "export function playedLine(side, line) { const n = Number(line); return line !== null && line !== undefined && line !== \"\" && typeo"
   ]
  },
  {
@@ -1813,10 +1813,10 @@
   "n": 170,
   "title": "Audit issue 132: Malformed learner canary crashes training finish; invalid appliedAt counts pre-promotion events as fresh",
   "was": "One malformed learner canary crashes the training finish; invalid appliedAt counts pre-promotion events as fresh (basketball audit issue 132, present in tennis).",
-  "now": "Fixed in tennis (Phase 5, local commit b21035a): No canaries; equivalent is the min-edge rollback check in 'worker/edge-learn.js' 'tuneEdge()'. Proof with real module: stored 'changedAt:\"junk\"' → \"checking the last change (0/20 plays)\" forever, never tunes. Rollback check now requires a finite positive numeric 'changedAt' (and object 'prev'); same rows then tune normally.",
+  "now": "Fixed in tennis (Phase 5, local commit b21035a): No canaries; equivalent is the min-edge rollback check in 'worker/edge-learn.js' 'tuneEdge()'. Proof with real module: stored 'changedAt:\"junk\"' → \"checking the last change (0/20 plays)\" forever, never tunes. Rollback check now requires a finite positive numeric 'changedAt' (and object 'prev'); same rows then tune normally. (Since 26 Dec 2026 the number must also be one that can be learnt, issue 573.)",
   "file": "worker/edge-learn.js",
   "has": [
-   "Number.isFinite(prev.prev) && Number(prev.changedAt) > 0 && !prev.rolledBack"
+   "within(prev.prev) && Number(prev.changedAt) > 0 && !prev.rolledBack"
   ]
  },
  {
@@ -2284,10 +2284,10 @@
   "n": 214,
   "title": "Audit issue 273: The settings report prints one way of counting under the name of another",
   "was": "The settings report prints one way of counting under the name of another. Proven: WAYS[6]='ratings + best settings', WAYS[7]=league's own weights, but prove() took index 7 under that name; changed to 6 (issue itself names tennis)",
-  "now": "Fixed in tennis (Phase 5, local commit b21035a): Proven: WAYS[6]='ratings + best settings', WAYS[7]=league's own weights, but prove() took index 7 under that name; changed to 6 (issue itself names tennis)",
+  "now": "Fixed in tennis (Phase 5, local commit b21035a): Proven: WAYS[6]='ratings + best settings', WAYS[7]=league's own weights, but prove() took index 7 under that name; changed to 6 (issue itself names tennis) (Since 26 Dec 2026 a number exactly on the line is no bet, issue 585.)",
   "file": "tools/settings-core.mjs",
   "has": [
-   "for (const [name, i] of [[\"the app today\", 0], [\"ratings\", 2], [\"ratings + best settings\", 6]]) { const d = v[i] + more - line, side = d > 0 ? 1 : -1, won = (z"
+   "for (const [name, i] of [[\"the app today\", 0], [\"ratings\", 2], [\"ratings + best settings\", 6]]) { const d = v[i] + more - line; if (!d) continue; /* on the line itself there is no side */ const side = d > 0 ? 1 : -1, won = (z"
   ],
   "test": "tests/phase5-locked-behaviour.test.mjs"
  },
@@ -2523,10 +2523,10 @@
   "n": 235,
   "title": "The backtest of every setting stands in all five engines",
   "was": "Baseball had no test of its settings on past seasons; the other four had one.",
-  "now": "Baseball has it too, started by hand (Backtest, settings); it only reads. It judges the whole game and the first five innings. The run line is no line for the margin there, because it is always one and a half with uneven prices, so the margin is judged without a line. Older notes that say that baseball has no such test are out of date. Football has no formula yet.",
+  "now": "Baseball has it too, started by hand (Backtest, settings); it only reads. It judges the whole game and the first five innings. The run line is no line for the margin there, because it is always one and a half with uneven prices, so the margin is judged without a line. Older notes that say that baseball has no such test are out of date. Football has no formula yet. (Since 26 Dec 2026 the check also holds what the function does, issue 590.)",
   "file": "tools/settings-job.mjs",
   "has": [
-   "export function bring(rows, tours, wanted) {"
+   "export function bring(rows, tours, wanted) {\n  const all = prepare(rows, tours), now = new Map(), old = new Map(), by = new Map(wanted.ma"
   ]
  },
  {
@@ -5259,10 +5259,10 @@
   "n": 483,
   "title": "Audit issue 2438: a learnt edge of a league without matches",
   "was": "A learnt minimum edge stays for ever, also when the league had no game for 120 days.",
-  "now": "It is kept for when they come back, but it does not play until then. In American football and baseball the few leagues rest every summer or winter and keep what they learned: note on issue 145 there.",
+  "now": "It is kept for when they come back, but it does not play until then. In American football and baseball the few leagues rest every summer or winter and keep what they learned: note on issue 145 there. (Since 26 Dec 2026 it needs as many matches as it took to learn it, as in American football and baseball, issue 475.)",
   "file": "worker/edge-learn.js",
   "has": [
-   "Number(s.n) > 0 && s.v >= R0.lo"
+   "Number(s.n) >= R0.minRows && s.v >= R0.lo"
   ],
   "test": "tests/list-fixes.test.mjs"
  },
@@ -5461,6 +5461,1426 @@
   "file": "worker/lines.js",
   "has": [
    "why: \"another_run\" }"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 502,
+  "title": "Audit issue 376: numbers and empty log rows in the league trust page",
+  "was": "Numbers from your own server are put in the page without a check.",
+  "now": "Numbers are read as numbers and an empty row is left out. See American football 292 and baseball 333.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "(Array.isArray(T.log) ? T.log : []).filter((e) => e && typeof e === \"object\").slice(0, 20)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 503,
+  "title": "Audit issue 375: a saved prediction without a time or without rows",
+  "was": "A saved prediction without a time would never grow old. The engine always writes the time.",
+  "now": "It is not taken. American football and baseball have it under 298.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "!(Number(x.at) > 0 && Number(x.at) <= now + 3600e3)) return; x.r = x.r.filter("
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 504,
+  "title": "Audit issue 312: the hidden box of a copy that failed",
+  "was": "After a failed copy an invisible box stays in the page.",
+  "now": "It always goes from the page. Football has no such copy.",
+  "file": "index.html",
+  "has": [
+   "} catch (_c) {} finally { ta.remove(); }"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 505,
+  "title": "Audit issue 316: a lock note on an input block that can not be read",
+  "was": "A wrongly written lock mark would not be noticed. All 32 real ones are written well.",
+  "now": "The check says so and fails, and it is never saved as in order.",
+  "file": "tools/lock-inputs.mjs",
+  "has": [
+   "nothing is saved\"); process.exit(1); }"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 506,
+  "title": "Audit issue 329: thickness of letters in the tracker that never counted",
+  "was": "Some columns of the tracked picks were meant to be bolder than they are. Only the look.",
+  "now": "The lines are gone; the look is the same.",
+  "file": "index.html",
+  "has": [
+   "#trackedPicksTable td:nth-child(3) {"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 507,
+  "title": "Audit issue 335: a time that is not there",
+  "was": "A missing time would be shown as 1 January 1970.",
+  "now": "It reads \"time not known\", not 1 January 1970. The other engines have no such function.",
+  "file": "index.html",
+  "has": [
+   "function fmtDT(ms) { const d = new Date(ms == null || ms === \"\" ? NaN : Number(ms));"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 508,
+  "title": "Audit issue 341: words of the server in the notifications card",
+  "was": "An error message of your own server is put in the page without a check.",
+  "now": "They go in as text.",
+  "file": "index.html",
+  "has": [
+   "(push.err ? \" — \" + txt(push.err) : \"\")"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 509,
+  "title": "Audit issue 417: a broken notifications setting",
+  "was": "If the saved notification settings had a wrong form, changes would not be kept. The engine never writes that form.",
+  "now": "What is missing or broken is read as on.",
+  "file": "index.html",
+  "has": [
+   "o && typeof o === \"object\" && !Array.isArray(o) ? o : {}); }"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 510,
+  "title": "Audit issue 420: two sign-ups for notifications at the same time",
+  "was": "Open and close the notification panel quickly and a test message can come twice.",
+  "now": "One goes after the other, and a second test waits for the first.",
+  "file": "index.html",
+  "has": [
+   "  function ensurePush(force) { if (atWork && !force) return atWork;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 511,
+  "title": "Audit issue 416: a broken saved place of the refresh button",
+  "was": "If the saved place of the Refresh button were broken, the older saved place is not tried.",
+  "now": "The older saved place is then used.",
+  "file": "index.html",
+  "has": [
+   "[KEY, OLDKEY].forEach(function (k) { if (o && typeof o === \"object\") return;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 512,
+  "title": "Audit issue 344: two copies of the lock script",
+  "was": "One pointer to a locked note is missing in the page's copy of the lock. The lock itself is the same.",
+  "now": "A test compares them on every change. Basketball has its own lock and football builds its page from the one file.",
+  "file": "tools/engine-lock.client.js",
+  "has": [
+   "/lock/v1/unlock"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 513,
+  "title": "Audit issue 354: the turning wheel",
+  "was": "The loading circle is 10 by 8 and wobbles a little. Only the look.",
+  "now": "It is a circle.",
+  "file": "index.html",
+  "has": [
+   "height: 10px;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 514,
+  "title": "Audit issue 355: a broken league trust file",
+  "was": "If the server sent the league records in a wrong form, a paused league would play. The server never sends that form.",
+  "now": "It is no answer; before it was read as \"nothing is paused\". The other engines count the trust on the phone or on their server only.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "const real = v && v.leagues && typeof v.leagues === \"object\" && !Array.isArray(v.leagues);"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 515,
+  "title": "Audit issue 356: the games share in matches over best of five",
+  "was": "For best-of-5 matches one step uses the best-of-3 table. Calculated: the difference is 0.0003 to 0.0025, far too small to change a pick.",
+  "now": "The formula stays; the page says why: it moves a chance by 0.0003 to 0.0025. Only tennis has it.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "const tnV2Strength = (win, cal, wf) => TNFormula.strength("
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 516,
+  "title": "Audit issue 359: sections that could be locked",
+  "was": "Old code to lock a section of the page. Nothing ever locks one.",
+  "now": "That part never worked here and is gone. Basketball and ice hockey really lock their sections.",
+  "file": "index.html",
+  "gone": [
+   "function updateSectionLocks(",
+   ".section.locked .section-body"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 517,
+  "title": "Audit issue 363: empty blocks in the look of the tracker",
+  "was": "Style rules that are written twice. No effect.",
+  "now": "They are gone. Only tennis had them.",
+  "file": "index.html",
+  "gone": [
+   "@media (max-width: 480px) {\n}"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 518,
+  "title": "Audit issue 372: an honest chance that is no number",
+  "was": "A wrong word in the ratings file would give \"chance NaN\". The server only writes numbers there.",
+  "now": "The first chance stays. American football and baseball give NO PLAY then (287, 322); basketball and football have no such step.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "if (h1 === null || !Number.isFinite(h1)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 519,
+  "title": "Audit issue 380: the colour of the main button in the learning page",
+  "was": "On the Learning page the small info buttons have the colour that the big button should have. Only the look.",
+  "now": "The main button has it, the small info button has not. The other engines have no info buttons there.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   ".bbom .hero button:not(.alt):not(.bbom-info-btn){"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 520,
+  "title": "Audit issue 381: the words of the learning page",
+  "was": "Some texts on the Learning page say less than what the engine does.",
+  "now": "They say which model is live and count only matches that can still get a result as waiting. Only tennis has this page.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "now - x.start <= 7 * 864e5).length"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 521,
+  "title": "Audit issue 384: a list where a map belongs in the saved Auto Parlay",
+  "was": "If a saved list had a wrong form, its entries would be lost. The engine never saves that form.",
+  "now": "It is made new. Football has no Auto Parlay with these parts.",
+  "file": "index.html",
+  "has": [
+   "if (!s.run.info || typeof s.run.info !== \"object\" || Array.isArray(s.run.info)) s.run.info = {};"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 522,
+  "title": "Audit issue 385: whether an Auto Parlay run is at work",
+  "was": "Leftover code that nothing uses.",
+  "now": "The run says it itself, so the page never loads itself anew in the middle of it. Football has no Auto Parlay with these parts.",
+  "file": "index.html",
+  "has": [
+   "root.__apRunning = function () { return !!ctx.running; };"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 523,
+  "title": "Audit issue 386: the level of a league that is not registered",
+  "was": "The rank \"0\" for simulated leagues can never be given. Those leagues are not let in at all.",
+  "now": "It is 0, not 1. Ice hockey has its own fixed rule for this; the other engines show no such level.",
+  "file": "index.html",
+  "has": [
+   "if (!l) return 0;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 524,
+  "title": "Audit issue 387: Auto Parlay with a keyboard",
+  "was": "The small Auto Parlay pill can not be used with a keyboard. On a phone it works.",
+  "now": "The pill can be reached and opened, and the buttons for more and less have names. Football has no Auto Parlay with these parts.",
+  "file": "index.html",
+  "has": [
+   "id=\"apLegsMinus\" aria-label=\"One leg less\">"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 525,
+  "title": "Audit issue 393: the mode is changed three times under one game",
+  "was": "Tap Hard/Normal three times during one prediction and that match ends as \"Skipped\".",
+  "now": "The game waits for its next turn and is not marked as failed. Football has no Auto Parlay with these parts.",
+  "file": "index.html",
+  "has": [
+   "return \"again\";"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 526,
+  "title": "Audit issue 396: whether the slip has changed",
+  "was": "When a pick's chance or grade changes during the check of a slip, this is not seen as a change. The bet itself is watched well.",
+  "now": "Market, side, grade, chance, reach and projection count too. Football has no Auto Parlay with these parts.",
+  "file": "index.html",
+  "has": [
+   "b.win == null ? \"\" : Number(b.win).toFixed(4)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 527,
+  "title": "Audit issue 398: a saved booking code",
+  "was": "A broken saved booking code would be kept as it is. The engine never writes one.",
+  "now": "It is built anew from its own fields only. American football and baseball did so already; football books one game and keeps no list.",
+  "file": "index.html",
+  "has": [
+   "return { code: c.code, ts: Number.isFinite(Number(c.ts)) ? Number(c.ts) : 0"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 528,
+  "title": "Audit issue 399: a used game with a time in the future",
+  "was": "If the phone's clock was once wrong into the future, a game stays out of the random picks for too long.",
+  "now": "It is forgotten. Football has no Auto Parlay with these parts.",
+  "file": "index.html",
+  "has": [
+   "v <= nowMs + 36e5 && nowMs - v <= 4 *"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 529,
+  "title": "Audit issue 404: the booking button while a booking runs",
+  "was": "Turn the phone during a booking and the Book button looks usable again. A second booking does not start.",
+  "now": "It stays off when the slip is drawn anew. Football has no Auto Parlay with these parts.",
+  "file": "index.html",
+  "has": [
+   "if (bk && ctx.bookBusy && !bk.disabled) {"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 530,
+  "title": "Audit issue 405: random codes when too few games are left",
+  "was": "The hint says \"picks 8\" also when only 1 game is left. It does say how many are used.",
+  "now": "It says how many are left. Football has no Auto Parlay with these parts.",
+  "file": "index.html",
+  "has": [
+   "(free < n ? \" Only \" + free + \" left to pick from.\" : \"\")"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 531,
+  "title": "Audit issue 406: long lists that are kept with a booking code",
+  "was": "Only the first 50 left-out games are kept with a code.",
+  "now": "Fifty names are kept and the rest is counted. Football has no Auto Parlay with these parts.",
+  "file": "index.html",
+  "has": [
+   "function bkCut(a) { return !Array.isArray(a) ? []"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 532,
+  "title": "Audit issue 407: two quick taps on copy",
+  "was": "Tap Copy twice quickly and the word \"Copied\" goes away too early.",
+  "now": "The words stay for the full time after the last tap. Football has no Auto Parlay with these parts.",
+  "file": "index.html",
+  "has": [
+   "clearTimeout(cp._back); cp._back = setTimeout("
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 533,
+  "title": "Audit issue 423: the league filter of the results when it is on",
+  "was": "The filter button in Results looks the same whether a filter is on or off.",
+  "now": "It glows; there is still no box around it.",
+  "file": "index.html",
+  "has": [
+   ".rv-tag.on{border:0;background:none;filter:drop-shadow("
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 534,
+  "title": "Audit issue 424: leftovers in the results view",
+  "was": "Leftover styles and one leftover line for the removed \"total sets\" market.",
+  "now": "They are gone.",
+  "file": "index.html",
+  "gone": [
+   "#rvOverlay .rv-chips{"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 535,
+  "title": "Audit issue 425: the results view every ten seconds",
+  "was": "Results is drawn again every 10 seconds. Only somebody with a keyboard notices.",
+  "now": "It is drawn anew only when something changed, and the button in use stays in use.",
+  "file": "index.html",
+  "has": [
+   "if (el.__h === h) return;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 536,
+  "title": "Audit issue 426: a keyboard in the results view",
+  "was": "The Results window is not perfect for keyboard and screen reader users.",
+  "now": "It begins at the close button and goes back to where it was.",
+  "file": "index.html",
+  "has": [
+   "var x = ov.querySelector(\"[data-rv=close]\"); if (x) x.focus({ preventScroll: true });"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 537,
+  "title": "Audit issue 430: the watch of the learning when the server says no",
+  "was": "If the server keeps refusing, a page says \"is being read, open again in a moment\" for ever.",
+  "now": "It says \"could not be read\" with the reason. Football has no such watch.",
+  "file": "shared/brain-watch.js",
+  "has": [
+   "st.error ? \"could not be read"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 538,
+  "title": "Audit issue 438: a prediction without a time on the server",
+  "was": "A learning row without a time could replace a newer one. The page always sends the time.",
+  "now": "It never takes the place of one with a time. The other engines refuse a row without a time or write the time on the server.",
+  "file": "worker/backend.js",
+  "has": [
+   "if (!(Number(clean.at) > 0)) clean.at = 0;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 539,
+  "title": "Audit issue 441: a trust or learning file that can not be read",
+  "was": "If the file with the league records were damaged, all leagues would count as new. Files are written whole, so it has not happened.",
+  "now": "It is left as it is and the round fails loudly; a pause is not forgotten. Ice hockey and basketball have no such file on the server; football keeps its trust with the results.",
+  "file": "worker/backend.js",
+  "has": [
+   "if (kept.unreadable) throw new Error(\"store_corrupt:\" + TRUST_KEY);"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 540,
+  "title": "Audit issue 444: what the unlock is signed with",
+  "was": "If the server were set up without its storage, PIN tries would not be limited. It is always set up with it.",
+  "now": "A random secret in the store of the engine, never the PIN alone. Each phone enters the PIN once again. Ice hockey and basketball did so already.",
+  "file": "worker/engine-lock.js",
+  "has": [
+   "if (keyStore && !st) return null;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 541,
+  "title": "Audit issue 445: a saved result with a broken set",
+  "was": "A broken set in a saved result would stop the league records. The engine only saves whole sets.",
+  "now": "It is left out and the learning goes on. Only tennis has sets.",
+  "file": "worker/backend.js",
+  "has": [
+   "if (sets.some((x) => !x.every((y) => Number.isInteger(y) && y >= 0) || x[0] === x[1])) return null;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 542,
+  "title": "Audit issue 451: the count of server requests at midnight",
+  "was": "The use of the server shown just after midnight can be of the day before, for 5 minutes at most.",
+  "now": "The count of yesterday is not shown for today.",
+  "file": "worker/usage.js",
+  "has": [
+   "if (h.day === new Date().toISOString().slice(0, 10)) return"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 543,
+  "title": "Audit issue 452: an answer about the requests that is no count",
+  "was": "A broken answer about the server's use counts as \"0 used\".",
+  "now": "It is told as not readable, not as 0.",
+  "file": "worker/usage.js",
+  "has": [
+   "|| !Array.isArray(list) || list.some((x) =>"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 544,
+  "title": "Audit issue 454: a tour name that is known and unknown at once",
+  "was": "A page only for checking leaves out half of some market names.",
+  "now": "Both are shown. Only tennis has this page.",
+  "file": "worker/tennis-worker.js",
+  "has": [
+   "if (!keys[k].unclassified) keys[k].unclassified = m.unclassified[k];"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 545,
+  "title": "Audit issue 455: a day or a start that does not exist",
+  "was": "A date that does not exist gives a server error and not a clear message. The page never asks that.",
+  "now": "It is refused. The other engines get no day from outside at this place.",
+  "file": "worker/tennis-worker.js",
+  "has": [
+   "!isNaN(Date.parse(d)) && new Date(Date.parse(d)).toISOString().slice(0, 10) === d;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 546,
+  "title": "Audit issue 456: one match asked with one name",
+  "was": "When only one player name is sent, the sides are not checked. The page always sends both.",
+  "now": "It is refused: nobody can say which way round the lines stand. Only tennis turns the lines round by the names.",
+  "file": "worker/tennis-worker.js",
+  "has": [
+   "error: \"home_and_away_required\""
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 547,
+  "title": "Audit issue 457: a booking code that is no text",
+  "was": "An empty booking code would count as a good one. SportyBet does not send that.",
+  "now": "It is no booking.",
+  "file": "worker/sporty.js",
+  "has": [
+   "typeof data.data.shareCode === \"string\" && data.data.shareCode.trim()) return"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 548,
+  "title": "Audit issue 463: files that must never go into the public repository",
+  "was": "The list of files that must never be uploaded is short. Nothing wrong is uploaded today.",
+  "now": "The list names them.",
+  "file": ".gitignore",
+  "has": [
+   ".dev.vars*"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 549,
+  "title": "Audit issue 465: two saves of one match in one parcel",
+  "was": "If two copies of a match came in one batch, the older could win. The page sends each match once.",
+  "now": "The newer one stays. The other engines have no such parcels.",
+  "file": "worker/backend.js",
+  "has": [
+   "known[s.id] = { at: Number(s.at), start: Number(s.start) };"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 550,
+  "title": "Audit issue 466: numbers written as text in a saved match",
+  "was": "An empty rating would be read as 0. The daily job never sends one.",
+  "now": "They are refused. Only tennis keeps these numbers.",
+  "file": "worker/backend.js",
+  "has": [
+   "v.length === 2 && v.every((x) => Number.isFinite(x));"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 551,
+  "title": "Audit issue 467: a path with dots",
+  "was": "The door to Sportradar lets \"..\" through. It can only reach the same public source.",
+  "now": "It is refused. In ice hockey and basketball this stands in a locked block; the other engines have no such path.",
+  "file": "worker/backend.js",
+  "has": [
+   "|| /(^|\\/)\\.+(\\/|$)/.test(path)) return"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 552,
+  "title": "Audit issue 468: a watched match whose names were put right",
+  "was": "The list of matches to watch keeps an old player name when the source corrects it. It is used only to ask for results.",
+  "now": "The new names count. The other engines watch by number only.",
+  "file": "worker/backend.js",
+  "has": [
+   "const w = watch[c.id]; w.t = c.t;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 553,
+  "title": "Audit issue 470: markets that were taken out, in old saved rows",
+  "was": "Old price fields could stay in saved rows. The page does not send them any more.",
+  "now": "They go from every part of the row. Only tennis took markets out of rows of this kind.",
+  "file": "worker/backend.js",
+  "has": [
+   "r.fin.r = r.fin.r.filter(keep).map(dropPrices);"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 554,
+  "title": "Audit issue 474: a chance that is not there in the learning of the edge",
+  "was": "The part that learns the smallest edge would read an empty number as 0. The page always sends the numbers.",
+  "now": "It is left out, not read as 0. American football and baseball did so already; the others learn in another way.",
+  "file": "worker/edge-learn.js",
+  "has": [
+   "if (!(s1 >= 0) || !(push >= 0 && push < 1) || s1 + push > 1 + 1e-6) return;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 555,
+  "title": "Audit issue 475: a learnt minimum whose games are gone",
+  "was": "A learnt smallest edge of a league that is not played any more stays in the file for ever. Nothing is predicted there.",
+  "now": "It plays only with as many games as it takes to learn it, and is forgotten when its last game is over the window. The other engines learn in another way.",
+  "file": "worker/edge-learn.js",
+  "has": [
+   "/* its last game is over the window: forgotten */"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 556,
+  "title": "Audit issue 476: a bad change when there are few games",
+  "was": "A bad learnt change is only taken back while the league still has 120 matches in the window. In a shrinking league it could stay.",
+  "now": "It is taken back also then. The other engines learn in another way.",
+  "file": "worker/edge-learn.js",
+  "has": [
+   "/* the last change was looked at first: a bad one is taken back also when there are too few games to learn anew */\n  if (n < R.minRows) return"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 557,
+  "title": "Audit issue 477: the chance shown for a change that always loses",
+  "was": "A sum used to judge a change gives 0.5 where it should give 1. Both mean \"not proven\", so nothing changes.",
+  "now": "It is 1, not one half. Basketball and ice hockey did so already.",
+  "file": "worker/edge-learn.js",
+  "has": [
+   "z = se > 0 ? m / se : m > 0 ? Infinity : m < 0 ? -Infinity : 0"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 558,
+  "title": "Audit issue 479: a league with a name that the language itself uses",
+  "was": "A league with the name \"__proto__\" would get lost. No such league exists.",
+  "now": "It is kept like any other. The others did so already.",
+  "file": "worker/edge-learn.js",
+  "has": [
+   "const out = Object.create(null);"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 559,
+  "title": "Audit issue 483: a new secret for the unlock",
+  "was": "If the lock key were ever made anew, some phones would be asked for the PIN on and off.",
+  "now": "Every copy of the server takes it within a minute. Basketball gets its secret with each new server.",
+  "file": "worker/engine-lock.js",
+  "has": [
+   "if (!storedKey || Date.now() - storedAt < 60e3) return false;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 560,
+  "title": "Audit issue 484: a page of lines that was cut off",
+  "was": "A half-read piece of bookmaker lines would be saved as if it were good.",
+  "now": "It is not stored and counts as a failed read. Basketball records lines in another way.",
+  "file": "worker/lines.js",
+  "has": [
+   "const whole = (t) => t[0] === \"{\" && t.trimEnd().endsWith(\"}\");"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 561,
+  "title": "Audit issue 485: broken notes of the line recorder",
+  "was": "If the recorder's own file had a wrong form it would stop every time.",
+  "now": "They are begun anew. Basketball records lines in another way.",
+  "file": "worker/lines.js",
+  "has": [
+   "st.cb && typeof st.cb === \"object\" && !Array.isArray(st.cb) ? st.cb : null"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 562,
+  "title": "Audit issue 489: a phone whose clock is ahead",
+  "was": "A phone whose clock is a year ahead could make the engine throw away its league records for a while.",
+  "now": "Its records do not name the formula that plays. The other engines take the time from the server.",
+  "file": "worker/backend.js",
+  "has": [
+   "recs = (recs || []).filter((r) => r && !(Number(r.at) > Date.now() + 36e5));"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 563,
+  "title": "Audit issue 490: an empty line in the learner",
+  "was": "An empty line would be read as 0. The engine never saves an empty line.",
+  "now": "It is no line and is not graded. The other engines have no such step.",
+  "file": "worker/backend.js",
+  "has": [
+   "line !== undefined && line !== \"\" && typeof line !== \"boolean\" && Number.isInteger(n)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 564,
+  "title": "Audit issue 492: the days that the ratings are made of",
+  "was": "\"The last 120 days\" are really the last 120 files. There is a file for every day.",
+  "now": "They are the last days, not the last files. Only tennis makes its ratings this way.",
+  "file": "worker/backend.js",
+  "has": [
+   ".filter((k) => k.slice(-15, -5) > firstDay);"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 565,
+  "title": "Audit issue 493: games outside the window in the learning of the edge",
+  "was": "The learning of the smallest edge does not look at the date itself. The rows are already limited to 120 days when read.",
+  "now": "They do not count. American football and baseball read by day.",
+  "file": "worker/backend.js",
+  "has": [
+   "edgeRowsOfLedger(recs).filter((r) => r.t <= now && r.t >= now - EDGE_RULES.windowDays * DAY)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 566,
+  "title": "Audit issue 494: the count of stored records",
+  "was": "A counter in an answer can be one too low. The data are right.",
+  "now": "Each record that was taken counts once. The other engines count each row.",
+  "file": "worker/backend.js",
+  "has": [
+   "an older double does not take the newer one out of the count"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 567,
+  "title": "Audit issue 495: the count of changes in the log",
+  "was": "A counter in the log can be wrong when the list of changes is full.",
+  "now": "It is the changes of this run. The other engines learn in another way.",
+  "file": "worker/backend.js",
+  "has": [
+   "changes: next.changelog.filter((x) => x.at === now).length };"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 568,
+  "title": "Audit issue 498: a last set of 13-12 over best of three",
+  "was": "A third set without a tiebreak (12:10) would be read as a match tiebreak. No tournament plays that any more.",
+  "now": "It is a set of games. A last set won with ten or more by two is still read as a match tie-break: the score alone can not tell. Only tennis has sets.",
+  "file": "worker/results.js",
+  "has": [
+   "(w >= 10 && w - l >= 2 || (w === 1 && l === 0))"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 569,
+  "title": "Audit issue 499: a match that was given up with an impossible set before the last one",
+  "was": "For a match given up, an impossible set score would still be used. The source does not send that.",
+  "now": "The score is not trusted and the pick is void. Only tennis has sets.",
+  "file": "worker/results.js",
+  "has": [
+   "sound = S.every((x, i) => i === S.length - 1 || done(x));"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 570,
+  "title": "Audit issue 500: names with letters like ø, æ, ß and ł",
+  "was": "Letters as ø, ł and ß split a name in two (Møller and Moller). Both sources mostly write plain letters.",
+  "now": "They are read as o, ae, ss and l, so both ways of writing meet. American football and baseball have American team names only; football matches by number.",
+  "file": "worker/results.js",
+  "has": [
+   "\"ł\": \"l\", \"đ\": \"d\", \"ð\": \"d\", \"þ\": \"th\""
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 571,
+  "title": "Audit issue 504: the first day of a backtest when one part had nothing to judge",
+  "was": "A date in a report can say 1970 when one part had no matches.",
+  "now": "It is the real first day. The other engines did so already.",
+  "file": "tools/backtest-job.mjs",
+  "has": [
+   "if (r.judged) { first = Math.min(first, r.first); last = Math.max(last, r.last); }"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 572,
+  "title": "Audit issue 506: who gave up when the sets are level",
+  "was": "For a match given up at 0:0 the wrong player may be marked as tired. It is only a test, not in use.",
+  "now": "Nobody is named. Only tennis has this.",
+  "file": "tools/body-core.mjs",
+  "has": [
+   "lost = m.retired && m.sa !== m.sb ?"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 573,
+  "title": "Audit issue 508: the check with mixed-up results",
+  "was": "The mixing for the control fails at exactly 7,919 matches (or twice that). Practically never.",
+  "now": "It mixes all of them, whatever their number. Baseball and football mix in another way.",
+  "file": "tools/body-core.mjs",
+  "has": [
+   "while (n > 1 && gcd(k, n) !== 1) k++; return k; };"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 574,
+  "title": "Audit issue 510: a shared file that would end the script of the page",
+  "was": "The build tool does not check shared files for one kind of dangerous text. None has it.",
+  "now": "It is refused. Football makes such a text harmless itself.",
+  "file": "tools/build.js",
+  "has": [
+   "if (/<\\/script/i.test(text)) throw new Error(from"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 575,
+  "title": "Audit issue 511: an answer about the use of Cloudflare without an account",
+  "was": "The usage report stops with a raw error when Cloudflare sends an empty answer.",
+  "now": "It is read as not readable, without a crash. The other engines did so already.",
+  "file": "tools/cf-usage.py",
+  "has": [
+   "if r.get(\"errors\") or not acc or not isinstance("
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 576,
+  "title": "Audit issue 512: a daily job behind many runs by hand",
+  "was": "The clock looks at the last 30 runs only. You would have to start 30 runs by hand on one day.",
+  "now": "The clock looks at the last hundred runs.",
+  "file": "tools/clock.mjs",
+  "has": [
+   "/runs?per_page=100"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 577,
+  "title": "Audit issue 513: a request with its own stop sign, and two unlock tokens in one address",
+  "was": "The lock helper does not handle some ways of asking that the page never uses.",
+  "now": "The sign is heard while the page waits for the PIN, and there is never more than one token. Basketball has its own lock.",
+  "file": "tools/engine-lock.client.js",
+  "has": [
+   "input && typeof input === \"object\" && input.signal;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 578,
+  "title": "Audit issue 515: the needs of the honest chance after it was proved wrong",
+  "was": "A text in a report is one run behind after a restart of the test.",
+  "now": "They are those of the new test. Basketball and football have no such test.",
+  "file": "tools/honest-core.mjs",
+  "has": [
+   "start === now && same ? [\"0 of \" + RULE.games + \" new games\"] : need"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 579,
+  "title": "Audit issue 519: a list of files that breaks off",
+  "was": "If the storage said \"there is more\" without telling where, the list would be taken as complete.",
+  "now": "It is an error, not a whole list.",
+  "file": "tools/r2-store.mjs",
+  "has": [
+   "if (!cur) throw new Error(\"the list of files broke off\");"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 580,
+  "title": "Audit issue 520: recorded pieces that nobody can read",
+  "was": "Pieces of lines that can not be read are kept but give no warning.",
+  "now": "They are told, and after a day the job ends red. Football said it already; basketball records in another way.",
+  "file": "tools/lines-job.mjs",
+  "has": [
+   "if (now - keyAt(k) > DAY) stuck++;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 581,
+  "title": "Audit issue 521: women in the score lists of the WTA",
+  "was": "A mark \"women\" is missing for the WTA in the recorder. Nothing uses that mark in tennis.",
+  "now": "They are marked as women. Only tennis has the WTA.",
+  "file": "tools/lines-core.mjs",
+  "has": [
+   "\\bw\\b|\\bwta\\b/i"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 582,
+  "title": "Audit issue 523: a group of matches that the first part had none of",
+  "was": "A table in a report can miss a group.",
+  "now": "It is printed too. Only tennis has this tool.",
+  "file": "tools/ratings-look.mjs",
+  "has": [
+   "for (const k of new Set(R.flatMap((r) => Object.keys(r.sums))))"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 583,
+  "title": "Audit issue 525: a player answered with no matches at all",
+  "was": "A player with an empty answer is marked as read and only asked again later.",
+  "now": "He is asked for again in the next run. The other engines keep their past games in another way.",
+  "file": "tools/season-fill.mjs",
+  "has": [
+   "if (!d || !d.data || !x.rows.length"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 584,
+  "title": "Audit issue 530: a set without a score in the second source",
+  "was": "A missing set score at the second source counts as 0, in a check only.",
+  "now": "It is no 0; the match is left out. Only tennis has this tool.",
+  "file": "tools/season-check.mjs",
+  "has": [
+   "A.concat(B).every(Number.isInteger)) out.push"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 585,
+  "title": "Audit issue 531: two matches of the same two players within two days",
+  "was": "The same players twice in a day and a half: the check looks at the first match only.",
+  "now": "Each is looked at before a difference is named. Only tennis has this tool.",
+  "file": "tools/season-check.mjs",
+  "has": [
+   "return met ? \"different\" : \"not found\";"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 586,
+  "title": "Audit issue 532: a miss that is no number",
+  "was": "A broken number could spoil a score board. It has not happened.",
+  "now": "The game does not count on the scoreboard. The others have no such scoreboard.",
+  "file": "tools/scoreboard.mjs",
+  "has": [
+   "&& Number.isFinite(miss[m * S + s]); if (!ok) continue;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 587,
+  "title": "Audit issue 533: a settings run without competitions, or with a thread that stops",
+  "was": "A check over an empty list ends green.",
+  "now": "It ends red. Football has no such run.",
+  "file": "tools/settings-run.mjs",
+  "has": [
+   "if (c || !done.has(w)) stop(new Error(\"a thread stopped before it was ready\"));"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 588,
+  "title": "Audit issue 534: events whose players are neither called men nor women",
+  "was": "A tournament without \"men\" or \"women\" counts as men in a test of settings.",
+  "now": "They are a group of their own. Only tennis has this tool.",
+  "file": "tools/settings-job.mjs",
+  "has": [
+   "m.gender === 1 ? \"men\" : \"unknown\") + \", \""
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 589,
+  "title": "Audit issue 535: a match with a number that is none, and a tournament that changed its name",
+  "was": "A match number that is no number would be stored as empty. The source does not send it.",
+  "now": "The match is refused, the new name is taken and only the surface is kept. The other engines keep their past games in another way.",
+  "file": "tools/season-store.mjs",
+  "has": [
+   "[v[0] || o[0], v[1] || o[1], o[2], v[3] || o[3], v[4]] : v;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 590,
+  "title": "Audit issue 536: a chance asked for half a game",
+  "was": "A helper gives \"nothing\" for a half number. It is never asked that.",
+  "now": "It is 0. Only tennis has this tool.",
+  "file": "tools/tn-fast.mjs",
+  "has": [
+   "return Number.isInteger(v) && i >= z - (h || 0)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 591,
+  "title": "Audit issue 537: the small file server of the background run",
+  "was": "The small local server of the background run is not strict about paths. Nobody can reach it from outside.",
+  "now": "It gives nothing from a folder beside the engine, and a broken address does not end it. Football has no such server.",
+  "file": "tools/shadow-run.js",
+  "has": [
+   "if (!file.startsWith(ROOT + path.sep) ||"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 592,
+  "title": "Audit issue 538: a number typed in when a job is started by hand",
+  "was": "Somebody with write access to your project could put a command in a form field. They could change everything anyway.",
+  "now": "It can not run as a command. The other jobs have no such number, or pass it on this way already.",
+  "file": ".github/workflows/backtest.yml",
+  "has": [
+   "\"--minutes=$MINUTES\" \"--start=$OTHER\""
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 593,
+  "title": "Audit issue 544: a Cloudflare token that reaches several accounts",
+  "was": "With several Cloudflare accounts on one key, the first is taken. You have one.",
+  "now": "No account is guessed. The other engines have the account number as a secret.",
+  "file": ".github/workflows/shadow-run.yml",
+  "has": [
+   "print(r[0][\"id\"] if len(r)==1 else \"\")"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 594,
+  "title": "Audit issue 545: the question whether the storage is there",
+  "was": "The check whether the storage exists also accepts a name that only looks like it.",
+  "now": "Its whole name is looked for. Basketball's storage has a fixed name.",
+  "file": ".github/workflows/deploy-tennis-worker.yml",
+  "has": [
+   "grep -Eq \"(^|[[:space:]])$B([[:space:]]|\\$)\"; then"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 595,
+  "title": "Audit issue 546: a change of the papers alone",
+  "was": "A change of only the documents does not start one test that reads them.",
+  "now": "The tests run. Only tennis has tests that read papers.",
+  "file": ".github/workflows/tests.yml",
+  "has": [
+   "paths: [\"docs/**\", \"engine/**\","
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 596,
+  "title": "Audit issue 547: the look at the use of Cloudflare when every question is refused",
+  "was": "The usage report can end green without a figure.",
+  "now": "It ends red. The other engines have no such look.",
+  "file": "tools/cf-usage.py",
+  "has": [
+   "if ASKED and all(ASKED):"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 597,
+  "title": "Audit issue 549: two brains at the same time",
+  "was": "Two jobs could write the same file at the same time when one is started by hand.",
+  "now": "One waits for the other: a mark in the store says who is at work. The backtest and the clock write other files. Football has no private brain.",
+  "file": "tools/brain-open.mjs",
+  "has": [
+   "await store.save(BUSY, { id: me, at: Date.now() }); mine = true; break; }"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 598,
+  "title": "Audit issue 550: a background run on a day when the free use is up",
+  "was": "The background run installs its browser before it looks whether the daily limit is reached. Only wasted time.",
+  "now": "The browser is not fetched. Basketball did so already; football needs no browser.",
+  "file": ".github/workflows/shadow-run.yml",
+  "has": [
+   "      - name: Install Playwright Chromium\n        if: steps.cf.outputs.over != '1'"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 599,
+  "title": "Audit issue 551: how the PIN is sent by the background run",
+  "was": "A PIN with a quote mark would break the unlock. Your PIN is digits.",
+  "now": "As real JSON, whatever stands in it. The others do not send it from the job file.",
+  "file": ".github/workflows/shadow-run.yml",
+  "has": [
+   "print(json.dumps({\"pin\": sys.stdin.read()}))"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 600,
+  "title": "Audit issue 552: a job started by hand on another branch",
+  "was": "A deploy started by hand from another branch would go live. Only you can start it.",
+  "now": "It touches nothing that is live, and a backtest there stores nothing.",
+  "file": ".github/workflows/deploy-tennis-worker.yml",
+  "has": [
+   "if: github.ref == 'refs/heads/main' # started by hand on another branch"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 601,
+  "title": "Audit issue 553: a pick made on a phone whose clock is ahead",
+  "was": "A phone whose clock is ahead can make a pick that can not be deleted until that time.",
+  "now": "It can be deleted like any other. Basketball and ice hockey go by the time of the last change; football makes its picks on the server.",
+  "file": "worker/backend.js",
+  "has": [
+   "return t > Date.now() + 60e3 ? 0 : t; };"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 602,
+  "title": "Audit issue 561: a final whose history of the players could not be written",
+  "was": "When one save fails halfway, a final score is missing in the player's last matches.",
+  "now": "It is written when the final comes again, up to two times. The other engines make the history of the teams from ready lists.",
+  "file": "worker/backend.js",
+  "has": [
+   "if (isEnded(r) && ex.nf > 0) { ex.nf--; changed = true;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 603,
+  "title": "Audit issue 563: one broken competition in the answer of Cloudbet",
+  "was": "One broken tournament from Cloudbet gives an error for all. It has not happened.",
+  "now": "The others are still read. Only tennis has this route.",
+  "file": "worker/tennis-worker.js",
+  "has": [
+   "(c && Array.isArray(c.events) ? c.events : []).forEach((e) =>"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 604,
+  "title": "Audit issue 564: the number of a match in the address to Cloudbet",
+  "was": "A page only for checking puts a match number unchecked in an address.",
+  "now": "It can not change the address. Only tennis has this route.",
+  "file": "worker/tennis-worker.js",
+  "has": [
+   "cbGet(env, \"/events/\" + encodeURIComponent(id), FRESH.event); if (!ev.body) continue;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 605,
+  "title": "Audit issue 565: the same market sent twice in two ways of writing",
+  "was": "The same market written two ways (1.5 and 1.50) would pass as two. The page writes one way.",
+  "now": "It is refused as a double. Basketball and ice hockey leave a double to the bookmaker, who refuses it; football has no codes.",
+  "file": "worker/sporty.js",
+  "has": [
+   "specifier.split(\"|\").map((x) => x.split(\"=\").map(plain).join(\"=\")).sort().join(\"|\");"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 606,
+  "title": "Audit issue 573: a stored edge that can not have been learnt",
+  "was": "A learnt value outside the allowed range would not be put right. The engine never writes one.",
+  "now": "It is not used and not gone back to. American football and baseball learn a chance between fixed steps and check it when it is read.",
+  "file": "worker/edge-learn.js",
+  "has": [
+   "within(prev.v) && within(prev.prev) &&"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 607,
+  "title": "Audit issue 574: an old unlock token in the address beside a good one",
+  "was": "A wrong pass in one place hides a good pass in another. The page sends the same in both.",
+  "now": "The good one counts.",
+  "file": "worker/engine-lock.js",
+  "has": [
+   "tok = lk && (!head || await valid(env, lk, Date.now())) ? String(lk) : head;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 608,
+  "title": "Audit issue 575: a phone that signs up with a key that is none",
+  "was": "A made-up phone key is accepted and gets no notifications.",
+  "now": "It is refused, and a good key is stored in its short form.",
+  "file": "worker/push.js",
+  "has": [
+   "await crypto.subtle.importKey(\"raw\", pk, { name: \"ECDH\", namedCurve: \"P-256\" }, false, []);"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 609,
+  "title": "Audit issue 577: a line at which both sides are exactly even",
+  "was": "When a bookmaker's line is exactly 50/50 and has no line beside it, a report shows no fair line.",
+  "now": "It is the fair line itself. Football's copy stands in a locked block and waits for the owner's word.",
+  "file": "tools/lines-core.mjs",
+  "has": [
+   "if (even) return r2(even[0]);"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 610,
+  "title": "Audit issue 578: a market of a set without the number of the set",
+  "was": "Set markets without a set number would be stored under an odd name.",
+  "now": "It is left out. Only tennis has sets; the number of a period 0 is refused in the others too.",
+  "file": "tools/lines-core.mjs",
+  "has": [
+   "if (ofSet && !/^[1-5]$/.test(nr || \"\")) continue;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 611,
+  "title": "Audit issue 580: a result whose first period is missing",
+  "was": "When the score of the first set is missing, the later sets are thrown away.",
+  "now": "The later periods are kept, each with its number. Football's copy stands in a locked block.",
+  "file": "tools/lines-core.mjs",
+  "has": [
+   "if (per.length === i - 1) per.push(x); else px[i] = x;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 612,
+  "title": "Audit issue 584: the older formula where it had no number",
+  "was": "A report counts \"the old formula\" as equal to today's when the old one is missing.",
+  "now": "Its games are counted apart, so the comparison is over its own games. Football has no such run.",
+  "file": "tools/settings-core.mjs",
+  "has": [
+   "Number.isFinite(g.old[p][s])) t.o++;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 613,
+  "title": "Audit issue 585: a prediction exactly on the line",
+  "was": "When a prediction is exactly on the line, a report counts a bet that nobody would make.",
+  "now": "It is no bet. Football has no such run.",
+  "file": "tools/settings-core.mjs",
+  "has": [
+   "if (!d) continue; /* on the line itself there is no side */"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 614,
+  "title": "Audit issue 586: a market for which nothing could be chosen",
+  "was": "A check stops with an error when one part had no matches in its first period.",
+  "now": "It is left out of the proof. Football has no such run.",
+  "file": "tools/settings-core.mjs",
+  "has": [
+   "if (!F || !R || !f1 || !r1 || !Z) continue;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 615,
+  "title": "Audit issue 587: the private key after a fault",
+  "was": "When the opening of the private brain fails, a key file stays behind on GitHub's machine. That machine is thrown away after the job.",
+  "now": "It never stays on the machine. Football has no private brain.",
+  "file": "tools/brain-open.mjs",
+  "has": [
+   "process.on(\"exit\", () => fs.rmSync(dir, { recursive: true, force: true }));"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 616,
+  "title": "Audit issue 590: a note that only holds the head of a function",
+  "was": "The guard of the locked notes accepts an empty text. No note has one.",
+  "now": "It is refused, also with export or async before it.",
+  "file": "tools/locked-notes.mjs",
+  "has": [
+   "if (bare(k)) bad.push("
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 617,
+  "title": "Audit issue 592: how sure a comparison over one match is",
+  "was": "A comparison with one single match shows an enormous certainty. It is always run with thousands.",
+  "now": "Not at all. Only tennis has this tool.",
+  "file": "tools/ratings-duel.mjs",
+  "has": [
+   "o.n > 1 ? mean / se : 0"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 618,
+  "title": "Audit issue 593: ratings without a single player",
+  "was": "An empty ratings file could be saved without an error, if no player had enough matches.",
+  "now": "They are not handed to the app; the run ends red. In the other engines a day without games is normal.",
+  "file": "tools/ratings-job.mjs",
+  "has": [
+   "if (!some) throw new Error(\"no player could be rated"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 619,
+  "title": "Audit issue 594: a finished game that lies in the future",
+  "was": "A match with a date in the future would be accepted in the ratings.",
+  "now": "It is not taken. Football did so already; American football and baseball take a game only when ESPN says that it is over.",
+  "file": "tools/season-store.mjs",
+  "has": [
+   "t > Date.now() / 1000 + DAY /* played tomorrow: a wrong clock */"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 620,
+  "title": "Audit issue 595: a stored month that has lost matches",
+  "was": "A shortened file of past matches would not be noticed.",
+  "now": "The run ends red. The other engines keep their past games in another way.",
+  "file": "tools/season-store.mjs",
+  "has": [
+   "if (f.rows.length < 0.9 * index.months[M[i + k]]) throw"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 621,
+  "title": "Audit issue 596: a market without games to choose on",
+  "was": "A choice of settings without any check matches takes the first one.",
+  "now": "Nothing is chosen for it. Football has no such run.",
+  "file": "tools/settings-core.mjs",
+  "has": [
+   "if (!C[o + CELL - 1] || !C[o + 2 * CELL - 1]) continue;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 622,
+  "title": "Audit issue 597: bets that only exist in the newer games",
+  "was": "A report leaves out some rules that only exist in the second period.",
+  "now": "They are printed too. Football has no such run.",
+  "file": "tools/settings-core.mjs",
+  "has": [
+   "x.endsWith(\"|Normal\")).map((x) => x.replace("
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 623,
+  "title": "Audit issue 598: fitting the numbers without earlier matches",
+  "was": "A fit without matches prints nonsense and ends green.",
+  "now": "The run ends red. Only tennis has this tool.",
+  "file": "tools/ratings-fit.mjs",
+  "has": [
+   "if (!r0.n[0] || !r0.before.every(Number.isFinite))"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 624,
+  "title": "Audit issue 599: the old version after a comparison that failed",
+  "was": "A failed comparison leaves a temporary folder behind.",
+  "now": "It is put away. Only tennis has this tool.",
+  "file": "tools/ratings-duel.mjs",
+  "has": [
+   "process.on(\"exit\", () => { try { git(\"worktree\", \"remove\", \"--force\", dir); }"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 625,
+  "title": "Audit issue 600: an account number that is only spaces",
+  "was": "If the account number on GitHub were only spaces, the deploy would fail.",
+  "now": "The one that was found is used. The other engines stop at once then.",
+  "file": ".github/workflows/deploy-tennis-worker.yml",
+  "has": [
+   "printf '%s' \"${A:-$CF_ACC_FOUND}\")\""
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 626,
+  "title": "Audit issue 601: several jobs that wait for each other",
+  "was": "GitHub keeps only one waiting job, so with three started by hand the middle one is dropped.",
+  "now": "Everyone gets a turn. Football's jobs do the same work each time.",
+  "file": ".github/workflows/backtest.yml",
+  "has": [
+   "queue: max # everyone who waits gets a turn"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 627,
+  "title": "Audit issue 603: a daily backtest that stores nothing",
+  "was": "A dry run of the daily job, started by hand, counts as the real one of that day.",
+  "now": "It is named so and does not take the place of the real one. Football has no such job.",
+  "file": ".github/workflows/backtest.yml",
+  "has": [
+   "&& ' (dry)' || '' }}\""
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 628,
+  "title": "Audit issue 604: 0 or a word as the number of games of a background run",
+  "was": "A minus number in the form of the background run ends green and does nothing.",
+  "now": "0 is 0 and a word is refused. Football has no such run.",
+  "file": "tools/shadow-run.js",
+  "has": [
+   "MAX = numberOf(\"SHADOW_MAX\", 120, 0)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 629,
+  "title": "Audit issue 605: the check of the locked blocks on other branches",
+  "was": "The test of locked inputs does not run on side branches. You work on main.",
+  "now": "It runs there too. Football did so already in its tests.",
+  "file": ".github/workflows/locked-inputs.yml",
+  "has": [
+   "on:\n  push:\n  pull_request:"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 630,
+  "title": "Audit issue 606: the start of the next hour when the files could not be fetched",
+  "was": "If fetching the code fails, the clock can not start its next hour. The background run starts it then.",
+  "now": "It names its repository and works.",
+  "file": ".github/workflows/clock.yml",
+  "has": [
+   "gh workflow run clock.yml -R \"$GITHUB_REPOSITORY\" --ref main"
   ],
   "test": "tests/list-fixes.test.mjs"
  }

@@ -1,7 +1,7 @@
 name: Tennis engine tests
 on:
   push:
-    paths: ["engine/**", "worker/**", "shared/**", "tests/**", "tools/**", "index.html", "sw.js", "sw-app.js", "manifest.webmanifest", "CLAUDE.md", "AGENTS.md", "LOCKED-NOTES.md", ".github/workflows/**"]
+    paths: ["docs/**", "engine/**", "worker/**", "shared/**", "tests/**", "tools/**", "index.html", "sw.js", "sw-app.js", "manifest.webmanifest", "CLAUDE.md", "AGENTS.md", "LOCKED-NOTES.md", ".github/workflows/**"]
   pull_request:
   workflow_dispatch:
 permissions:

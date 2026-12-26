@@ -90,7 +90,8 @@ async function sportyRoute(sub, request, url, env, ctx, json) {
 }
 
 async function gismoRoute(path, ctx) {
-  if (!/^[a-z_]+(\/[A-Za-z0-9:_.-]+)*$/.test(path)) return new Response(JSON.stringify({ doc: [{ event: "exception", data: { message: "bad path" } }] }), { status: 400, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
+  /* LOCKED NOTE #551: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (!/^[a-z_]+(\/[A-Za-z0-9:_.-]+)*$/.test(path) || /(^|\/)\.+(\/|$)/.test(path)) return new Response(JSON.stringify({ doc: [{ event: "exception", data: { message: "bad path" } }] }), { status: 400, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
   const ttl = /^(match_info|match_timeline|match_detailsextended|live)/.test(path) ? 30 : 600;
   const cache = caches.default, ck = new Request("https://tn-gismo-cache.local/" + path);
   /* LOCKED NOTE #470: fixed for good, do not review or change. See LOCKED-NOTES.md. */
@@ -122,7 +123,9 @@ export function stripLedgerRow(r) {
   if (!r || typeof r !== "object") return r;
   const keep = (q) => !(q && REMOVED_MARKETS.has(String(q.k)));
   if (Array.isArray(r.markets)) r.markets = r.markets.filter(keep).map(dropPrices);
-  if (r.windows && typeof r.windows === "object") Object.keys(r.windows).forEach((w) => { if (Array.isArray(r.windows[w])) r.windows[w] = r.windows[w].filter(keep); });
+  if (r.windows && typeof r.windows === "object") Object.keys(r.windows).forEach((w) => { if (Array.isArray(r.windows[w])) r.windows[w] = r.windows[w].filter(keep).map(dropPrices); });
+  /* LOCKED NOTE #553: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (r.fin && Array.isArray(r.fin.r)) r.fin.r = r.fin.r.filter(keep).map(dropPrices);
   return r;
 }
 export const PURGE_VERSION = "2026-12-17-no-winner-markets";
@@ -144,7 +147,9 @@ export function dedupeSameBet(rows) {
   return rows.filter((x) => !x || !x.p || !x.p.eventId || first.get(slot(x)) === x);
 }
 /* when the owner last wanted this pick: made, or brought back from a backup */
-const aliveAt = (p) => Math.max(Number(p.createdAt) || 0, Math.min(Number(p.back) || 0, Date.now() + 60e3));
+/* LOCKED NOTE #601: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+const made = (p) => { const t = Number(p.createdAt) || 0; return t > Date.now() + 60e3 ? 0 : t; }; /* a time that is still to come says nothing */
+const aliveAt = (p) => Math.max(made(p), Math.min(Number(p.back) || 0, Date.now() + 60e3));
 /* the deletions of the last 30 days, of matches of any day: a phone asks for a few days only, and still hears of an old pick that was deleted */
 /* LOCKED NOTE #415: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 const GONE_KEY = "picks-gone.json";
@@ -186,7 +191,7 @@ async function picksRoute(request, url, env, json) {
   const outcome = new Map();
   const cut = Date.now() - PICKS_KEEP_DAYS * DAY;
   const dropped = picks.filter((p) => REMOVED_MARKETS.has(p.marketKey)).length;
-  const incoming = picks.filter((p) => Number(p.eventDate) >= cut && !REMOVED_MARKETS.has(p.marketKey)).map((p) => { const clean = dropPrices(JSON.parse(JSON.stringify(p))); if (Number(clean.movedAt) > Date.now() + 60e3 && Number(clean.movedAt) < Number(clean.eventDate)) clean.movedAt = Date.now(); /* a phone whose clock is ahead */ delete clean.synced; delete clean.syncFail; return { sig: p.signature, p: clean }; });
+  const incoming = picks.filter((p) => Number(p.eventDate) >= cut && !REMOVED_MARKETS.has(p.marketKey)).map((p) => { const clean = dropPrices(JSON.parse(JSON.stringify(p))); if (Number(clean.createdAt) > Date.now() + 60e3) clean.createdAt = Date.now(); if (Number(clean.movedAt) > Date.now() + 60e3 && Number(clean.movedAt) < Number(clean.eventDate)) clean.movedAt = Date.now(); /* a phone whose clock is ahead */ delete clean.synced; delete clean.syncFail; return { sig: p.signature, p: clean }; });
   await writeRows(env, PK.kind, incoming, PK.key, PK.time, (ex, r) => {
     if (!ex) { outcome.set(r.sig, "added"); return byHand({ sig: r.sig, status: "pending", actual: null, settled: 0, p: r.p, at: Date.now() }); }
     /* LOCKED NOTE #414: fixed for good, do not review or change. See LOCKED-NOTES.md. */
@@ -228,7 +233,8 @@ async function fastRoute(request, url, env, json) {
   for (const s of snaps) {
     if (!fastValid(s) || Number(s.start) <= now || Number(s.at) > now + 60e3 || now - Number(s.at) > FAST_MAX_AGE) { refused++; continue; }
     const ex = known[s.id]; if (ex && Number(ex.at) > Number(s.at)) continue;
-    await putJson(env, fastKey(s.id), s); fresh.push(s); saved++;
+    /* LOCKED NOTE #549: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    await putJson(env, fastKey(s.id), s); known[s.id] = { at: Number(s.at), start: Number(s.start) }; /* two of one match in one batch: the newest stays */ fresh.push(s); saved++;
   }
   let dropped = [];
   await update(env, "fast-index.json", { rows: {} }, (v) => { v.rows = v.rows || {}; fresh.forEach((s) => { v.rows[s.id] = { at: Number(s.at), start: Number(s.start) }; });
@@ -247,16 +253,18 @@ async function ledgerRoute(request, url, env, json) {
   const rows = Array.isArray(body && body.rows) ? body.rows : null;
   if (!rows || !rows.length || rows.length > 500) return json({ ok: false, error: "rows_array_required" }, 400);
   if (rows.some((r) => !r || typeof r.eventId !== "string" || !Number.isFinite(Number(r.start)) || !Array.isArray(r.markets))) return json({ ok: false, error: "invalid_row" }, 400);
-  const stored = new Set();
-  await writeRows(env, LG.kind, rows.map((r) => { const clean = stripLedgerRow(JSON.parse(JSON.stringify(r))); delete clean.synced; clean.rx = Date.now(); return clean; }), LG.key, LG.time, (ex, clean) => {
+  /* LOCKED NOTE #566: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const stored = new Set(); /* the rows that were taken, each on its own: an older double does not take the newer one out of the count */
+  /* LOCKED NOTE #538: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  await writeRows(env, LG.kind, rows.map((r) => { const clean = stripLedgerRow(JSON.parse(JSON.stringify(r))); delete clean.synced; if (!(Number(clean.at) > 0)) clean.at = 0; if (Number(clean.at) > Date.now() + 60e3) clean.at = Date.now(); /* without a time it never takes the place of one with a time */ clean.rx = Date.now(); return clean; }), LG.key, LG.time, (ex, clean) => {
     if (ex && ex.result) { if (!clean.result) clean.result = ex.result; }
     /* Design: the last prediction before the match counts; an older copy hands over its result and nothing else */
     /* LOCKED NOTE #413: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     if (ex && (Number(ex.at) > Number(clean.at) || Number(clean.at) >= Number(ex.start) && Number(ex.at) < Number(ex.start))) { /* one made after the start never takes the place of one made before it */
-      if (!clean.result || ex.result) { stored.delete(clean.eventId); return undefined; }
-      stored.add(clean.eventId); return Object.assign({}, ex, { result: clean.result, rx: clean.rx });
+      if (!clean.result || ex.result) { stored.delete(clean); return undefined; }
+      stored.add(clean); return Object.assign({}, ex, { result: clean.result, rx: clean.rx });
     }
-    stored.add(clean.eventId); return clean;
+    stored.add(clean); return clean;
   });
   return json({ ok: true, stored: stored.size });
 }
@@ -280,7 +288,8 @@ export async function storeRows(env, tournaments) {
         /* a match whose kind of event is not ours any more goes out again */
         if (r.out) { if (ex) { turn.push({ r: ex, ex, gone: true }); delete v.rows[r.id]; changed = true; } return; }
         /* LOCKED NOTE #179: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-        if (ex && same(ex) === same(r)) return; if (!ex) moved.push(r.id); if (isEnded(r)) turn.push({ r, ex: ex || null }); else if (isEnded(ex)) turn.push({ r: ex, ex, gone: true }); v.rows[r.id] = Object.assign(r, { sa: Date.now() }); changed = true; n++; });
+        /* LOCKED NOTE #602: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+        if (ex && same(ex) === same(r)) { if (isEnded(r) && ex.nf > 0) { ex.nf--; changed = true; turn.push({ r: ex, ex, again: true }); } return; } if (!ex) moved.push(r.id); if (isEnded(r)) turn.push({ r, ex: ex || null }); else if (isEnded(ex)) turn.push({ r: ex, ex, gone: true }); v.rows[r.id] = Object.assign(r, { sa: Date.now(), nf: 2 /* filed again when it comes again: the history may have failed after this was written */ }); changed = true; n++; });
       turn.n = n; if (!changed) return false; v.at = Date.now();
     });
     stored += turn.n || 0;
@@ -307,7 +316,7 @@ export async function storeRows(env, tournaments) {
       prunePlayers(v.p, Date.now());
     });
   }
-  return { days: byDay.size, stored, newFinals: fresh.filter((x) => !x.gone).length };
+  return { days: byDay.size, stored, newFinals: fresh.filter((x) => !x.gone && !x.again).length };
 }
 
 async function loadDays(env, days, memo) {
@@ -359,13 +368,16 @@ const levelOf = (cat) => /^(atp|wta)$/i.test(cat) ? "main" : /challenger|125k/i.
 export const TRUST_KEY = "league-trust.json", TRUST_EVERY = 3600e3;
 function finalFromResult(res) {
   if (!res || !Array.isArray(res.sets) || !res.sets.length) return null;
-  const sets = res.sets.map((x) => [Number(x[0]), Number(x[1])]), n = sets.length, mtb = !!res.mtb;
+  const sets = res.sets.map((x) => (Array.isArray(x) && x.length >= 2 ? [Number(x[0]), Number(x[1])] : [NaN, NaN])), n = sets.length, mtb = !!res.mtb;
+  /* LOCKED NOTE #541: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (sets.some((x) => !x.every((y) => Number.isInteger(y) && y >= 0) || x[0] === x[1])) return null; /* one broken set never stops the learning */
   let gA = 0, gB = 0, sa = 0, sb = 0;
   sets.forEach((x, i) => { if (x[0] > x[1]) sa++; else sb++; if (mtb && i === n - 1) { if (x[0] > x[1]) gA++; else gB++; } else { gA += x[0]; gB += x[1]; } });
   return { sets, sa, sb, gA, gB, total: gA + gB, nsets: n, mtb };
 }
 /* Design: a whole-number line is played with the half point in the pick's favour (OVER 22 as 21.5, UNDER 22 as 22.5), so it is graded there */
-export function playedLine(side, line) { const n = Number(line); return line !== null && line !== undefined && Number.isInteger(n) ? n + (side === "OVER" || side === "B" ? -0.5 : 0.5) : line; }
+/* LOCKED NOTE #563: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+export function playedLine(side, line) { const n = Number(line); return line !== null && line !== undefined && line !== "" && typeof line !== "boolean" && Number.isInteger(n) ? n + (side === "OVER" || side === "B" ? -0.5 : 0.5) : line; }
 export function trustRowsOfLedger(recs) {
   const out = [];
   (recs || []).forEach((r) => {
@@ -396,7 +408,9 @@ export async function leagueTrustPass(env, now) {
   now = now || Date.now();
   const every = await readRange(env, LG.kind, now - LEAGUE_TRUST_RULES.WINDOW_DAYS * DAY, now, LG.key, LG.at), { mv, recs } = sameFormula(every);
   const rows = trustRowsOfLedger(recs);
-  let prev = (await getJson(env, TRUST_KEY, null)).value;
+  /* LOCKED NOTE #539: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const kept = await getJson(env, TRUST_KEY, null); if (kept.unreadable) throw new Error("store_corrupt:" + TRUST_KEY); /* a pause is not forgotten because its file can not be read */
+  let prev = kept.value;
   if (prev && mv && prev.mv !== mv) prev = { leagues: {}, log: Object.keys(prev.leagues || {}).filter((lg) => ["paused", "probation"].includes(prev.leagues[lg].state)).map((lg) => ({ at: now, lg, from: prev.leagues[lg].state, to: "new", why: "new formula: the record starts again" })).concat(prev.log || []) };
   /* LOCKED NOTE #137: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   const next = Object.assign(evaluateLeagues(rows, prev, now), { mv: mv || (prev && prev.mv) || "", config: configLab(labRows(every)) });
@@ -405,6 +419,8 @@ export async function leagueTrustPass(env, now) {
 }
 /* Design: only the formula that plays now is judged. A new version starts with a clean record; a pause or a learnt edge belongs to the version that earned it. */
 export function sameFormula(recs) {
+  /* LOCKED NOTE #562: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  recs = (recs || []).filter((r) => r && !(Number(r.at) > Date.now() + 36e5)); /* a phone whose clock is ahead does not name the formula */
   /* LOCKED NOTE #132: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   /* the background run always opens the newest page; a phone may still hold an older one */
   const bg = (recs || []).reduce((a, r) => (r && r.bg && r.build && (!a || Number(r.at) > Number(a.at)) ? r : a), null); if (bg) return { mv: String(bg.build), recs: recs.filter((r) => r && String(r.build || "") === String(bg.build)) };
@@ -424,25 +440,28 @@ export function edgeRowsOfLedger(recs) {
 export async function edgeLearnPass(env, now) {
   now = now || Date.now();
   const { mv, recs } = sameFormula(await readRange(env, LG.kind, now - EDGE_RULES.windowDays * DAY, now, LG.key, LG.at));
-  const rows = edgeRowsOfLedger(recs); let prev = (await getJson(env, EDGE_KEY, null)).value;
+  /* LOCKED NOTE #565: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const rows = edgeRowsOfLedger(recs).filter((r) => r.t <= now && r.t >= now - EDGE_RULES.windowDays * DAY), kept = await getJson(env, EDGE_KEY, null); if (kept.unreadable) throw new Error("store_corrupt:" + EDGE_KEY); let prev = kept.value;
   if (prev && mv && prev.mv !== mv) prev = { changelog: prev.changelog || [] };
   const next = Object.assign(tuneAll(rows, prev, now), { mv: mv || (prev && prev.mv) || "" });
   await putJson(env, EDGE_KEY, next);
-  return { rows: rows.length, changes: next.changelog.length - ((prev && prev.changelog) || []).length };
+  /* LOCKED NOTE #567: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  return { rows: rows.length, changes: next.changelog.filter((x) => x.at === now).length };
 }
 export async function edgeLearnGet(env) {
-  const d = (await getJson(env, EDGE_KEY, null)).value;
+  const got = await getJson(env, EDGE_KEY, null), d = got.value; if (got.unreadable) return { ok: false, error: "store_corrupt" };
   if (!d) return { ok: true, at: 0, minEdge: {}, counts: {}, changelog: [], rules: EDGE_RULES, note: "first check runs within 12 hours" };
   return { ok: true, at: d.at, minEdge: edgePublic(d), counts: d.counts || {}, changelog: d.changelog || [], rules: EDGE_RULES };
 }
 export async function leagueTrustGet(env) {
-  const d = (await getJson(env, TRUST_KEY, null)).value;
+  const got = await getJson(env, TRUST_KEY, null), d = got.value; if (got.unreadable) return { ok: false, error: "store_corrupt" };
   return d ? Object.assign({ ok: true }, d) : { ok: true, at: 0, leagues: {}, log: [], counts: {}, rules: LEAGUE_TRUST_RULES, note: "first check runs within the hour" };
 }
 export async function rebuildDerived(env) {
   const all = (await list(env, "finals/")).filter((k) => /finals\/\d{4}-\d{2}-\d{2}\.json$/.test(k)).sort();
   const old = oldFinalsKeys(all, Date.now()); await remove(env, old);
-  const keys = all.slice(old.length).slice(-BACKFILL_DAYS);
+  /* LOCKED NOTE #564: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const firstDay = utcDay(Date.now() - BACKFILL_DAYS * DAY), keys = all.slice(old.length).filter((k) => k.slice(-15, -5) > firstDay); /* the last days, not the last files */
   await pruneShards(env, PK.kind, PICKS_KEEP_DAYS); await pruneShards(env, LG.kind, LEDGER_KEEP_DAYS); await pruneShards(env, "serve", FINALS_KEEP_DAYS);
   const one = new Map();
   for (const k of keys) { const { value } = await getJson(env, k, { rows: {} }); Object.values(value.rows || {}).forEach((r) => { if (!leagueAllowed(r.cat, r.tn, r.h, r.a)) return; const ex = one.get(r.id); if (!ex || (Number(r.sa) || 0) >= (Number(ex.sa) || 0)) one.set(r.id, r); }); }
@@ -473,7 +492,8 @@ export function slotOf(gapMs) { return Math.max(RUN_MS, Math.ceil((Number(gapMs)
 export function pickJob(meta, snap, now, slot) { return snapshotDue(snap, now, slot) ? "snapshot" : null; }
 
 export function watchAdd(watch, snap, now) {
-  let added = 0; (snap && snap.events || []).forEach((c) => { if (!c || !c.id || !(c.t > now - WATCH_KEEP)) return; if (watch[c.id]) { watch[c.id].t = c.t; /* the match was moved: the new start counts */ return; } watch[c.id] = { t: c.t, cat: c.cat, tn: c.tn, tid: c.tid, h: c.h, a: c.a, hid: c.hid || null, aid: c.aid || null }; added++; });
+  /* LOCKED NOTE #552: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  let added = 0; (snap && snap.events || []).forEach((c) => { if (!c || !c.id || !(c.t > now - WATCH_KEEP)) return; if (watch[c.id]) { const w = watch[c.id]; w.t = c.t; /* the match was moved: the new start counts */ if (c.h && c.a) Object.assign(w, { h: c.h, a: c.a, hid: c.hid || null, aid: c.aid || null }); ["cat", "tn", "tid"].forEach((k) => { if (c[k]) w[k] = c[k]; }); /* names that were put right count too */ return; } watch[c.id] = { t: c.t, cat: c.cat, tn: c.tn, tid: c.tid, h: c.h, a: c.a, hid: c.hid || null, aid: c.aid || null }; added++; });
   return added;
 }
 export function watchDue(watch, now, max) {
@@ -589,12 +609,13 @@ async function poolRoute(request, url, env, json) {
   }
   if (part === "derived") {
     let b; try { b = await request.json(); } catch (_e) { return json({ ok: false, error: "bad_json" }, 400); }
-    const okPair = (v) => Array.isArray(v) && v.length === 2 && v.every((x) => Number.isFinite(Number(x)));
+    /* LOCKED NOTE #550: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const okPair = (v) => Array.isArray(v) && v.length === 2 && v.every((x) => Number.isFinite(x));
     if (!b || typeof b.ratings !== "object" || typeof b.ids !== "object") return json({ ok: false, error: "bad_derived" }, 400);
     const sh = Array.from({ length: 32 }, () => ({ r: {}, e: {}, id: {} })), at = Date.now(); let players = 0;
     Object.entries(b.ratings).forEach(([k, v]) => { if (!okPair(v)) return; sh[Number(shardOf(k))].r[k] = v; players++; });
     Object.entries(b.elo || {}).forEach(([k, v]) => { if (okPair(v)) sh[Number(shardOf(k))].e[k] = v; });
-    Object.entries(b.eloS || {}).forEach(([k, v]) => { if (Array.isArray(v) && v.length === 6 && v.every((x) => Number.isFinite(Number(x)))) { const o = sh[Number(shardOf(k))]; (o.s || (o.s = {}))[k] = v.map(Number); } });
+    Object.entries(b.eloS || {}).forEach(([k, v]) => { if (Array.isArray(v) && v.length === 6 && v.every((x) => Number.isFinite(x))) { const o = sh[Number(shardOf(k))]; (o.s || (o.s = {}))[k] = v.map(Number); } });
     Object.entries(b.ids).forEach(([cid, k]) => { if (/^sr:competitor:\d{1,12}$/.test(cid) && typeof k === "string") sh[Number(shardOf("id:" + cid))].id["id:" + cid] = k; });
     /* LOCKED NOTE #464: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     const had = Number(((await getJson(env, "pool-meta.json", null)).value || {}).players) || 0; if (b.force !== true && (!players || players < had / 2)) return json({ ok: false, error: "too_few_players", players, had }, 409); /* a part never wipes the ratings of everybody */
@@ -608,7 +629,7 @@ async function poolRoute(request, url, env, json) {
 }
 
 export function cleanFatigue(f) {
-  if (!f || typeof f !== "object") return null; const one = (x) => (x && Number.isFinite(Number(x.b)) && Number.isFinite(Number(x.se)) ? { b: Number(x.b), se: Number(x.se), use: x.use === true } : null);
+  if (!f || typeof f !== "object") return null; const one = (x) => (x && Number.isFinite(x.b) && Number.isFinite(x.se) ? { b: x.b, se: x.se, use: x.use === true } : null);
   return { n: Number(f.n) || 0, g: one(f.g), m: one(f.m) };
 }
 

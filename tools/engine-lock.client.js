@@ -66,9 +66,10 @@
   /* LOCKED NOTE #263: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   function plain() { var o = document.getElementById("engineLockOverlay"), s = o && o.querySelector(".engine-lock-sub"); if (s) s.textContent = "Enter PIN to unlock"; }
   function sub(t) { var o = overlay(); var s = o && o.querySelector(".engine-lock-sub"); if (s) s.textContent = t; }
-  function waitOpen(init) {
+  function waitOpen(init, input) {
     return new Promise(function (res, rej) {
-      var t0 = Date.now(), sig = init && init.signal;
+      /* LOCKED NOTE #577: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      var t0 = Date.now(), sig = init && init.signal || input && typeof input === "object" && input.signal;
       (function poll() {
         if (sig && sig.aborted) { var e; try { e = new DOMException("The operation was aborted.", "AbortError"); } catch (_d) { e = new Error("aborted"); e.name = "AbortError"; } return rej(e); }
         if (open()) return res();
@@ -80,6 +81,7 @@
   function workerUrl(input) { var u = ""; try { u = typeof input === "string" ? input : input && input.url ? String(input.url) : String(input || ""); } catch (_e) { u = ""; } return u.indexOf(base + "/") === 0 && u.indexOf(base + "/lock/v1/") !== 0 ? u : ""; }
   function withTok(input, u, t) {
     var h = u.indexOf("#"), core = h >= 0 ? u.slice(0, h) : u, frag = h >= 0 ? u.slice(h) : "";
+    core = core.replace(/([?&])lk=[^&]*&?/g, "$1").replace(/[?&]$/, ""); /* never two of them */
     var u2 = core + (core.indexOf("?") >= 0 ? "&" : "?") + "lk=" + encodeURIComponent(t) + frag;
     return typeof input === "string" || !input || !input.url ? u2 : new Request(u2, input);
   }
@@ -101,12 +103,12 @@
         if (!res || res.status !== 401) return res;
         return res.clone().json().catch(function () { return null; }).then(function (j) {
           if (!j || j.error !== "pin_required") return res;
-          mode = "worker"; if (newer(used)) return run(); show("Your unlock expired — enter your PIN"); return waitOpen(init).then(run);
+          mode = "worker"; if (newer(used)) return run(); show("Your unlock expired — enter your PIN"); return waitOpen(init, input).then(run);
         });
       });
     }
     if (!open()) ended();
-    return open() ? run() : waitOpen(init).then(run);
+    return open() ? run() : waitOpen(init, input).then(run);
   };
   /* Design: the unlock can end while the app stands open. Then every request waits, so the PIN screen has to come up by itself; without it the app looks frozen. */
   function ended() { if (mode === "checking" || open()) return; var o = document.getElementById("engineLockOverlay"); if (!o || o.classList.contains("hidden")) show("Your unlock expired — enter your PIN"); }

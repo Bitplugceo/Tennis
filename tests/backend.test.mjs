@@ -226,7 +226,7 @@ bookReply = null;
   ok("settled from Sportradar: 6-4 6-3 = 19 games, OVER 18.5 wins", bs["sig-sr"].status === "win" && bs["sig-sr"].actual === 19 && st.sportradar >= 1, JSON.stringify(bs["sig-sr"]) + JSON.stringify(st));
   ok("Sportradar reply that disagrees with itself (2:1 result, two sets) -> stays pending", bs["sig-bad"].status === "pending");
   ok("settlement never asks SportyBet", sbCalls === sbS); }
-const LENV0 = Object.assign({}, ENV, { TN_ENGINE_PIN: "4321" });
+const LENV0 = Object.assign({}, ENV, { TN_ENGINE_PIN: "4321", TN_LOCK_KEY: "made-up-".repeat(5) });
 r = await post("/sporty/book", { selections: [leg("sr:match:77651972", "186", "4", "")] }, {}, LENV0); ok("booking needs the PIN token when a PIN is set", r.status === 401 && r.body.error === "pin_required");
 
 /* ---- rate limit: pause, stale copies, nothing invented ---- */
@@ -299,7 +299,7 @@ ok("10 min later: the snapshot only, one 100-row request", c4.log.job === "snaps
   const B = await import("../worker/backend.js"); const rows = { a: { at: nowF - 7 * 3600e3, start: nowF + 1 }, b: { at: nowF, start: nowF - 1 }, c: { at: nowF, start: nowF + 1 } }; B.fastPrune(rows, nowF); ok("fast: prune drops expired and started", Object.keys(rows).join() === "c"); }
 
 /* PIN lock (ENGINE-LOCK-V3, the basketball lock): every route needs the token once TN_ENGINE_PIN is set */
-const LENV = Object.assign({}, ENV, { TN_ENGINE_PIN: "4321" });
+const LENV = Object.assign({}, ENV, { TN_ENGINE_PIN: "4321", TN_LOCK_KEY: "made-up-".repeat(5) });
 const lcall = (p, opt) => W.fetch(new Request("https://w.test" + p, opt), LENV, ctx).then(async (x) => ({ status: x.status, body: await x.json() }));
 const unl = (pin) => lcall("/lock/v1/unlock", { method: "POST", headers: { "Content-Type": "application/json", "CF-Connecting-IP": "9.9.9." + pin.length }, body: JSON.stringify({ pin }) });
 r = await call("/lock/v1/check"); ok("no PIN set -> no lock", r.body.ok && r.body.configured === false);

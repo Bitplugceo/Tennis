@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   hour:
+    if: github.ref == 'refs/heads/main' # started by hand on another branch it touches nothing that is live
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -59,7 +60,7 @@ jobs:
         if: always() && steps.guard.outputs.skip != '1' && github.ref == 'refs/heads/main'
         run: |
           W=$(( ${T0:-0} + 3600 - $(date +%s) )); if [ "$W" -gt 0 ]; then sleep "$W"; fi
-          gh workflow run clock.yml --ref main || echo "could not start the next hour (the background predictor will)"
+          gh workflow run clock.yml -R "$GITHUB_REPOSITORY" --ref main || echo "could not start the next hour (the background predictor will)"
       - name: Show a part that failed
         # LOCKED NOTE #279: fixed for good, do not review or change. See LOCKED-NOTES.md.
         if: steps.late.outcome == 'failure' || steps.lines.outcome == 'failure' || steps.brain.outcome == 'failure'

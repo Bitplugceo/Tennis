@@ -18,7 +18,7 @@ jobs:
           ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           T="$(printf '%s' "$RAW" | tr -d '[:space:]')"; A="$(printf '%s' "$ACC" | tr -d '[:space:]')"
-          if [ -z "$A" ]; then A="$(curl --max-time 60 -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/accounts?per_page=50" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"][0]["id"])')"; fi
+          if [ -z "$A" ]; then A="$(curl --max-time 60 -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/accounts?per_page=50" | python3 -c 'import json,sys; r=json.load(sys.stdin).get("result") or []; print(r[0]["id"] if len(r)==1 else "")' 2>/dev/null || true)"; fi
+          if [ -z "$A" ]; then echo "::error::the token reaches none or several accounts: save CLOUDFLARE_ACCOUNT_ID"; exit 1; fi
           echo "::add-mask::$A"
-          CF_TOKEN="$T" CF_ACC="$A" python3 tools/cf-usage.py --guard 90000
           CF_TOKEN="$T" CF_ACC="$A" python3 tools/cf-usage.py
