@@ -2562,7 +2562,7 @@
   ],
   "test": "tests/pin-own-page.test.mjs"
  },
-{
+ {
   "n": 239,
   "title": "Home-screen name is TheBetCeo 🎾",
   "was": "Add to Home Screen showed a different name (engine title/short name), so the owner had to rename it by hand on her phone.",
@@ -2584,16 +2584,29 @@
   ],
   "test": "tests/league-close-page.test.mjs"
  },
-{
- "n": 241,
- "title": "The app refreshes itself on open",
- "was": "Opening the home-screen app could show the saved old copy until the owner refreshed by hand.",
- "now": "On open, and on coming back after a minute away, the app asks for the newest copy and reloads once only if a new version arrived, never while typing. The unlock and settings stay. Changed in all six engines and the VCF page.",
- "file": "index.html",
- "has": [
-  "REFRESH-ON-OPEN START",
-  "display-mode: standalone"
- ],
- "test": "tests/refresh-on-open.test.mjs"
-}
+ {
+  "n": 241,
+  "title": "The app refreshes itself on open",
+  "was": "Opening the home-screen app could show the saved old copy until the owner refreshed by hand.",
+  "now": "On open, and on coming back after a minute away, the app asks for the newest copy and reloads once only if a new version arrived, never while typing. The unlock and settings stay. Changed in all six engines and the VCF page.",
+  "file": "index.html",
+  "has": [
+   "REFRESH-ON-OPEN START",
+   "display-mode: standalone"
+  ],
+  "test": "tests/refresh-on-open.test.mjs"
+ },
+ {
+  "n": 242,
+  "title": "PIN lock is small, numeric, no zoom, instant",
+  "was": "The PIN page could zoom on tap and a first-time PIN waited before sending itself.",
+  "now": "Owner order 26 Dec 2026: the lock card stays small (300px, like the engine screenshot), the PIN box always opens the numeric keyboard (inputmode numeric), the page never zooms on tap (maximum-scale=1, user-scalable=no from the first paint), and a complete PIN opens the engine by itself at once — known length on the last digit, first time after a short 400ms typing pause. Changed in all five engines and the VCF admin lock (which also has a visible close ✕).",
+  "file": "index.html",
+  "has": [
+   "inputmode=\"numeric\" pattern=\"[0-9]*\"",
+   "maximum-scale=1, user-scalable=no",
+   "max-width:300px"
+  ],
+  "test": "tests/pin-own-page.test.mjs"
+ }
 ]
