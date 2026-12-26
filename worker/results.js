@@ -72,10 +72,14 @@ export function scoreOf(mk, f) {
   const s = f && f.sets && f.sets[0], two = (a, b) => (Number.isInteger(a) && Number.isInteger(b) ? a + " - " + b : undefined);
   return !f ? undefined : mk === "ft" || mk === "fh" ? (s ? two(s[0], s[1]) : undefined) : mk === "sh" ? two(f.sa, f.sb) : two(f.gA, f.gB);
 }
+/* the sides of each market: a handicap has two players, a total goes over or under */
+const SIDES = { tg: "OU", ft: "OU", pa: "OU", pb: "OU", gh: "AB", sh: "AB", fh: "AB" };
+export const sideFits = (k, side) => { const s = Object.prototype.hasOwnProperty.call(SIDES, String(k)) ? SIDES[k] : ""; return s === "OU" ? side === "OVER" || side === "UNDER" : s === "AB" ? side === "A" || side === "B" : false; };
 export function gradeOf(p, actual) {
   if (!p || REMOVED_MARKETS.has(p.marketKey)) return null;
   /* LOCKED NOTE #15: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-  if (actual == null || actual === "" || typeof actual === "boolean" || !Number.isFinite(Number(actual))) return null; const a = Number(actual), line = p.line == null || p.line === "" ? NaN : Number(p.line);
+  /* LOCKED NOTE #778: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (actual == null || actual === "" || typeof actual === "boolean" || !Number.isFinite(Number(actual))) return null; const a = Number(actual), line = typeof p.line === "number" || typeof p.line === "string" && p.line.trim() !== "" ? Number(p.line) : NaN; /* a true, a list or an empty text is no line */
   if (p.side === "OVER" || p.side === "UNDER") { if (!Number.isFinite(line)) return null; return Math.abs(a - line) < 1e-9 ? "push" : (a > line) === (p.side === "OVER") ? "win" : "loss"; }
   if (p.side !== "A" && p.side !== "B") return null;
   if (!Number.isFinite(line)) return null;
@@ -147,7 +151,7 @@ export function mtbPossibleOf(derivedCats) {
 }
 
 export function settleFromRow(p, row, opt) {
-  if (!row) return null;
+  if (!p || !row || REMOVED_MARKETS.has(p.marketKey)) return null; /* a market that is gone is not settled any more, not even as void */
   if (isVoidStatus(row.st)) return { status: "void", actual: null, note: row.st };
   if (isRetiredStatus(row.st)) return settleRetiredRow(p, row, opt);
   const f = finalOf(row); if (!f) return null;

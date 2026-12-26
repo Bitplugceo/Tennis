@@ -13,9 +13,10 @@ export function expected(c, x, s) { let m = 0, up = 0; for (const [z, w] of [[-1
 /* the ratings, moved on match by match */
 export function follow(cfg = RATING) {
   const P = new Map(), tours = new Map(), bases = new Map(), get = (p, m) => {
-    let x = P.get(p); if (!x) { const T = tours.get(m.gender + m.cat); x = { m: (T && T.n > 20 ? T.m : 0) + cfg.debut, v: cfg.first, at: m.t, n: 0, s: [0, 0, 0, 0], sv: [cfg.surf, cfg.surf, cfg.surf, cfg.surf], sat: [m.t, m.t, m.t, m.t], c: 0, cv: cfg.cFirst, last: 0 }; P.set(p, x); } return x;
+    /* LOCKED NOTE #826: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    let x = P.get(p); if (!x) { const T = tours.get(m.gender + m.cat); x = { m: (T && T.n > 20 ? T.m : 0) + cfg.debut, v: cfg.first, at: m.t, n: 0, s: [0, 0, 0, 0], sv: [cfg.surf, cfg.surf, cfg.surf, cfg.surf], sat: [m.t, m.t, m.t, m.t], c: 0, cv: cfg.cFirst, last: 0 }; P.set(p, x); } else if (!x.n) { x.at = m.t; x.sat = [m.t, m.t, m.t, m.t]; } /* until his first match counts he is as new as on the first day */ return x;
   };
-  const base = (m) => { const k = m.gender + "|" + m.cat + "|" + kind(m.surface) + (m.surface & 8), g = m.gender + "|" + kind(m.surface); let b = bases.get(k); if (!b) { const up = bases.get(g); b = { c: up ? up.c : m.gender === 2 ? 0.6 : 1.1, n: up ? 5 : 0 }; bases.set(k, b); } if (!bases.has(g)) bases.set(g, { c: b.c, n: 0 }); return [b, bases.get(g)]; };
+  const base = (m) => { const k = m.gender + "|" + m.cat + "|" + kind(m.surface) + (m.surface & 8), g = m.gender + "|" + kind(m.surface); let b = bases.get(k); if (!b) { const up = bases.get(g); b = { c: up ? up.c : m.gender === 2 ? 0.6 : 1.1, n: up ? 5 : 0, own: 0 }; bases.set(k, b); } if (!bases.has(g)) bases.set(g, { c: b.c, n: 0, own: 0 }); return [b, bases.get(g)]; };
   const S = { P, bases }, thirds = new Map();
   /* the shape of the match as the app has it (shared/tn-formula.js): the share of match tiebreaks among the third sets of this kind of tournament, of the matches that were over by then */
   /* LOCKED NOTE #327: fixed for good, do not review or change. See LOCKED-NOTES.md. */
@@ -27,14 +28,15 @@ export function follow(cfg = RATING) {
     if (!m.retired && m.bo === 3 && m.sets.length === 3) { const q = m.gender + m.cat, o = thirds.get(q) || [0, 0]; o[0]++; if (m.mtb) o[1]++; thirds.set(q, o); }
     const r = S.before(m), { A, B, a, b, k } = r, long = m.bo === 5 ? 0.62 : 1, luck = cfg.luck * long * (m.retired ? 3 : 1), games = m.gA + m.gB; if (games < 6) return;
     const y = Math.log((m.gA + 0.5) / (m.gB + 0.5)) + cfg.win * (m.sa - m.sb), all = luck + r.v, sd = Math.sqrt(all), e = Math.max(-3 * sd, Math.min(3 * sd, y - r.x));
-    if (!m.retired) { const c = F.level(r.c), g = expected(c, r.x, Math.sqrt(r.v + r.day)), n = m.sets.length - (m.mtb ? 1 : 0), got = m.sets.slice(0, n).reduce((s, z) => s + z[0] + z[1], 0) / n, luckC = cfg.cLuck * 4.4 / n / (g.up * g.up), allC = luckC + r.cv, eC = (got - g.mean) / g.up, cut = 3 * Math.sqrt(allC), gain = (a.cv + b.cv) / allC + Math.max(cfg.cBase, 1 / (base(m)[0].n + 11)) * 0.5, f = Math.max(Math.min(0, (F.LEVEL[0] - r.c) / gain), Math.min(Math.max(0, (F.LEVEL[1] - r.c) / gain), Math.max(-cut, Math.min(cut, eC)))); A.c += a.cv / allC * f; B.c += b.cv / allC * f; A.cv = a.cv * (1 - a.cv / allC); B.cv = b.cv * (1 - b.cv / allC); for (const z of base(m)) { z.n++; z.c += Math.max(cfg.cBase, 1 / (z.n + 10)) * f * 0.5; } } else { A.cv = a.cv; B.cv = b.cv; }
+    if (!m.retired) { const c = F.level(r.c), g = expected(c, r.x, Math.sqrt(r.v + r.day)), n = m.sets.length - (m.mtb ? 1 : 0), got = m.sets.slice(0, n).reduce((s, z) => s + z[0] + z[1], 0) / n, luckC = cfg.cLuck * 4.4 / n / (g.up * g.up), allC = luckC + r.cv, eC = (got - g.mean) / g.up, cut = 3 * Math.sqrt(allC), gain = (a.cv + b.cv) / allC + Math.max(cfg.cBase, 1 / (base(m)[0].n + 11)) * 0.5, f = Math.max(Math.min(0, (F.LEVEL[0] - r.c) / gain), Math.min(Math.max(0, (F.LEVEL[1] - r.c) / gain), Math.max(-cut, Math.min(cut, eC)))); A.c += a.cv / allC * f; B.c += b.cv / allC * f; A.cv = a.cv * (1 - a.cv / allC); B.cv = b.cv * (1 - b.cv / allC); for (const z of base(m)) { z.n++; z.own++; z.c += Math.max(cfg.cBase, 1 / (z.n + 10)) * f * 0.5; } } else { A.cv = a.cv; B.cv = b.cv; }
     const kA = a.v / all, kB = b.v / all, jA = a.sv / all, jB = b.sv / all; A.m += kA * e; B.m -= kB * e; A.v = a.v * (1 - kA); B.v = b.v * (1 - kB); A.s[k] += jA * e; B.s[k] -= jB * e; A.sv[k] = a.sv * (1 - jA); B.sv[k] = b.sv * (1 - jB);
     for (const x of [A, B]) { x.at = Math.max(x.at, m.t); x.sat[k] = Math.max(x.sat[k], m.t); x.n++; if (x.n >= 8) { const q = m.gender + m.cat, T = tours.get(q) || { m: 0, n: 0 }; T.n++; T.m += (x.m - T.m) / Math.min(T.n, 400); tours.set(q, T); } }
   };
   return S;
 }
 /* what the app needs: the level of every kind of tournament and ground, and the players of the last 150 days, as short lists */
-export function handOut(S, now) { const base = {}, players = {}; for (const [k, b] of S.bases) if (b.n > 0) base[k] = Math.round(b.c * 1e4) / 1e4; for (const [p, x] of S.P) if (x.n >= F.RATED.minN && x.at > now / 1000 - 150 * DAY) players[p] = F.packPlayer(x); return { base, players }; }
+/* LOCKED NOTE #827: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+export function handOut(S, now) { const base = {}, players = {}; for (const [k, b] of S.bases) if (b.own > 0 /* learnt from matches, not only taken over */) base[k] = Math.round(b.c * 1e4) / 1e4; for (const [p, x] of S.P) if (x.n >= F.RATED.minN && x.at > now / 1000 - 150 * DAY) players[p] = F.packPlayer(x); return { base, players }; }
 /* all matches in order, each rated before it began. each(m, rate, S) */
 export function through(all, cfg, each) {
   const S = follow(cfg), late = all.map((m) => [knownAt(m.row, m.bo), m]).sort((x, y) => x[0] - y[0]); let n = 0;

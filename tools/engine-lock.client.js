@@ -150,13 +150,15 @@
       .then(function (a) {
         var s = a[0], j = a[1];
         if (j && j.ok && j.token) { save({ token: String(j.token), exp: Number(j.exp) }); keepLen(pin.length); missed = typed = 0; mode = "worker"; if (er) er.textContent = ""; if (inp) inp.value = ""; hide(); return; }
-        if (j && j.configured === false) { mode = "legacy"; hide(); return; }
+        /* LOCKED NOTE #818: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+        if (j && j.configured === false) { mode = "legacy"; if (inp) inp.value = ""; typed = 0; /* a typed PIN never stays in the page */ hide(); return; }
         if (inp) inp.value = ""; typed = 0;
         if (j && j.wrong && own === true && ++missed >= 2) { missed = 0; keepLen(0); }
         if (j && (j.locked || j.retryInMs > 0)) { if (er) er.textContent = "Too many wrong PINs — try again in " + Math.ceil(Number(j.retryInMs || 0) / 1000) + "s"; return; }
         if (j && j.wrong) { if (er) er.textContent = "Wrong PIN" + (j.triesLeft != null ? " (" + j.triesLeft + " tries before a wait)" : ""); return; }
         /* LOCKED NOTE #20: fixed for good, do not review or change. See LOCKED-NOTES.md. */
         if (j && j.error === "pin_not_4_to_8_digits") { if (er) er.textContent = "The PIN saved on the server is not 4 to 8 digits. Save a new one, then try again"; return; }
+        if (j && j.error === "not_the_engines_page") { if (er) er.textContent = "The PIN works only on the engine's own page. Open the engine from your home screen or its own address"; return; }
         if (j && j.error) { if (er) er.textContent = "The lock server can't check your PIN right now — try again in a minute"; return; }
         if (er) er.textContent = s === 429 ? "Server is rate-limited — wait a minute and press Unlock again" : "Can't reach the lock server — check your connection and try again";
       })

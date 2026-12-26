@@ -10,6 +10,8 @@ export function score(all, cfg) {
 }
 if (!isMainThread) { const S = await openSeasons(openStore()), all = prepare(S.all(), S.tours); parentPort.postMessage({ ready: all.length }); parentPort.on("message", (m) => parentPort.postMessage({ id: m.id, r: score(all, m.cfg) })); }
 else if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  /* LOCKED NOTE #828: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  { const a = process.argv.find((x) => x.startsWith("--minutes=")); if (a && !(Number(a.slice(10)) > 0)) { console.log("::error::--minutes must be a number above 0"); process.exit(1); } } /* else it ends green without having looked at anything */
   const arg = (n, d) => { const a = process.argv.find((x) => x.startsWith("--" + n + "=")); return a ? a.slice(n.length + 3) : d; }, late = Date.now() + Number(arg("minutes", 20)) * 60e3, N = 4, W = Array.from({ length: N }, () => new Worker(fileURLToPath(import.meta.url))), wait = new Map(), free = [], jobs = []; let id = 0;
   const next = () => { while (free.length && jobs.length) free.pop().postMessage(jobs.shift()); }, run = (cfg) => new Promise((ok) => { const k = ++id; wait.set(k, ok); jobs.push({ id: k, cfg }); next(); });
   W.forEach((w) => { w.on("error", (e) => { console.log("::error::" + e.stack); process.exit(1); }); w.on("message", (m) => { if (m.ready) console.log("matches: " + m.ready); else { wait.get(m.id)(m.r); wait.delete(m.id); } free.push(w); next(); }); });

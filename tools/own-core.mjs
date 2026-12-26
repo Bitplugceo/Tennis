@@ -6,7 +6,8 @@ export const AB = new Set(["gh", "sh", "fh"]), CUTS = [0.5, 0.52, 0.54, 0.56, 0.
 export const numberOf = (id) => Number(String(id).replace(/^sr:match:/, "")) || 0;
 /* the final score: from the record, else from the stored past matches; a retired or given-up match has none */
 export function finalFor(rec, row) {
-  if (row) return row[7] ? null : finalOf(scoreRow(row)); const r = rec.result; if (!r || !Array.isArray(r.sets) || r.void || r.retired) return null;
+  /* LOCKED NOTE #822: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (row && row[7]) return null; const own = row ? finalOf(scoreRow(row)) : null; if (own) return own; /* a stored row that is not whole: the record is asked */ const r = rec.result; if (!r || !Array.isArray(r.sets) || r.void || r.retired) return null;
   return finalOf({ st: "Ended", g: r.sets, ss: r.sets.filter((s) => s[0] > s[1]).length + ":" + r.sets.filter((s) => s[0] < s[1]).length });
 }
 /* 1 when the first side (over, player A) won at this line, 0 when it lost, null when the stake came back */

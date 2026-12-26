@@ -20,6 +20,8 @@ for (const [name, from] of [["PHONE-ROOM", "phone-room.js"], ["LINE-WATCH", "lin
   /* LOCKED NOTE #574: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   if (/<\/script|<!--/i.test(text)) throw new Error(from + " would end the page's script");
   if (i < 0 || j < i || out.indexOf(x, i + 1) >= 0 || out.indexOf(y, j + 1) >= 0) { console.error(name + ": its marks must stand in index.html exactly once"); process.exit(1); } out = out.slice(0, i) + text + out.slice(j + y.length); }
+/* LOCKED NOTE #819: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+{ const odd = process.argv.slice(2).find((x) => x !== "--check"); if (odd) { console.error("unknown option " + odd + ": nothing was written"); process.exit(1); } }
 if (process.argv.includes("--check")) { if (out !== html) { console.error("index.html is out of date: run node tools/build.js"); process.exit(1); } console.log("index.html is up to date"); }
 /* LOCKED NOTE #762: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 else { fs.writeFileSync(file, out); console.log("index.html written (" + Buffer.byteLength(out) + " bytes)"); }

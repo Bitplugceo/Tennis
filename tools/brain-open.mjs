@@ -6,6 +6,8 @@
 import fs from "fs"; import os from "os"; import path from "path"; import { execFileSync } from "child_process"; import { fileURLToPath } from "url"; import { openStore } from "./r2-store.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), KEY = "brain/v1/key.json", REPO = process.env.BRAIN_REPO || "git@github.com:Bitplugceo/thebetceo-brain.git", HOST = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n";
 const [sport, part = "auto"] = process.argv.slice(2).filter((x) => !x.startsWith("--")), MUST = process.argv.includes("--must"); if (!["basketball", "hockey", "football", "tennis", "baseball"].includes(sport)) { console.log("::error::which sport?"); process.exit(1); }
+/* LOCKED NOTE #820: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+const odd = process.argv.slice(2).find((x) => x.startsWith("--") && x !== "--must"); if (odd) { console.log("::error::unknown option " + odd); process.exit(1); } /* a slip of the pen never turns a must into a may */
 /* LOCKED NOTE #237: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 const store = openStore(), dir = fs.mkdtempSync(path.join(os.homedir(), ".brain-")), file = path.join(dir, "key"), hosts = path.join(dir, "hosts"), code = path.join(dir, "code"); fs.writeFileSync(hosts, HOST);
 /* LOCKED NOTE #615: fixed for good, do not review or change. See LOCKED-NOTES.md. */

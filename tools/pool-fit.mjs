@@ -16,16 +16,17 @@ export function poolRowOf(r) {
 }
 
 export function mergePool(oldRows, addRows, now) {
-  const cut = (now || Date.now()) - POOL_KEEP_DAYS * DAY, by = new Map();
-  (oldRows || []).forEach((r) => { if (r && r.id && r.t >= cut) by.set(r.id, r); });
+  const cut = (now || Date.now()) - POOL_KEEP_DAYS * DAY, soon = (now || Date.now()) + 10 * 60e3 /* a finished match lies in the past */, by = new Map();
+  (oldRows || []).forEach((r) => { if (r && r.id && r.t >= cut && r.t <= soon) by.set(r.id, r); });
   /* LOCKED NOTE #156: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-  (addRows || []).forEach((r) => { if (r && r.id && r.t >= cut) { const o = by.get(r.id); if (o) { const m = Object.assign({}, o, r); Object.keys(o).forEach((k) => { if (m[k] == null || m[k] === "") m[k] = o[k]; }); by.set(r.id, m); } else by.set(r.id, r); } });
+  (addRows || []).forEach((r) => { if (r && r.id && r.t >= cut && r.t <= soon) { const o = by.get(r.id); if (o) { const m = Object.assign({}, o, r); Object.keys(o).forEach((k) => { if (m[k] == null || m[k] === "") m[k] = o[k]; }); by.set(r.id, m); } else by.set(r.id, r); } });
   return [...by.values()].sort((a, b) => a.t - b.t);
 }
 
 export function fitPool(rows, now) {
   const t0 = now || Date.now();
-  const singles = rows.filter((r) => !isDoubles(r.h, r.a) && !isSimulated(r.cat) && leagueAllowed(r.cat, r.tn, r.h, r.a) && finalOf(r));
+  /* LOCKED NOTE #825: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const singles = rows.filter((r) => !(r.t > t0 + 10 * 60e3) && !isDoubles(r.h, r.a) && !isSimulated(r.cat) && leagueAllowed(r.cat, r.tn, r.h, r.a) && finalOf(r));
   const ratings = {}; Object.entries(fitRatings(singles)).forEach(([nm, v]) => { const k = nameKey(nm); if (!ratings[k] || v[1] > ratings[k][1]) ratings[k] = v; });
   const ids = {}; singles.forEach((r) => { if (r.hid) ids[r.hid] = nameKey(r.h); if (r.aid) ids[r.aid] = nameKey(r.a); });
   const elo = {}, pools = new Map();
@@ -39,7 +40,7 @@ export function fitPool(rows, now) {
       const la = loadOf(seen.get(ka), r.t), lb = loadOf(seen.get(kb), r.t);
       fat.push({ off: logit(TNEngine.eloExpected(ra.r, rb.r)), g: (la.g7 - lb.g7) / 10, m: la.m3 - lb.m3, y: f.sa > f.sb ? 1 : 0 });
     }
-    try { P.update({ t: r.t, a: ka, b: kb, winner: f.sa > f.sb ? "a" : "b", surface: surfaceOf(r.ground), level: levelOf(r.cat), slam: /(australian open|french open|roland garros|us open|wimbledon)/i.test(String(r.tn || "")) && !/qualif/i.test(String(r.tn || "")), walkover: false }); } catch (_e) { }
+    try { P.update({ t: r.t, a: ka, b: kb, winner: f.sa > f.sb ? "a" : "b", surface: surfaceOf(r.ground), level: levelOf(r.cat), slam: /\b(australian open|french open|roland garros|us open|wimbledon)\b/i.test(String(r.tn || "")) && !/qualif/i.test(String(r.tn || "")), walkover: false }); } catch (_e) { }
     const games = gamesOf(r.g); [ka, kb].forEach((k) => { if (!seen.has(k)) seen.set(k, []); seen.get(k).push({ t: r.t, games }); });
   });
   pools.forEach((P) => P.players.forEach((pl, id) => {

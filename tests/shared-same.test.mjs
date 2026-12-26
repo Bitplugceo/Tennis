@@ -5,14 +5,14 @@ const SAME = {
   "absences.js": "aca873ad4d56a998",
   "brain-watch.js": "850a5f99a913a94a",
   "data-quality.js": "961e08fc6a452c4d",
-  "decided.js": "af897f58f175d29c",
-  "edge-lab.js": "2d37c7b43505f944",
+  "decided.js": "6a078e98e5a9bbd9",
+  "edge-lab.js": "c7179d6c4e7b55ad",
   "line-watch.js": "cd67a5ba09b67329",
   "match-open.js": "4325b09d8c0b0c46",
   "one-rule.js": "8b0c7776c74737a2",
   "phone-room.js": "df88424041711978",
   "raid.js": "a9c66dba13a87f78",
-  "slip-book.js": "50d2b4f099f8ec6a",
+  "slip-book.js": "841c9e49f6e470c2",
   "table-view.js": "c7fd920c062039d3",
 };
 const dir = new URL("../shared/", import.meta.url), print = (f) => createHash("sha256").update(fs.readFileSync(new URL(f, dir))).digest("hex").slice(0, 16), here = fs.readdirSync(dir).filter((f) => f in SAME); let bad = 0;

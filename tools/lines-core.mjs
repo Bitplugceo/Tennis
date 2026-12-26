@@ -108,7 +108,8 @@ export function look(at, rows) {
   const off = (r) => (r[1] === null ? 5000 : Math.abs(r[1] - 5000)), main = use.find((r) => r[2] & MAIN) || use.reduce((a, b) => (off(b) < off(a) ? b : a));
   return [at, main[0], main[1], fairLine(use), open.length ? 0 : bare.length ? 2 : 1];
 }
-const moved = (a, b) => !a || a[1] !== b[1] || a[4] !== b[4] || (a[3] !== null && b[3] !== null ? Math.abs(a[3] - b[3]) >= S.MOVE : Math.abs(a[2] - b[2]) >= 100);
+/* LOCKED NOTE #823: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+const moved = (a, b) => !a || a[1] !== b[1] || a[4] !== b[4] || (a[3] === null) !== (b[3] === null) /* the even line came or went */ || (a[3] !== null && b[3] !== null ? Math.abs(a[3] - b[3]) >= S.MOVE : Math.abs(a[2] - b[2]) >= 100);
 
 /* a bookmaker that lists the teams the other way round is turned to the game's own order */
 const turnRow = (key, r) => (S.SIDED.test(key) ? [0 - r[0], r[1] === null ? null : 1e4 - r[1], r[2]].concat(r.length > 3 ? [r[4], r[3]] : []) : r);

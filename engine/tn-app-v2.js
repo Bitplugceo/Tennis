@@ -56,7 +56,8 @@ function tnV2Pool(gender) {
 }
 function tnV2Category(lg) {
   const own = catStats(lg), gender = tnGenderKeyFromLabel(lg.name, lg.cat) || tnV2CatGender(lg.cat);
-  const pool = tnV2Pool(gender) || tnV2Pool("");
+  /* LOCKED NOTE #788: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const pool = tnV2Pool(gender) || tnV2Pool("") || { n: 0, avgTotal: 21.3, p3: 0.3, mtb: 0.1 }; /* nothing at all is known: the averages of the matches the page was built with */
   const notes = [];
   if (/simulated/i.test(lg.cat)) notes.push("Simulated Reality events are computer-simulated, not real matches.");
   if (!own) { notes.push(`${lg.cat}: no category results in the data window; using the ${gender || "all-tour"} pool (${pool.n} matches).`); return { cat: lg.cat, n: 0, avgTotal: pool.avgTotal, p3: pool.p3, mtb: pool.mtb, gender, pooled: true, notes }; }
@@ -400,11 +401,14 @@ const tnCleanMinEdge = (o) => { const out = {}; Object.keys(tnCleanEntries(o)).f
 let g_tnMinEdge = (() => { try { const v = JSON.parse(localStorage.getItem(TN_MIN_EDGE_KEY) || "null"); if (v && v.minEdge) v.minEdge = tnCleanMinEdge(v.minEdge); return v && v.minEdge && Date.now() - Number(v.fetchedAt || 0) < 24 * 3600e3 ? v : null; } catch (_e) { return null; } })(), g_tnMinEdgeAt = 0;
 let g_tnEvalLeague = "";
 function tnTakeMinEdge(j) { if (!(j && j.ok && j.minEdge)) return; j.minEdge = tnCleanMinEdge(j.minEdge); g_tnMinEdge = Object.assign({}, j, { fetchedAt: Date.now() }); try { localStorage.setItem(TN_MIN_EDGE_KEY, JSON.stringify(g_tnMinEdge)); } catch (_s) {} }
+let g_tnMinEdgeTurn = 0;
 async function tnLoadMinEdge(force) {
   if (!force && Date.now() - g_tnMinEdgeAt < 15 * 60e3) return g_tnMinEdge;
   g_tnMinEdgeAt = Date.now();
+  const turn = ++g_tnMinEdgeTurn;
   try {
-    tnTakeMinEdge(await tnSoon(fetch(TN_WORKER_URL + "/tn/min-edge", { cache: "no-store" }).then((r) => r.json())));
+    /* LOCKED NOTE #841: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const j = await tnSoon(fetch(TN_WORKER_URL + "/tn/min-edge", { cache: "no-store" }).then((r) => r.json())); if (turn === g_tnMinEdgeTurn) tnTakeMinEdge(j); /* an answer that comes after a newer question is not taken */
   } catch (_e) {}
   return g_tnMinEdge;
 }
@@ -696,7 +700,11 @@ function tnV2LedgerRecord(lg, A, B, m, rows, inputs, fin) {
   if (i >= 0 && !lined(recR) && lined(L[i])) return; /* the lines are gone from the board: what was predicted on them stays */
   if (i >= 0 && L[i].result) return; if (i >= 0) L[i] = recR; else L.push(recR); tnV2LedgerSave(L);
 }
-async function tnV2LedgerSettle() {
+let g_tnV2SettleP = null;
+/* one round at a time: whoever asks meanwhile waits for the round that runs */
+/* LOCKED NOTE #844: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+function tnV2LedgerSettle() { return g_tnV2SettleP || (g_tnV2SettleP = tnV2SettleRound().finally(() => { g_tnV2SettleP = null; })); }
+async function tnV2SettleRound() {
   const L = tnV2LedgerLoad(); let changed = false;
   const now = Date.now();
   /* LOCKED NOTE #717: fixed for good, do not review or change. See LOCKED-NOTES.md. */
@@ -953,8 +961,8 @@ function tnV2LearningHtml() {
   const row = (a, b) => `<div class="row"><span>${a}</span><span>${b}</span></div>`;
   const sec = (id, title, body) => `<details class="sec" data-section="${id}"><summary class="sec-summary"><span class="sec-title">${title}</span><span class="sec-chevron" aria-hidden="true">▾</span></summary><div class="sec-body">${body}</div></details>`;
   const muted = (t) => `<div class="muted">${t}</div>`;
-  let ahead = 0;
-  const byMk = TN_V2_MARKETS.map((m) => { const r = rep.find((x) => x.market === m.k && x.window === W.use); if (!r) return ""; const judged = r.n >= 30, better = judged && r.logLoss < TN_COIN_LL; if (better) ahead++; return row(`<b>${tnV2Esc(TN_V2_LABEL[m.k])}</b><br>${r.n} settled · Brier ${r.brier.toFixed(4)}`, `model ${r.logLoss.toFixed(4)} · coin flip ${TN_COIN_LL.toFixed(4)}<br><span class="tag ${judged ? (better ? "PROVEN" : "HIGH") : "GATHERING"}">${judged ? (better ? "MODEL AHEAD" : "NO BETTER THAN A COIN FLIP") : "TOO FEW GAMES"}</span>`); }).join("");
+  let ahead = 0, counted = 0; /* counted: the markets with enough settled games to be judged */
+  const byMk = TN_V2_MARKETS.map((m) => { const r = rep.find((x) => x.market === m.k && x.window === W.use); if (!r) return row(`<b>${tnV2Esc(TN_V2_LABEL[m.k])}</b>`, "no settled predictions yet"); const judged = r.n >= 30, better = judged && r.logLoss < TN_COIN_LL; if (judged) counted++; if (better) ahead++; return row(`<b>${tnV2Esc(TN_V2_LABEL[m.k])}</b><br>${r.n} settled · Brier ${r.brier.toFixed(4)}`, `model ${r.logLoss.toFixed(4)} · coin flip ${TN_COIN_LL.toFixed(4)}<br><span class="tag ${judged ? (better ? "PROVEN" : "HIGH") : "GATHERING"}">${judged ? (better ? "MODEL AHEAD" : "NO BETTER THAN A COIN FLIP") : "TOO FEW GAMES"}</span>`); }).join("");
   const inUse = ' <span class="tag ARMED">IN USE</span>', f4 = (x) => (x === null || x === undefined ? "—" : x.toFixed(4));
   const byWin = row(`${TN_V2_FIRST_NAME}${changes ? "" : inUse}`, "the default") + TN_V2_CANDIDATES.map(([p, nm]) => { const q = W.paired[p + TN_V2.window] || {}; return row(`${nm}${W.use === p + TN_V2.window ? inUse : ""}`, `${q.n || 0} paired settled · log loss ${f4(q.llC)} vs default ${f4(q.llG)}${q.se ? " · gain " + f4(q.gain) + " ± " + f4(q.se) : ""}`); }).join("");
   const courts = {}; settled.forEach((rec) => { const k = rec.ground || "court not recorded"; courts[k] = (courts[k] || 0) + 1; });
@@ -983,7 +991,8 @@ function tnV2LearningHtml() {
     <button type="button" onclick="Promise.all([tnV2LedgerSettle(), tnV2LedgerSync()]).then(()=>renderTracker())">Settle + sync now</button><button type="button" class="alt" onclick="tnV2ExportLedger()">Export ledger (.json)</button><button type="button" class="alt" onclick="copyText(tnV2LearningPageText())">Copy entire Learning page</button><button type="button" class="alt" data-el="page">Download entire page (.txt)</button></section>`;
   const kpis = `<div class="grid">
     <div class="k">${info("settled", "Settled predictions tested")}<span class="k-label">Settled predictions tested</span><b>${settled.length}</b></div>
-    <div class="k">${info("ahead", "Markets where the model is ahead")}<span class="k-label">Markets model ahead</span><b>${ahead} / ${TN_V2_MARKETS.length}</b></div>
+    /* LOCKED NOTE #842: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    <div class="k">${info("ahead", "Markets where the model is ahead")}<span class="k-label">Markets model ahead</span><b>${ahead} / ${counted}</b></div>
     <div class="k">${info("window", "Strength model in use")}<span class="k-label">Strength model</span><b>${modelName}</b></div>
     <div class="k">${info("changes", "Live learned changes")}<span class="k-label">Policy</span><b><span class="tag ${changes ? "ARMED" : "OFF"}">${changes ? modelName.toUpperCase() : "DEFAULTS"}</span></b></div></div>`;
   let brain = []; try { brain = window.engineBrain.rows(); } catch (_e) { /* not loaded */ }
@@ -1018,7 +1027,7 @@ function tnV2UpgradesHtml(W, row, muted) {
   const BW = tnV2BlendWeights(), names = Object.fromEntries([[TN_V2_FIRST, TN_V2_FIRST_NAME]].concat(TN_V2_CANDIDATES.map(([p, nm]) => [p + TN_V2.window, nm])));
   const blend = Object.entries(BW.w).sort((a, b) => b[1] - a[1]).map(([k, w]) => row(tnV2Esc(names[k] || k), Math.round(w * 1000) / 10 + "%")).join("");
   /* LOCKED NOTE #458: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-  const CB = tnV2Calibration(W.use), cal = TN_V2_MARKETS.map((m) => { const r = CB.report[m.k] || {}; return row(tnV2Esc(TN_V2_LABEL[m.k] || m.k), r.passes ? `IN USE · a ${f4(r.a)}, b ${f4(r.b)} · held-out gain ${f4(r.gain)} ± ${f4(r.se)}` : r.n >= TN_V2.calibMinN ? `not used: held-out gain ${f4(r.gain)} ± ${f4(r.se)} is not above twice its standard error` + (r.bend ? `; chances above 70% are still pulled back by the factor ${r.bend}, learnt from the past matches` : "") : `${r.n || 0} of ${TN_V2.calibMinN} settled predictions` + (r.bend ? `; until then chances above 70% are pulled back by the factor ${r.bend}, learnt from the past matches` : "")); }).join("");
+  const CB = tnV2Calibration(W.use), cal = TN_V2_MARKETS.map((m) => { const r = CB.report[m.k] || {}; return row(tnV2Esc(TN_V2_LABEL[m.k] || m.k), r.passes ? `IN USE · a ${f4(r.a)}, b ${f4(r.b)} · held-out gain ${f4(r.gain)} ± ${f4(r.se)}` : r.n >= TN_V2.calibMinN ? `not used: held-out gain ${f4(r.gain)} ± ${f4(r.se)} is not above twice its standard error` + (r.bend ? `; chances above 70% are still corrected by the factor ${r.bend}, learnt from the past matches` : "") : `${r.n || 0} of ${TN_V2.calibMinN} settled predictions` + (r.bend ? `; until then chances above 70% are corrected by the factor ${r.bend}, learnt from the past matches` : "")); }).join("");
   const D = tnV2UnderdogLean(), decided = D.won + D.lost;
   const dog = row("Handicap picks on the underdog", `${D.dog} of ${D.n} (${pc(D.dog, D.n)})`) + row("Handicap picks settled", `${D.won} won · ${D.lost} lost · ${D.push} push (hit rate ${pc(D.won, decided)})`)
     + row("Underdog picks settled", `${D.dogWon} won · ${D.dogLost} lost (hit rate ${pc(D.dogWon, D.dogWon + D.dogLost)})`)
@@ -1062,7 +1071,8 @@ function tnResultText(p) {
 /* LOCKED NOTE #649: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 function tnV2SrcFilterHtml() {
   const src = window.__tnTrkSrc || "all";
-  const b = (k, t) => `<button type="button" data-tn-src="${k}" style="font-size:11px;font-weight:800;padding:3px 10px;border-radius:12px;border:1px solid var(--muted);cursor:pointer;${src === k ? "background:var(--tracker-strong, #333);color:var(--panel, #fff);" : "background:transparent;color:inherit;"}">${t}</button>`;
+  /* LOCKED NOTE #843: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const b = (k, t) => `<button type="button" data-tn-src="${k}" aria-pressed="${src === k}" style="font-size:11px;font-weight:800;padding:3px 10px;border-radius:12px;border:1px solid var(--muted);cursor:pointer;${src === k ? "background:var(--tracker-strong, #333);color:var(--panel, #fff);" : "background:transparent;color:inherit;"}">${t}</button>`;
   return `<div id="bbAutoFilterBar" style="display:flex;gap:6px;margin:6px 0 2px;flex-wrap:wrap;">${b("all", "All")}${b("my", "My picks")}${b("auto", "Auto")}</div>`;
 }
 if (typeof document !== "undefined") document.addEventListener("click", (e) => { const t = e.target && e.target.closest && e.target.closest("[data-tn-src]"); if (!t) return; window.__tnTrkSrc = t.getAttribute("data-tn-src"); try { renderTracker(); } catch (_e) {} });

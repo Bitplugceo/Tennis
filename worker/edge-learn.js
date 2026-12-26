@@ -1,5 +1,6 @@
 /* Design: 120 settled games per league and market, never pooled across leagues; every setting is tried and the winner
    must also win on the newest games. */
+import { sideFits } from "./results.js";
 export const EDGE_RULES = Object.freeze({ minRows: 120, lo: 0.005, hi: 0.12, step: 0.0025, start: 0.03, trainShare: 0.7, minTrainPlays: 15, minTestPlays: 8,
   minGain: 0.02, alpha: 0.05, rollbackAfter: 20, windowDays: 120, minWinRate: 0.55 });
 const R0 = EDGE_RULES, WIN_SCORE = (1 - R0.minWinRate) / R0.minWinRate;
@@ -9,8 +10,11 @@ export function edgeRowsOfRecord(rec, grade) {
   const out = [];
   if (!rec || !rec.league || !Array.isArray(rec.markets)) return out;
   const lowConf = rec.conf === "Low" || rec.conf === "Very low";
+  const seen = new Set(); /* a market that stands twice counts once */
   rec.markets.forEach((q) => {
-    if (!q || !q.k || !q.side || q.line === null || q.line === undefined || !Number.isFinite(Number(q.line))) return;
+    if (!q || seen.has(q.k)) return; seen.add(q.k);
+    /* LOCKED NOTE #779: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (!q.k || !sideFits(q.k, q.side) || q.line === null || q.line === undefined || !Number.isFinite(Number(q.line))) return;
     const num = (v) => (v === null || v === undefined || v === "" ? NaN : Number(v)); /* no number is not nought */
     /* LOCKED NOTE #554: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     const s1 = num(q.s1), push = Number(q.push) || 0; if (!(s1 >= 0) || !(push >= 0 && push < 1) || s1 + push > 1 + 1e-6) return;

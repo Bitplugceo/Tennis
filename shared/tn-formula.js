@@ -21,6 +21,8 @@ function category(own, pool, priorN) {
 }
 const calMemo = new Map();
 function calibrate(C) {
+  /* LOCKED NOTE #789: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (!C || !Number.isFinite(C.avgTotal) || !Number.isFinite(C.p3)) throw new Error("the averages of this kind of tournament are no numbers"); /* never worked out, never remembered */
   const key = (C.cat || "") + "|" + C.avgTotal.toFixed(3) + "|" + C.p3.toFixed(4);
   if (!calMemo.has(key)) { if (calMemo.size > 4000) calMemo.clear(); calMemo.set(key, Eng.calibrateCategory(C.avgTotal, C.p3, "bo3-tb7")); }
   return calMemo.get(key);
@@ -200,7 +202,8 @@ function meet(A, B, base, k, t, C, women) { const a = aged(A, t, k, C), b = aged
    lower ran away and never came back. It stays between these two. */
 const LEVEL = Object.freeze([0, 3]), level = (c) => Math.max(LEVEL[0], Math.min(LEVEL[1], c));
 /* the same as the numbers every market is worked out from: c level, d gap, s how unsure d is */
-function rate(r) { const c = level(r.c), d = Eng.gapForShareLogit(c, r.x); return { c, d, s: Math.sqrt(r.v + r.day) / Math.max(0.2, Eng.shareSlope(c, d)), nA: r.nA, nB: r.nB, x: r.x, v: r.v }; }
+/* LOCKED NOTE #780: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+function rate(r) { if (![r.v, r.day, r.x, r.c].every(Number.isFinite) || r.v + r.day < 0) return null; /* how sure it is, is not known: no rating is better than a perfectly sure one */ const c = level(r.c), d = Eng.gapForShareLogit(c, r.x); return { c, d, s: Math.sqrt(r.v + r.day) / Math.max(0.2, Eng.shareSlope(c, d)), nA: r.nA, nB: r.nB, x: r.x, v: r.v }; }
 const r4 = (x) => Math.round(x * 1e4) / 1e4, r5 = (x) => Math.round(x * 1e5) / 1e5;
 /* a player as a short list, and back */
 const packPlayer = (x) => [r4(x.m), r5(x.v), Math.round(x.at), x.n, r4(x.c), r5(x.cv), ...x.s.map(r4), ...x.sv.map(r5), ...x.sat.map(Math.round)];

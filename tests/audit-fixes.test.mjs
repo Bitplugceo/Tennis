@@ -67,7 +67,7 @@ const slamStep = (lg) => { const r = P.poolRowOf({ id: "sr:match:1601", t: now -
 const eN = slamStep("ATP Halle, Germany Men Singles"), eS = slamStep("Wimbledon, London, Great Britain Men Singles"), eQ = slamStep("Wimbledon, Qualification Men Singles");
 ok("a Grand Slam win moves Elo by the slam weight 1.1 (Elo is stored to 0.1): " + [eN, eS, eQ].join(" "), eN > 0 && Math.abs(eS / eN - 1.1) < 0.01 && Math.abs(eQ - eN) < 1e-9);
 const src = (f) => fs.readFileSync(path.join(here, "..", f), "utf8");
-ok("the worker's Elo rebuild passes the slam flag too", /slam: \/\(australian open\|french open\|roland garros\|us open\|wimbledon\)\/i\.test/.test(src("worker/backend.js")));
+ok("the worker's Elo rebuild passes the slam flag too", /slam: \/\\b\(australian open\|french open\|roland garros\|us open\|wimbledon\)\\b\/i\.test/.test(src("worker/backend.js")));
 
 /* a fake R2 bucket that honours onlyIf.etagMatches and takes 5 ms a call, so two requests overlap and update() retries */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -87,7 +87,7 @@ const fakeEnv = () => { let seq = 0; const store = new Map(); return { store, BR
   const left = await readRange(env, "picks46", t - 864e5, t + 864e5, key, () => 0);
   ok("purgeRows reports each removed row once after a retry: " + JSON.stringify(res), res && res.removed === 1 && left.length === 2);
   const json = (b, st) => new Response(JSON.stringify(b), { status: st || 200, headers: { "content-type": "application/json" } });
-  const pick = (sig) => ({ signature: sig, eventId: "sr:match:4601", eventDate: Date.now() + 2 * 3600e3, marketKey: "tg", side: "over", line: 20.5, createdAt: Date.now() });
+  const pick = (sig) => ({ signature: sig, eventId: "sr:match:4601", eventDate: Date.now() + 2 * 3600e3, marketKey: "tg", side: "OVER", line: 20.5, createdAt: Date.now() });
   const post = async (sig) => { const u = new URL("https://worker.invalid/tn/picks"); const r = await backendRoute(new Request(u, { method: "POST", body: JSON.stringify({ picks: [pick(sig)] }) }), u, env, { waitUntil() {} }, json); return r.json(); };
   await post("seed|tg"); const [a, b] = await Promise.all([post("devA|tg"), sleep(1).then(() => post("devB|tg"))]);
   ok("two overlapping pick uploads each report one added row: " + JSON.stringify([a, b]), a.added === 1 && b.added === 1 && a.updated === 0 && b.updated === 0);

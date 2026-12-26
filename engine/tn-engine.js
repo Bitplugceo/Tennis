@@ -341,6 +341,7 @@
   };
 
   function calibrateCategory(avgTotal, p3, fmtIn) {
+    if (!Number.isFinite(avgTotal) || !Number.isFinite(p3)) throw new Error("the averages of this kind of tournament are no numbers");
     const fmt = getFormat(fmtIn || "bo3-tb7");
     const stats = (c, s) => { const D = gapDistribution(c, 0, s, fmt, null), M = marginals(D); return { eT: meanOf(M.T), p3: M.S.get(3) || 0 }; };
     const err = (c, s) => { const q = stats(c, s); return ((q.eT - avgTotal) / 0.3) ** 2 + ((q.p3 - p3) / 0.02) ** 2; };

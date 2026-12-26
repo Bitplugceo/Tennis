@@ -34,11 +34,16 @@ async function pushChange(env, change) {
   }
   throw new Error("push_state_busy");
 }
+/* the two halves of the stored key belong together, or it can sign nothing a phone accepts */
+function pushPairOk(v) {
+  try { if (!v || typeof v.pub !== "string" || !v.jwk || typeof v.jwk.d !== "string" || !v.jwk.d) return false; const p = pushUnb64u(v.pub); return p.length === 65 && p[0] === 4 && pushB64u(p.slice(1, 33)) === String(v.jwk.x) && pushB64u(p.slice(33)) === String(v.jwk.y); } catch (_e) { return false; }
+}
 async function pushVapid(env, st) {
-  if (!st.vapid || !st.vapid.pub || !st.vapid.jwk) {
+  /* LOCKED NOTE #800: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (!pushPairOk(st.vapid)) {
     const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
     const made = { pub: pushB64u(await crypto.subtle.exportKey("raw", kp.publicKey)), jwk: await crypto.subtle.exportKey("jwk", kp.privateKey), at: Date.now() };
-    st.vapid = (await pushChange(env, (x) => { if (!x.vapid || !x.vapid.pub || !x.vapid.jwk) x.vapid = made; })).vapid;
+    st.vapid = (await pushChange(env, (x) => { if (!pushPairOk(x.vapid)) x.vapid = made; })).vapid;
   }
   return st.vapid;
 }

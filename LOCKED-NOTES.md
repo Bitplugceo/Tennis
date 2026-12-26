@@ -76,7 +76,7 @@ Where: `worker/push.js`
 
 **#15 Pick saved without a line**  
 Before: A pick saved without a line was settled as if its line were 0.  
-Now: A pick without a line is never settled as a win or a loss.  
+Now: A pick without a line is never settled as a win or a loss. (Since 26 Dec 2026 only a number, or a text with one, is a line, issue 1330.)  
 Where: `worker/results.js`
 
 **#16 Unlock shared between tabs**  
@@ -316,7 +316,7 @@ Where: `engine/tn-app-v2.js`
 
 **#63 The debug log keeps its place and its button keeps its name**  
 Before: The open log jumped to the top with every new line, and a second tap on Copy left the button on COPIED!.  
-Now: The log stays where you scrolled to, and the button always goes back to Copy Log.  
+Now: The log stays where you scrolled to, and the button always goes back to Copy Log. (Since 26 Dec 2026 the line that is being read stays in its place too, issue 1320.)  
 Where: `index.html`
 
 **#64 Every test runs by itself**  
@@ -781,7 +781,7 @@ Where: `index.html`
 
 **#156 Audit issue 50: Duplicate-row merge throws away period metrics**  
 Before: Tennis equivalent is 'mergePool' (tools/pool-fit.mjs): a later duplicate row replaced the earlier wholesale.  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Tennis equivalent is 'mergePool' (tools/pool-fit.mjs): a later duplicate row replaced the earlier wholesale. Proven: hid/ground/cat present only in the earlier row were lost. Merge now keeps earlier fields when the later copy has null/empty for them. No period-metric structure exists in tennis.  
+Now: Fixed in tennis (Phase 5, local commit b21035a): Tennis equivalent is 'mergePool' (tools/pool-fit.mjs): a later duplicate row replaced the earlier wholesale. Proven: hid/ground/cat present only in the earlier row were lost. Merge now keeps earlier fields when the later copy has null/empty for them. No period-metric structure exists in tennis. (Since 26 Dec 2026 a match dated tomorrow is no finished match, issue 1583.)  
 Where: `tools/pool-fit.mjs`
 
 **#157 Audit issue 57: Slower older event fetch overwrites the fresh fetch in the Sporty event cache**  
@@ -906,7 +906,7 @@ Where: `shared/tn-formula.js`
 
 **#181 Audit issue 163: Picks-ingest size caps are enforced after buffering everything, and in characters not bytes**  
 Before: Picks-ingest size caps are enforced after buffering everything, and in characters not bytes. Proven: pool 'rows' upload pulled all 51 MB of a made-up stream before the 40 MB cap rejected it ('request.arrayBuffer()' first), and picks/ledger/fast POSTs had no body cap at all. Pool upload now streams and cancels past the cap; picks/ledger/fast POST bodies are stream-capped at 8 MB ('cappedBody') before parsing.  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: pool 'rows' upload pulled all 51 MB of a made-up stream before the 40 MB cap rejected it ('request.arrayBuffer()' first), and picks/ledger/fast POSTs had no body cap at all. Pool upload now streams and cancels past the cap; picks/ledger/fast POST bodies are stream-capped at 8 MB ('cappedBody') before parsing. After the fix the same stream is refused after ≤42 chunks. When the server gives a body without a reader, it is read whole first and then measured; Cloudflare always gives a reader.  
+Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: pool 'rows' upload pulled all 51 MB of a made-up stream before the 40 MB cap rejected it ('request.arrayBuffer()' first), and picks/ledger/fast POSTs had no body cap at all. Pool upload now streams and cancels past the cap; picks/ledger/fast POST bodies are stream-capped at 8 MB ('cappedBody') before parsing. After the fix the same stream is refused after ≤42 chunks. When the server gives a body without a reader, it is read whole first and then measured; Cloudflare always gives a reader. (Since 26 Dec 2026 the pool has a cap of its own, issue 1511.)  
 Where: `worker/backend.js`
 
 **#182 Audit issue 164: Push verdict grades missing period scores as 0–0 and double-counts duplicated periods**  
@@ -2291,7 +2291,7 @@ Where: `engine/tn-app-v2.js`
 
 **#458 Audit issue 2243: the calibration line on the learning page**  
 Before: True (index.html, the calibration rows). The bend from the past matches is still used when the market has enough matches but its own calibration is not switched on. The page then says only "not used" and leaves the bend out.  
-Now: It also says so when the chances are still pulled back by the past matches. Only tennis has this line.  
+Now: It also says so when the chances are still pulled back by the past matches. Only tennis has this line. (Since 26 Dec 2026 the word is corrected: the factor can also push outwards, issue 1401.)  
 Where: `engine/tn-app-v2.js`
 
 **#459 Audit issue 2245: the number of live learned changes**  
@@ -2356,7 +2356,7 @@ Where: `worker/backend.js`
 
 **#471 Audit issue 2453: a cache that hangs**  
 Before: A cache that hangs would keep the Cloudbet pages waiting; the platform ends such a run.  
-Now: Nobody waits for it longer than three seconds. The others keep Cloudbet's answers in their own storage, not in this cache.  
+Now: Nobody waits for it longer than three seconds. The others keep Cloudbet's answers in their own storage, not in this cache. (Since 26 Dec 2026 a cache that fails at once stops nothing either, issue 1560.)  
 Where: `worker/tennis-worker.js`
 
 **#472 Audit issue 2268: a player number that leads to a name without a rating**  
@@ -2946,7 +2946,7 @@ Where: `tools/settings-job.mjs`
 
 **#589 Audit issue 535: a match with a number that is none, and a tournament that changed its name**  
 Before: A match number that is no number would be stored as empty. The source does not send it.  
-Now: The match is refused, the new name is taken and only the surface is kept. The other engines keep their past games in another way.  
+Now: The match is refused, the new name is taken and only the surface is kept. The other engines keep their past games in another way. (Since 26 Dec 2026 all that is known stays, issue 1595.)  
 Where: `tools/season-store.mjs`
 
 **#590 Audit issue 536: a chance asked for half a game**  
@@ -3451,7 +3451,7 @@ Where: `index.html`
 
 **#690 Audit issue 973: the share of match tiebreaks of a group**  
 Before: An impossible share of match tiebreaks would be accepted from the server.  
-Now: It lies between 0 and 1. Only tennis has this part.  
+Now: It lies between 0 and 1. Only tennis has this part. (Since 26 Dec 2026 the other numbers are looked at too, issue 1511.)  
 Where: `worker/backend.js`
 
 **#691 Audit issue 982: the note about the DQ badge**  
@@ -3706,7 +3706,7 @@ Where: `index.html`
 
 **#741 Audit issue 1186: the head of the table when there is no pick**  
 Before: An empty list still shows the head of the table.  
-Now: It is not shown. Football hides its table itself.  
+Now: It is not shown. Football hides its table itself. (Since 26 Dec 2026 the same rule as in basketball and ice hockey, whose table has two bodies.)  
 Where: `index.html`
 
 **#742 Audit issue 1192: one bad row in the answer of a bookmaker**  
@@ -3873,3 +3873,353 @@ Where: `engine/tn-engine.js`
 Before: True for this copy: the list in tests/brain-watch.test.mjs of tennis has no baseball, while the remark says it is the same file in all engines. Baseball has its own copy that does know baseball, and it has a private part since 26 December.  
 Now: It knows the routes of all five engines and says so when one is missing. Football has no brain of its own.  
 Where: `tests/brain-watch.test.mjs`
+
+**#775 Audit issue 1320: the log that is open while new lines come in**  
+Before: When you read back in the log, it moves a little with each new line.  
+Now: The line that is being read stays in its place.  
+Where: `index.html`
+
+**#776 Audit issue 1325: an answer of SportyBet that is only a code**  
+Before: Some refusals of SportyBet are shown as a code word.  
+Now: The message says it in plain words; a bare code never reaches the page.  
+Where: `shared/slip-book.js`
+
+**#777 Audit issue 1326: a page whose lock did not load, in the background run**  
+Before: A background run with a wrong key can end as "good" though it did nothing.  
+Now: It counts as shut and the run ends red. Basketball has another background run; football has no page in its runs.  
+Where: `tools/shadow-run.js`
+
+**#778 Audit issue 1330: a line that is a true, a list or an empty text**  
+Before: A pick with an empty line of spaces would be settled as line 0. The engine writes no such line.  
+Now: It is no line, so nothing is judged with it. Only tennis has this part.  
+Where: `worker/results.js`
+
+**#779 Audit issue 1344: a side that does not belong to its market**  
+Before: Impossible chances would be accepted by the learner.  
+Now: The edge learner leaves it out. Only tennis has this part.  
+Where: `worker/edge-learn.js`
+
+**#780 Audit issue 1345: a rating whose spread is below zero or no number**  
+Before: An impossible (negative) uncertainty would count as "sure".  
+Now: It gives no rating instead of a perfectly sure one. Only tennis has this part.  
+Where: `shared/tn-formula.js`
+
+**#781 Audit issue 1346: more than 200 times at which the page must look again**  
+Before: With more than 200 waiting matches, the second look comes later.  
+Now: The first ones stay, the furthest one goes. Football shows nothing that is decided while it plays.  
+Where: `shared/decided.js`
+
+**#782 Audit issue 1349: a file of picks that was changed by hand or made by a newer page**  
+Before: A backup does not check its own code when you bring it back.  
+Now: The question before restoring says so. Ice hockey, basketball and football have no such file.  
+Where: `shared/edge-lab.js`
+
+**#783 Audit issue 1371: the remark about whole lines in the slip part**  
+Before: When no half line is open, a whole line is taken, though the remark says never.  
+Now: It says what the code does: a whole line only when no .5 line is offered.  
+Where: `shared/slip-book.js`
+
+**#784 Audit issue 1379: one broken row, or a broken file, of a day of final scores**  
+Before: A damaged results file would stop the settling on every pass.  
+Now: The other matches of the day are still settled. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#785 Audit issue 1380: a pick without a match, a date or a side that fits its market**  
+Before: A pick with a made-up market would be stored. The app sends none.  
+Now: It is not taken: it could never be settled. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#786 Audit issue 1384: an answer with no match at all from the price source**  
+Before: If Cloudbet answers "no matches" without an error, its lines of before are dropped.  
+Now: The list of before stays. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#787 Audit issue 1391: the tries that are left before a wait**  
+Before: "0 tries left" is shown when there is still one.  
+Now: The number is the true one.  
+Where: `worker/engine-lock.js`
+
+**#788 Audit issue 1399: a prediction before any pool of matches is there**  
+Before: An empty list of averages would crash. The page has built-in ones.  
+Now: It uses the averages of the matches the page was built with. Only tennis has this part.  
+Where: `engine/tn-app-v2.js`
+
+**#789 Audit issue 1403: averages of a kind of tournament that are no numbers**  
+Before: If the averages were broken, a made-up shape would be used quietly.  
+Now: They are refused and never remembered. Only tennis has this part.  
+Where: `shared/tn-formula.js`
+
+**#790 Audit issue 1505: a league name with blanks around it**  
+Before: A league name that starts with a space could pass the block for small leagues.  
+Now: It is found as the same name. The part in the server stands in a locked file.  
+Where: `index.html`
+
+**#791 Audit issue 1507: a page that cannot start because of a broken line**  
+Before: A broken app file shows the crash screen after 15 seconds instead of at once.  
+Now: It says so instead of staying white; once it runs, a fault in one part does not cover it. A clean-up that nothing used is gone (issue 1508). Football has no such screen.  
+Where: `index.html`
+
+**#792 Audit issue 1509: which match a stored result belongs to**  
+Before: A saved prediction could name another match. The app does not send such rows.  
+Now: The row says it, never what is packed in it. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#793 Audit issue 1511: the size and the numbers of the pool that is sent up**  
+Before: A very big upload of ratings is accepted.  
+Now: Both have limits. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#794 Audit issue 1512: broken numbers about tiredness**  
+Before: Impossible averages would be accepted from our own job.  
+Now: They are left out. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#795 Audit issue 1513: a list that names a prediction whose file is missing**  
+Before: If saving a fast copy failed halfway, that match has no fast copy until a newer one comes.  
+Now: The file is written anew. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#796 Audit issue 1514: a pick that stands twice in one upload**  
+Before: A count says "updated" where it was new.  
+Now: It counts as what it was the first time. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#797 Audit issue 1515: a pool in which no kind of tournament has enough matches**  
+Before: One empty average would stop the whole list.  
+Now: The own results are used. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#798 Audit issue 1516: a look at a match that is dated tomorrow**  
+Before: A check time in the future would delay a match.  
+Now: It holds the match back no longer. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#799 Audit issue 1518: a slash in the name of the group**  
+Before: A competition with a slash in its group name is taken for doubles in one tool.  
+Now: It is read like one in the name of the tournament. Only tennis has this part.  
+Where: `tools/season-store.mjs`
+
+**#800 Audit issue 1519: stored keys for the notifications that do not belong together**  
+Before: A damaged key for messages is never made new.  
+Now: They are made anew.  
+Where: `worker/push.js`
+
+**#801 Audit issue 1521: a day file whose rows are no list**  
+Before: A damaged file could swallow a new row without a word.  
+Now: It is left as it is and the pass says so. Only tennis has this part.  
+Where: `worker/shards.js`
+
+**#802 Audit issue 1524: an answer of Cloudflare that is a refusal**  
+Before: Half an answer about the usage is taken as whole.  
+Now: It is not read as a number of requests. Only tennis has this part.  
+Where: `worker/usage.js`
+
+**#803 Audit issue 1525: a day that could not be read while a match was found**  
+Before: Cloudbet errors of another day are not told when a match is found.  
+Now: The answer says so. Only tennis has this part.  
+Where: `worker/tennis-worker.js`
+
+**#804 Audit issue 1528: the question before deleting on a very small screen**  
+Before: On a very low screen the buttons of the delete question can fall off.  
+Now: The card can be scrolled, so its buttons are always in reach.  
+Where: `index.html`
+
+**#805 Audit issue 1531: the buttons that are only a sign**  
+Before: Five buttons with a picture have no name for a screen reader.  
+Now: They have a name for a screen reader.  
+Where: `index.html`
+
+**#806 Audit issue 1532: the crash screen**  
+Before: Two crashes at once show two crash screens.  
+Now: It comes once, also when the page has no body yet. Football has no such screen.  
+Where: `index.html`
+
+**#807 Audit issue 1533: a fault that ends like another one**  
+Before: A message can be left out when it is the end of the one before.  
+Now: It gets a line of its own. Basketball and ice hockey compare the whole text already.  
+Where: `index.html`
+
+**#808 Audit issue 1534: a fault with something in it that cannot be written as text**  
+Before: A log line can be lost for a rare kind of data.  
+Now: It is still written down. Basketball and ice hockey did so already.  
+Where: `index.html`
+
+**#809 Audit issue 1536: a group name with signs of the page in it**  
+Before: The first letter of a league name is put on the page without a check.  
+Now: It is shown as text. Only tennis has this part.  
+Where: `index.html`
+
+**#810 Audit issue 1537: a last set of 13-12**  
+Before: A tiebreak in a very long final set is not counted.  
+Now: It counts as a tiebreak. Only tennis has this part.  
+Where: `index.html`
+
+**#811 Audit issue 1540: a match for which the source gave no answer**  
+Before: If one look-up of a result fails, that match waits for the normal time again.  
+Now: It is asked for again within the hour. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#812 Audit issue 1547: a market that stands twice in one match**  
+Before: A market that stands twice in one prediction counts twice for the pause rule. The app does not write that.  
+Now: It counts once. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#813 Audit issue 1548: the numbers beside the ratings**  
+Before: The ratings page can show the time of another file.  
+Now: They come from the source of the ratings. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#814 Audit issue 1549: a league without an entry in the list of pauses**  
+Before: A damaged pause file could stop one step after a formula change.  
+Now: It stops nothing. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#815 Audit issue 1552: a pick of a market that was taken out**  
+Before: A pick of a removed market would be set to VOID. None is left.  
+Now: It is not settled. Only tennis has this part.  
+Where: `worker/results.js`
+
+**#816 Audit issue 1553: the PIN typed from another website**  
+Before: Another website could send wrong PINs in your browser and make you wait. It can not find your PIN that way.  
+Now: It works on the engine's own page and in its own jobs only; another page gets no try and no answer.  
+Where: `worker/engine-lock.js`
+
+**#817 Audit issue 1569: a bet dated tomorrow, or a result that is neither won nor lost**  
+Before: A bet in the future counts a little in the honest chance.  
+Now: It teaches the honest chances nothing. Basketball and football have no such job.  
+Where: `tools/honest-core.mjs`
+
+**#818 Audit issue 1571: a typed PIN when the server has no lock**  
+Before: The PIN can stay in the hidden box when there is no lock.  
+Now: It does not stay in the page. Basketball empties the box already.  
+Where: `tools/engine-lock.client.js`
+
+**#819 Audit issue 1573: an option that the page builder does not know**  
+Before: A typing mistake in the build command writes the page.  
+Now: It stops and writes nothing.  
+Where: `tools/build.js`
+
+**#820 Audit issue 1574: a wrongly written option for the private brain**  
+Before: A typing mistake in a command is not told.  
+Now: It stops the job instead of making a must into a may. Football has no brain of its own.  
+Where: `tools/brain-open.mjs`
+
+**#821 Audit issue 1576: more than 20 leagues or 8 versions in the honest report**  
+Before: A report stops after 20 leagues without saying so.  
+Now: It says how many more there are. Basketball and football have no such report.  
+Where: `tools/honest-core.mjs`
+
+**#822 Audit issue 1578: a stored match whose score is not whole**  
+Before: When one source says "stopped", the full score of the other source is not used in a report.  
+Now: The result of the record is used. Only tennis has this part.  
+Where: `tools/own-core.mjs`
+
+**#823 Audit issue 1580: the even line that comes or goes**  
+Before: A small change in the line history is not written down.  
+Now: It is written down as a move. Football's file is locked; basketball keeps its lines elsewhere.  
+Where: `tools/lines-core.mjs`
+
+**#824 Audit issue 1582: a game that was moved over midnight**  
+Before: A match moved past midnight has no price in the test sum.  
+Now: Its recorded prices are found on the day beside. Football has no such report.  
+Where: `tools/money-core.mjs`
+
+**#825 Audit issue 1583: a finished match dated tomorrow**  
+Before: A finished match with a date in the future would be accepted.  
+Now: It is not taken into the pool or the ratings. Only tennis has this part.  
+Where: `tools/pool-fit.mjs`
+
+**#826 Audit issue 1585: a newcomer whose first match was broken off**  
+Before: A very short first match makes a new player a little too "old".  
+Now: He is as new as before. Only tennis has this part.  
+Where: `tools/ratings-core.mjs`
+
+**#827 Audit issue 1586: a kind of tournament without a match of its own**  
+Before: A borrowed starting value is given out as if it were learnt.  
+Now: Its number is not handed out as learnt. Only tennis has this part.  
+Where: `tools/ratings-core.mjs`
+
+**#828 Audit issue 1587: 0 or a word as the number of minutes for the ratings**  
+Before: A run with 0 minutes ends as good.  
+Now: The job stops with a clear no. Ice hockey and American football have no such option.  
+Where: `tools/ratings-fit.mjs`
+
+**#829 Audit issue 1591: how the line moved after a pick whose stake came back**  
+Before: In a report on moving lines, picks that pushed are left out.  
+Now: It is counted too. Only tennis has this part.  
+Where: `tools/real-job.mjs`
+
+**#830 Audit issue 1592: the number of requests that could not be read**  
+Before: If the usage can not be read, the run stays green without a warning.  
+Now: The report shows it as a warning. Basketball and football have no such report.  
+Where: `tools/room.mjs`
+
+**#831 Audit issue 1593: 0 or a word as the number of matches to check**  
+Before: A check of 0 matches ends as good.  
+Now: The job stops with a clear no. Only tennis has this part.  
+Where: `tools/season-check.mjs`
+
+**#832 Audit issue 1594: a source that says no in the middle of the day lists**  
+Before: If a source refuses early, the days read so far are lost and read again.  
+Now: What was read is kept and the run still ends red. The other engines store each league or season by itself.  
+Where: `tools/season-fill.mjs`
+
+**#833 Audit issue 1595: a tournament whose ground is not told in one answer**  
+Before: One match can change the court of a whole tournament in the store.  
+Now: What is known stays; one match never changes it. Only tennis has this part.  
+Where: `tools/season-store.mjs`
+
+**#834 Audit issue 1596: a month that was stored just before a run broke off**  
+Before: If saving stops at the last step, a month is not found until it is written again.  
+Now: It is taken up, though the list does not name it yet. The other engines read one file for each league or season.  
+Where: `tools/season-store.mjs`
+
+**#835 Audit issue 1597: the setting for the number of sets**  
+Before: A report shows a setting that was never proven.  
+Now: The report says that it is chosen, not proved. Only tennis has this part.  
+Where: `tools/settings-core.mjs`
+
+**#836 Audit issue 1600: a sending of picks that breaks off**  
+Before: If the last saving step crashes, the rest of the run is skipped. The run shows red.  
+Now: What was read is still stored, the summary still told, and the run ends red. Ice hockey and basketball send in another way.  
+Where: `tools/shadow-run.js`
+
+**#837 Audit issue 1601: a secret that could not be saved after the server went up**  
+Before: If going live stops halfway, the new server can run with the old settings. The run shows red.  
+Now: The new server is still looked at. Basketball saves its secrets before; football has no such look.  
+Where: `.github/workflows/deploy-tennis-worker.yml`
+
+**#838 Audit issue 1605: an old fault that comes back with other blanks**  
+Before: A guard can be passed with an extra space.  
+Now: The guard finds it.  
+Where: `tools/locked-notes.mjs`
+
+**#839 Audit issue 1610: the order by kick-off**  
+Before: "By time" and "Strongest" in Auto Parlay both put the matches with a lock first.  
+Now: It goes by the start alone; the LOCK games lead only in the order by strength. Basketball did so already.  
+Where: `index.html`
+
+**#840 Audit issue 1611: the rule of the picks in the notes of a match**  
+Before: The Debug page shows the pick rule only after a match was loaded.  
+Now: It always stands there. Only tennis has this part.  
+Where: `index.html`
+
+**#841 Audit issue 1614: an old answer that comes after a newer question**  
+Before: An older answer with the smallest edges could replace a newer one. For the paused leagues it is already repaired.  
+Now: It is not taken. Only tennis has this part.  
+Where: `engine/tn-app-v2.js`
+
+**#842 Audit issue 1617: markets without a judged game on the Learning page**  
+Before: A table leaves out markets without a result.  
+Now: They stand there too, and the count names only those that can be judged. Only tennis has this part.  
+Where: `engine/tn-app-v2.js`
+
+**#843 Audit issue 1618: the chosen source of the results**  
+Before: The chosen filter is shown by colour only.  
+Now: A screen reader is told. The other engines have no such choice.  
+Where: `engine/tn-app-v2.js`
+
+**#844 Audit issue 1619: two rounds of settling at the same time**  
+Before: Two checks for results can run at the same time.  
+Now: The second waits for the first. Only tennis has this part.  
+Where: `engine/tn-app-v2.js`

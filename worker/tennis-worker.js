@@ -36,7 +36,7 @@ async function cbGet(env, path, freshMs) {
   if (!key) return { error: "missing_cloudbet_key" };
   const cache = caches.default, ck = new Request("https://tn-cache.local" + path);
   /* LOCKED NOTE #471: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-  const hit = await quick(cache.match(ck)); /* without the cache the source is asked */
+  const hit = await quick(Promise.resolve().then(() => cache.match(ck))); /* without the cache the source is asked */
   if (hit) { const at = Number(hit.headers.get("X-At")) || 0; if (Date.now() - at < freshMs) { let body = null; try { body = await hit.json(); } catch (_e) {} if (cbShapeOk(path, body)) return { body, cached: true, ageMs: Date.now() - at }; } }
   let res, text;
   try {
@@ -100,7 +100,8 @@ async function matchRoute(url, env) {
   let swapped = m.swapped;
   /* LOCKED NOTE #486: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   if (ev.body.home && ev.body.home.name && ev.body.away && ev.body.away.name) { const own = matchFixture([ev.body], home, away, NaN); if (!own) return json({ ok: false, found: true, cloudbetId: String(m.ev.id), error: "names_do_not_match_event" }, 502); swapped = own.swapped; }
-  return json(Object.assign({ ok: true, found: true, build: BUILD, matchScore: m.score }, linesPayload(Object.assign({ _comp: m.ev._comp }, ev.body), swapped, ev)));
+  /* LOCKED NOTE #803: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  return json(Object.assign({ ok: true, found: true, build: BUILD, matchScore: m.score, errors: fx.errors /* a day that could not be read is told, also when the match was found */ }, linesPayload(Object.assign({ _comp: m.ev._comp }, ev.body), swapped, ev)));
 }
 
 async function eventRoute(url, env) {

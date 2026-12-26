@@ -46,7 +46,7 @@ export function* walk(rows, tours, opt = {}) {
   const level = (c) => (/^(atp|wta)$/i.test(c) ? "main" : /challenger|125k/i.test(c) ? "challenger" : /itf/i.test(c) ? "itf" : "other");
   const learn = (m) => {
     for (const [me, op, w, l, home] of [[m.h, m.a, m.gA, m.gB, true], [m.a, m.h, m.gB, m.gA, false]]) { const L = get(hist, me); L.unshift({ id: m.id, t: m.t * 1000, gW: w - (m.mtb && (home ? m.sa > m.sb : m.sb > m.sa) ? 1 : 0), gL: l - (m.mtb && (home ? m.sb > m.sa : m.sa > m.sb) ? 1 : 0), op, cat: m.cat, gender: m.gender, bo: m.bo, g: m.surface, retired: m.retired, home }); if (L.length > 1 && L[0].t < L[1].t) L.sort((x, y) => y.t - x.t); if (L.length > 50) L.length = 50; }
-    if (m.retired) return; done.push(m); if (m.app) try { const pool = elos[m.gender], at = Math.max(m.t * 1000, pool.last || 0); pool.update({ t: at, a: m.h, b: m.a, winner: m.sa > m.sb ? "a" : "b", surface: surf(m.surface) === "carpet" ? "hard" : surf(m.surface) || null, level: level(m.cat), slam: /(australian open|french open|roland garros|us open|wimbledon)/i.test(m.name) && !/qualif/i.test(m.name) }); pool.last = at; } catch (_e) { /* out of order: left out */ }
+    if (m.retired) return; done.push(m); if (m.app) try { const pool = elos[m.gender], at = Math.max(m.t * 1000, pool.last || 0); pool.update({ t: at, a: m.h, b: m.a, winner: m.sa > m.sb ? "a" : "b", surface: surf(m.surface) === "carpet" ? "hard" : surf(m.surface) || null, level: level(m.cat), slam: /\b(australian open|french open|roland garros|us open|wimbledon)\b/i.test(m.name) && !/qualif/i.test(m.name) }); pool.last = at; } catch (_e) { /* out of order: left out */ }
   };
   for (const m of all) {
     while (n < late.length && late[n][0] <= m.t) learn(late[n++][1]);

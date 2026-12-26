@@ -307,7 +307,7 @@ r = await call("/tn/picks"); ok("no PIN set -> reads open", r.status === 200);
 r = await lcall("/lock/v1/check"); ok("PIN set -> configured, no valid token", r.body.configured === true && r.body.valid === false);
 r = await lcall("/tn/picks"); ok("PIN set -> reads refused without the token", r.status === 401 && r.body.error === "pin_required");
 r = await lcall("/health"); ok("bare /health stays open (build only)", r.status === 200);
-r = await unl("0000"); ok("wrong PIN refused with tries left", r.status === 403 && r.body.wrong && r.body.triesLeft === 3);
+r = await unl("0000"); ok("wrong PIN refused with tries left", r.status === 403 && r.body.wrong && r.body.triesLeft === 4);
 r = await unl("4321"); const tok = r.body.token; ok("right PIN -> 12 h token", r.body.ok && /^v3\.\d+\.[0-9a-f]{64}$/.test(tok) && Math.abs(r.body.exp - Date.now() - 12 * 3600e3) < 5000);
 r = await lcall("/tn/picks?lk=" + encodeURIComponent(tok)); ok("read with lk= token", r.status === 200 && r.body.ok);
 r = await lcall("/tn/picks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ picks: [pick] }) }); ok("write without token refused", r.status === 401);

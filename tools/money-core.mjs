@@ -23,7 +23,8 @@ export function moneyOf(bets, games, idOf) {
 }
 /* the recorded days of the played games, the last two months */
 export async function readDays(store, prefix, bets, now) {
-  const days = [...new Set(bets.filter((b) => b.play && b.won !== null && b.t > now - MONEY_DAYS * 864e5 && b.t < now).map((b) => dayOf(b.t)))].sort(), out = {};
-  for (let i = 0; i < days.length; i += 4) for (const f of await Promise.all(days.slice(i, i + 4).map((d) => store.json(prefix + "days/" + d + ".json.gz")))) Object.assign(out, (f && f.games) || {}); return out;
+  /* LOCKED NOTE #824: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const days = [...new Set(bets.filter((b) => b.play && b.won !== null && b.t > now - MONEY_DAYS * 864e5 && b.t < now).flatMap((b) => [-1, 0, 1].map((d) => dayOf(b.t + d * 864e5))))].sort(), out = {}; /* a game that was moved over midnight stands in the day beside it */
+  for (let i = 0; i < days.length; i += 4) for (const f of await Promise.all(days.slice(i, i + 4).map((d) => store.json(prefix + "days/" + d + ".json.gz")))) for (const [id, g] of Object.entries((f && f.games) || {})) { const o = out[id]; out[id] = o && g ? Object.assign({}, o, g, { sb: g.sb || o.sb, cb: g.cb || o.cb }) : g || o; } return out;
 }
 export const tellMoney = (M) => (M.n ? "At the prices really offered: 100 on each of " + M.n + " played picks (" + M.games + " games, average price " + M.odds.toFixed(2) + ") brought back " + M.back.toFixed(1) + " +-" + M.se.toFixed(1) + "; without a recorded price " + (M.picks - M.n) + "." : "No played pick with a recorded price yet.");

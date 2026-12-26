@@ -21,9 +21,12 @@ export function hold(row, nameA, nameB, list) {
     if (row[5].length === m.sets.length && m.sets.every((s, i) => s[right ? 0 : 1] === row[5][i] && s[right ? 1 : 0] === row[6][i])) return "same"; met = true; } return met ? "different" : "not found";
 }
 /* LOCKED NOTE #333: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+/* how many matches to look at, or a clear no: 0 or a word would look at one and end green */
+/* LOCKED NOTE #831: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+export const wanted = (v, d) => { if (v === undefined || v === null) return d; const n = Number(v); if (!Number.isInteger(n) || n < 1) throw new Error("--n must be a whole number above 0"); return n; };
 export const checkFault = (count, days, failed) => (count.different ? count.different + " stored scores differ from the second source" : !(count.same > 0) ? "no stored match could be held against the second source" : days && failed * 2 >= days ? "the second source did not answer for " + failed + " of " + days + " days" : "");
 async function run() {
-  const want = Math.max(1, Math.floor(Number((process.argv.find((x) => x.startsWith("--n=")) || "--n=20").slice(4))) || 20), store = openStore(), S = await openSeasons(store), names = await store.json(TS_PREFIX + "players.json.gz"), rows = S.all().filter((r) => r[7] === 0 && /^(ATP|WTA)$/.test((S.tours[r[2]] || [])[0]) && r[1] > Date.UTC(2024, 0, 1) / 1000), count = { same: 0, different: 0, "not found": 0 }, seen = new Map(); let failed = 0;
+  const n0 = process.argv.find((x) => x.startsWith("--n=")), want = wanted(n0 && n0.slice(4), 20), store = openStore(), S = await openSeasons(store), names = await store.json(TS_PREFIX + "players.json.gz"), rows = S.all().filter((r) => r[7] === 0 && /^(ATP|WTA)$/.test((S.tours[r[2]] || [])[0]) && r[1] > Date.UTC(2024, 0, 1) / 1000), count = { same: 0, different: 0, "not found": 0 }, seen = new Map(); let failed = 0;
   const list = async (tour, day) => { const k = tour + day; if (!seen.has(k)) { let v = null; try { const r = await fetch("https://site.api.espn.com/apis/site/v2/sports/tennis/" + tour + "/scoreboard?dates=" + day, { signal: AbortSignal.timeout(30000) }); if (r.ok) v = espnMatches(await r.json()); } catch (_e) { /* counted */ } if (!v) failed++; seen.set(k, v || []); } return seen.get(k); };
   const pick = new Set(); while (pick.size < Math.min(want * 3, rows.length)) pick.add(Math.floor(Math.random() * rows.length)); let asked = 0;
   for (const i of pick) { if (count.same + count.different >= want) break; const r = rows[i], tour = S.tours[r[2]][0].toLowerCase(), day = new Date(r[1] * 1000).toISOString().slice(0, 10).replace(/-/g, ""); asked++; count[hold(r, names[r[3]], names[r[4]], await list(tour, day))]++; }
