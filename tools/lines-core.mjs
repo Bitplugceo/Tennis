@@ -24,7 +24,7 @@ const part = (text, name) => { const m = new RegExp("(?:^|[&|])" + name + "=([^&
 /* SportyBet's page. A row takes the bookmaker's own chance where it sends one, else the two prices with the margin taken out. */
 const FIRST = new Set(["4", "1", "12", "1714"]), SECOND = new Set(["5", "2", "3", "13", "1715"]);
 export function sportyRow(m) {
-  const list = m.outcomes || [], one = list.find((o) => FIRST.has(String(o.id))), two = list.find((o) => SECOND.has(String(o.id))); if (list.length !== 2 || !one || !two) return null;
+  const list = (Array.isArray(m.outcomes) ? m.outcomes : []).filter((o) => o && typeof o === "object"), one = list.find((o) => FIRST.has(String(o.id))), two = list.find((o) => SECOND.has(String(o.id))); if (list.length !== 2 || !one || !two) return null;
   const at = part(m.specifier, "total") !== null ? part(m.specifier, "total") : part(m.specifier, "hcp"), line = at === null ? 0 : parseFloat(at); if (!Number.isFinite(line)) return null;
   const a = Number(one.odds), b = Number(two.odds), priced = a > 1 && b > 1, sent = Number(one.probability), chance = one.probability != null && sent > 0 && sent < 1 ? sent : priced ? b / (a + b) : null; if (chance === null) return null;
   const closed = m.suspended === true || Number(m.status) !== 0 || !priced || Number(one.isActive) !== 1 || Number(two.isActive) !== 1;
@@ -54,14 +54,15 @@ export function packSporty(body, page, at) {
 /* Cloudbet's own answer. Its first listed line is its main line; a line without a price is kept with its flag, because it is still the line it shows. */
 export function packCloudbet(answer, at) {
   const g = [], prefix = S.CLOUDBET + ".";
-  for (const c of (answer && answer.competitions) || []) for (const e of (c && Array.isArray(c.events) ? c.events : [])) { if (!e || typeof e !== "object") continue;
+  for (const c of (answer && Array.isArray(answer.competitions) ? answer.competitions : [])) for (const e of (c && Array.isArray(c.events) ? c.events : [])) { if (!e || typeof e !== "object") continue;
     const name = (x) => String((x && x.name) || "").trim(), start = Date.parse(e.cutoffTime || e.startTime), h = name(e.home), a = name(e.away), m = {};
     if (!(e.id > 0) || !h || !a || !(start > at) || blocked([c.name, c.key], h, a)) continue;
     for (const full of Object.keys(e.markets || {})) {
       const rule = S.CLOUD[full.startsWith(prefix) ? full.slice(prefix.length) : full]; if (!rule) continue;
       for (const [sub, box] of Object.entries((e.markets[full] && e.markets[full].submarkets) || {})) {
         const pairs = new Map(), get = (s, n) => (part(s.params, n) !== null ? part(s.params, n) : part(sub, n));
-        for (const s of (box && box.selections) || []) {
+        /* LOCKED NOTE #742: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+        for (const s of (box && Array.isArray(box.selections) ? box.selections : [])) { if (!s || typeof s !== "object") continue; /* one bad row never takes the list with it */
           const side = s.outcome === "over" || s.outcome === "home" ? 0 : s.outcome === "under" || s.outcome === "away" ? 1 : null, line = rule.line ? get(s, rule.line) : "0", nr = rule.part ? get(s, rule.part) : "";
           const key = Array.isArray(rule.to) ? rule.to[["home", "away"].indexOf(get(s, "team"))] : rule.to + nr, id = key + "|" + line;
           if (side === null || !key || (rule.part && !/^[1-9]$/.test(nr || "")) || line === null || line.trim() === "" || !Number.isFinite(Number(line))) continue;

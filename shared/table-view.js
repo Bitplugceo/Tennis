@@ -65,6 +65,12 @@
     var go = function (e) { e.stopPropagation(); box.open = !box.open; el.setAttribute("aria-expanded", box.open ? "true" : "false"); };
     el.addEventListener("click", go); el.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(e); } });
   }
+  /* the small words in the table that can be tapped can be reached with keys too */
+  if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("keydown", function (e) {
+    /* LOCKED NOTE: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (e.key !== "Enter" && e.key !== " " || !e.target || !e.target.matches || !e.target.matches(".tracker-disp-toggle,.tracker-custom-settle-btn,.tracker-settled-edit-btn,.tracker-delete-pick-btn,#trackerHeadTitle")) return;
+    e.preventDefault(); e.target.click();
+  });
   return { num: num, edge: edge, hcp: hcp, team: team, hcpPick: hcpPick, side: side, margin: margin, score: score, isVoid: isVoid, word: word, scoreHtml: scoreHtml, counts: counts, onPage: onPage, stale: stale, empty: empty, why: why, toggle: toggle };
 });
 /* === TABLE-VIEW END === */

@@ -51,7 +51,8 @@
       catch (e) { var why = String(e && e.message || e); rep.errors.push({ stage: one[0], error: why }); cfg.log("stage_failed", { stage: one[0], error: why }); }
       rep.ms[one[0]] = Date.now() - at;
     };
-    var finish = async function () { for (var i = 0; i < cfg.last.length; i++) { let open = true, one = cfg.last[i]; await Promise.race([step(one).then(function () { open = false; }), wait(SAVE_LIMIT)]); if (open && rep.late.indexOf(one[0]) < 0) rep.late.push(one[0]); } };
+    /* LOCKED NOTE: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    var line = Promise.resolve(), finish = async function () { for (var i = 0; i < cfg.last.length; i++) { let open = true, one = cfg.last[i]; line = line.then(function () { return step(one); }); /* one after the other, also when one is slow: only the waiting ends */ await Promise.race([line.then(function () { open = false; }), wait(SAVE_LIMIT)]); if (open && rep.late.indexOf(one[0]) < 0) rep.late.push(one[0]); } };
     try {
       say("RAID IN PROGRESS ⚡️", "#ffcf73"); cfg.log("raid_start", {}); await wait(20);
       var before = cfg.open(), open = cfg.jobs.map(function (j) { return j[0]; });

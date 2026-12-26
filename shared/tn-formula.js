@@ -28,7 +28,8 @@ function calibrate(C) {
 
 function format(name, bo, C, matchTiebreak) {
   name = String(name || "");
-  const slam = /(australian open|french open|roland garros|us open|wimbledon)/i.test(name) && !/qualif/i.test(name);
+  /* LOCKED NOTE #771: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const slam = /\b(australian open|french open|roland garros|us open|wimbledon)\b/i.test(name) && !/qualif/i.test(name);
   if (bo === 5) return { mix: [{ fmt: slam ? "bo5-tb10" : "bo5-tb7", w: 1 }], label: slam ? "Best of 5, 10-point final-set tiebreak (Grand Slam rule)" : "Best of 5, tiebreak in every set", known: slam };
   if (matchTiebreak) return { mix: [{ fmt: "bo3-mtb", w: 1 }], label: "Best of 3, match tiebreak instead of a third set (ITF qualifying rule)", known: true };
   if (slam) return { mix: [{ fmt: "bo3-tb10", w: 1 }], label: "Best of 3, 10-point final-set tiebreak (Grand Slam rule)", known: true };
@@ -81,7 +82,8 @@ function serveSide(list, S) {
 function serveModel(X, cal) {
   const H = X.hist || {}, S = X.serve; if (!S || !S.rows) return null;
   const a = serveSide(H.A, S), b = serveSide(H.B, S); if (!a || !b || a.n < CFG.serveMinMatches || b.n < CFG.serveMinMatches) return null;
-  let sr; try { sr = Eng.serveReturnPoints(a, b, Eng.pointFromHold(Eng.util.sigm(cal.c)), CFG.serveK); } catch (_e) { return null; } if (!sr) return null;
+  /* LOCKED NOTE #772: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  let sr; try { sr = Eng.serveReturnPoints(a, b, Eng.pointFromHold(Eng.util.sigm(cal.c)), CFG.serveK); } catch (_e) { return null; } if (!sr || sr.issues && sr.issues.length) return null; /* numbers that can not be real say nothing */
   const lA = logit(Eng.holdProb(sr.pA)), lB = logit(Eng.holdProb(sr.pB));
   if (![lA, lB].every(Number.isFinite)) return null;
   return { c: (lA + lB) / 2, d: (lA - lB) / 2, n: [a.n, b.n], pA: sr.pA, pB: sr.pB, rates: sr.rates };

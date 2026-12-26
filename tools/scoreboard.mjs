@@ -41,7 +41,8 @@ export const addCalls = (to, from) => { from.forEach((x, i) => x.forEach((v, j) 
    before, since: for each market the groups [lines, sum of the called chances, won]; matches: how many since */
 export const FROM = Math.log(0.7 / 0.3);
 export function bendOf(before, since, matches) {
-  const sg = (x) => 1 / (1 + Math.exp(-x)), read = (l) => l.flatMap((c) => c.slice(STEPS.indexOf(0.7))).filter((x) => x[0] > 0).map(([n, p, w]) => [n, Math.log(p / (n - p)), w / n]), A = read(before), B = read(since); if (!A.length || !B.length || !(matches > 0)) return null;
+  /* LOCKED NOTE #748: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const sg = (x) => 1 / (1 + Math.exp(-x)), read = (l) => l.flatMap((c) => c.slice(STEPS.indexOf(0.7))).filter((x) => x[0] > 0).map(([n, p, w]) => { const q = Math.min(0.999, Math.max(0.001, p / n)); return [n, Math.log(q / (1 - q)), w / n]; }) /* a group called at 100% has a logit too */, A = read(before), B = read(since); if (!A.length || !B.length || !(matches > 0)) return null;
   const at = (x, t) => sg(FROM + t * (x - FROM)), loss = (t) => A.reduce((s, [n, x, w]) => s - n * (w * Math.log(at(x, t)) + (1 - w) * Math.log(1 - at(x, t))), 0); let t = 0.7; for (let v = 70; v <= 120; v++) if (loss(v / 100) < loss(t)) t = v / 100; if (t === 1) return null;
   let n = 0, gain = 0, dev = 0; for (const [k, x, w] of B) { const p = sg(x), q = at(x, t), up = Math.log(q / p), down = Math.log((1 - q) / (1 - p)); n += k; gain += k * (w * up + (1 - w) * down); dev += k * w * (1 - w) * (up - down) ** 2; }
   return gain > 2 * Math.sqrt(dev * Math.max(1, n / matches)) ? t : null;

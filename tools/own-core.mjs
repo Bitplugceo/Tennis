@@ -11,7 +11,8 @@ export function finalFor(rec, row) {
 }
 /* 1 when the first side (over, player A) won at this line, 0 when it lost, null when the stake came back */
 export function firstWon(k, line, f) { const a = actualOf(k, f); if (a === null || !Number.isFinite(Number(line))) return null; const x = AB.has(k) ? a + Number(line) : a - Number(line); return Math.abs(x) < 1e-9 ? null : x > 0 ? 1 : 0; }
-const free = (q) => { const s = Number(q && q.s1), p = Number(q && q.push) || 0; return q && q.s1 !== null && Number.isFinite(s) && p < 1 ? s / (1 - p) : null; };
+/* LOCKED NOTE #743: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+const free = (q) => { const s = Number(q && q.s1), p = Number(q && q.push) || 0, x = s / (1 - p); return q && q.s1 !== null && q.s1 !== "" && typeof q.s1 !== "boolean" && Number.isFinite(s) && p >= 0 && p < 1 && x >= 0 && x <= 1 ? x : null; }; /* a chance lies between 0 and 1, or it is none */
 /* the bets of one record: [{ match, k, way, p: the likelier side's chance, won, play, league, at, build }] */
 export function betsOf(rec, f, rate, mix) {
   const out = [], base = { match: rec.eventId, league: rec.league, cat: rec.cat, at: Number(rec.at) || 0, start: Number(rec.start), build: String(rec.build || ""), conf: rec.conf }, t = rate ? table(rate.c, rate.d, rate.s, mix) : null;

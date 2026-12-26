@@ -956,7 +956,7 @@ Where: `worker/backend.js`
 
 **#191 Audit issue 179: Tracker normaliser turns garbage pick entries into phantom picks and counts unknown statuses as settled**  
 Before: Tracker normaliser turns garbage pick entries into phantom picks and counts unknown statuses as settled (basketball audit issue 179, present in tennis).  
-Now: Fixed in tennis (Phase 5, local commit b21035a): 'tnV2LedgerKeep' kept null/string/identity-less rows (later report code could throw or count phantoms) and a pick with an unknown 'resultStatus' was kept neither waiting nor settled. Now: only rows with a match id, a start time and a list of markets are kept, and only a known result counts as settled.  
+Now: Fixed in tennis (Phase 5, local commit b21035a): 'tnV2LedgerKeep' kept null/string/identity-less rows (later report code could throw or count phantoms) and a pick with an unknown 'resultStatus' was kept neither waiting nor settled. Now: only rows with a match id, a start time and a list of markets are kept, and only a known result counts as settled. (Since 26 Dec 2026 a row without a real start is dropped, issue 1051.)  
 Where: `engine/tn-app-v2.js`
 
 **#192 Audit issue 186: Match-open test skips its browser-free DQ checks when Playwright is absent, and still exits 0**  
@@ -996,7 +996,7 @@ Where: `worker/store.js`
 
 **#199 Audit issue 208: Raid first step waited on past 6 seconds**  
 Before: Military Raid can say COMPLETE with no network answer, and a first step can be waited on past 6 seconds. Proven with fake window/document: a 20 s first step was still waiting after 7 s. Fix races the whole first-step sequence against the 6 s limit in 'shared/raid.js'; proof now finishes at ~6,028 ms. (Zero-network COMPLETE half was not changed, matching the basketball fix.)  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Proven with fake window/document: a 20 s first step was still waiting after 7 s. Fix races the whole first-step sequence against the 6 s limit in 'shared/raid.js'; proof now finishes at ~6,028 ms. (Zero-network COMPLETE half was not changed, matching the basketball fix.)  
+Now: Fixed in tennis (Phase 5, local commit b21035a): Proven with fake window/document: a 20 s first step was still waiting after 7 s. Fix races the whole first-step sequence against the 6 s limit in 'shared/raid.js'; proof now finishes at ~6,028 ms. (Zero-network COMPLETE half was not changed, matching the basketball fix.) (Since 26 Dec 2026 the steps of the end never run at the same time, issue 1088.)  
 Where: `shared/raid.js`
 
 **#200 Audit issue 211: Booking check wrong quarter / misses Cloudbet's own lines**  
@@ -2521,7 +2521,7 @@ Where: `engine/tn-app-v2.js`
 
 **#504 Audit issue 312: the hidden box of a copy that failed**  
 Before: After a failed copy an invisible box stays in the page.  
-Now: It always goes from the page. Football has no such copy.  
+Now: It always goes from the page. Football has no such copy. (Since 26 Dec 2026 the place that had the focus gets it back, issue 1083.)  
 Where: `index.html`
 
 **#505 Audit issue 316: a lock note on an input block that can not be read**  
@@ -2871,7 +2871,7 @@ Where: `tools/body-core.mjs`
 
 **#574 Audit issue 510: a shared file that would end the script of the page**  
 Before: The build tool does not check shared files for one kind of dangerous text. None has it.  
-Now: It is refused. Football makes such a text harmless itself.  
+Now: It is refused. Football makes such a text harmless itself. (Since 26 Dec 2026 the beginning of an HTML note is refused too, issue 1218.)  
 Where: `tools/build.js`
 
 **#575 Audit issue 511: an answer about the use of Cloudflare without an account**  
@@ -3578,3 +3578,298 @@ Where: `worker/usage.js`
 Before: A long reason is cut in the middle of a sentence when it is shown again.  
 Now: It is kept whole. Only tennis has this part.  
 Where: `engine/tn-app-v2.js`
+
+**#716 Audit issue 742: the part about the brain when nothing could be read**  
+Before: If the brain file did not load, its box is empty without a word.  
+Now: It says so instead of being empty. Ice hockey has its own words for it, the other three leave the part out.  
+Where: `engine/tn-app-v2.js`
+
+**#717 Audit issue 1050: a match whose last look is dated tomorrow**  
+Before: A clock that is ahead on another phone can stop the check of a match for a while.  
+Now: It is looked at again at once. Only tennis has this part.  
+Where: `engine/tn-app-v2.js`
+
+**#718 Audit issue 1051: a saved match without a real start**  
+Before: A prediction without a start time would wait for ever. The engine always saves one.  
+Now: It is dropped; it would wait for ever. Only tennis has this part.  
+Where: `engine/tn-app-v2.js`
+
+**#719 Audit issue 1052: a change of a learner that could not be written down**  
+Before: If the storage is full, a change can be missing in the change list.  
+Now: It is found again next time: what was seen is kept only after the list is. Only tennis has this part.  
+Where: `engine/tn-app-v2.js`
+
+**#720 Audit issue 1053: more than 200 matches that wait to be sent up**  
+Before: Only 200 predictions are sent at once; the rest follow every 10 minutes.  
+Now: They all go up in one turn, 200 at a time. Only tennis has this part.  
+Where: `engine/tn-app-v2.js`
+
+**#721 Audit issue 1054: matches from the server that the phone could not save**  
+Before: If the phone is full, predictions from the server can be skipped.  
+Now: They are asked for again. Only tennis has this part.  
+Where: `engine/tn-app-v2.js`
+
+**#722 Audit issue 1055: lists on the Learning page that are cut**  
+Before: The Learning page shows 20, 40 and 30 rows without saying that there are more.  
+Now: They say how many more there are; the list of changes stands there whole. Ice hockey and basketball show counts there, not a cut list.  
+Where: `engine/tn-app-v2.js`
+
+**#723 Audit issue 1060: a game whose line moved**  
+Before: It says "predicted again" before that is done.  
+Now: The words say that it is to be predicted again, not that it was. The other engines have no such line.  
+Where: `index.html`
+
+**#724 Audit issue 1062: the words about split codes**  
+Before: A split code can have fewer games than asked when SportyBet refuses one.  
+Now: They say that a game SportyBet refuses at the booking itself is left out.  
+Where: `index.html`
+
+**#725 Audit issue 1078: a saved selection without its line**  
+Before: A saved pick without the exact line code would be skipped when booking, though it could be found again. The engine always saves it.  
+Now: It stays without one, so the check before a booking sees it.  
+Where: `index.html`
+
+**#726 Audit issue 1082: a league that stood twice in the choice**  
+Before: A league that was saved twice could not be unticked. The app does not save it twice.  
+Now: Unticking takes out both. Basketball did so already.  
+Where: `index.html`
+
+**#727 Audit issue 1083: the place that had the focus before a copy**  
+Before: When copying fails, a hidden box stays on the page.  
+Now: It gets it back.  
+Where: `index.html`
+
+**#728 Audit issue 1086: the page after a screen is closed**  
+Before: After closing a window, the page can jump down again if you scroll up within a second.  
+Now: It is moved again only while it was still too short, and never against a finger.  
+Where: `index.html`
+
+**#729 Audit issue 1087: a pick that the second rule could not judge**  
+Before: The text of the lock can say "both rules chose this" when one had nothing to choose from.  
+Now: It is not called chosen by both rules. Football has one pick for each market and no such choice.  
+Where: `index.html`
+
+**#730 Audit issue 1088: the last steps of the raid**  
+Before: In Military Raid, two saving steps can run at once when one takes more than 4 seconds.  
+Now: They never run side by side, also when one is slow.  
+Where: `shared/raid.js`
+
+**#731 Audit issue 1089: a state of the brain with words where numbers belong**  
+Before: A damaged status file would show "NaN" on the Learning page.  
+Now: It is not shown as NaN; the page says that it could not be read. Football has no brain of its own.  
+Where: `shared/brain-watch.js`
+
+**#732 Audit issue 1090: Main and All in the results**  
+Before: Results: when you switch between main and all picks, the longer list stays open.  
+Now: Another view starts at its first page.  
+Where: `index.html`
+
+**#733 Audit issue 1175: the card for settling by hand on a phone on its side**  
+Before: With the phone on its side, the settle window can go under the notch.  
+Now: It stays clear of the notch. No line for football: it has no settling by hand and no deleting.  
+Where: `index.html`
+
+**#734 Audit issue 1178: the drawing of the mixed-up results in the settings test**  
+Before: The dice of a control test are not even.  
+Now: Each result is drawn as often as the others. Football has no such test.  
+Where: `tools/settings-core.mjs`
+
+**#735 Audit issue 1179: the first game of each piece in the settings test**  
+Before: The first match of each group gets a zero in the control test.  
+Now: It takes a result of the piece before; only the very first of a league has none. Football has no such test.  
+Where: `tools/settings-core.mjs`
+
+**#736 Audit issue 1180: the page behind the settle card and the delete question**  
+Before: You can scroll the page behind the settle window.  
+Now: It stays where it is. No line for football: it has no settling by hand and no deleting.  
+Where: `index.html`
+
+**#737 Audit issue 1181: the edges of the settle boxes and of Cancel**  
+Before: Some box borders are hard to see.  
+Now: They can be seen: 3 to 1. No line for football: it has no settling by hand and no deleting.  
+Where: `index.html`
+
+**#738 Audit issue 1182: the two score boxes when one name takes two lines**  
+Before: With long names the two score boxes stand at different heights.  
+Now: They stand at the same height. No line for football: it has no settling by hand and no deleting.  
+Where: `index.html`
+
+**#739 Audit issue 1184: the league and match boxes**  
+Before: The match list has no little arrow.  
+Now: They show a small arrow, so one sees that they open.  
+Where: `index.html`
+
+**#740 Audit issue 1185: the way back to Tracked Picks**  
+Before: The title that brings you back to Tracked Picks can not be reached with a keyboard.  
+Now: The title is a button, for the finger and for keys. Football has another head.  
+Where: `index.html`
+
+**#741 Audit issue 1186: the head of the table when there is no pick**  
+Before: An empty list still shows the head of the table.  
+Now: It is not shown. Football hides its table itself.  
+Where: `index.html`
+
+**#742 Audit issue 1192: one bad row in the answer of a bookmaker**  
+Before: One empty entry in a bookmaker's answer loses that whole piece in the line history.  
+Now: It is left out; the other games stay. Basketball has no such file; football's is a LOCKED INPUT and waits for the owner.  
+Where: `tools/lines-core.mjs`
+
+**#743 Audit issue 1193: an empty or impossible chance in the test on own matches**  
+Before: An empty chance would count as a sure bet in one test tool.  
+Now: It is no bet. Only tennis has this part.  
+Where: `tools/own-core.mjs`
+
+**#744 Audit issue 1194: a played pick without the time it was made**  
+Before: A pick without a time could get a random price in one test tool.  
+Now: It stays out of the sum of money. Football has its own sum, by the price at the pick.  
+Where: `tools/money-core.mjs`
+
+**#745 Audit issue 1200: two short names that are the same**  
+Before: Two short names as "Li Na" are not seen as the same in a control tool.  
+Now: They are the same player. Only tennis has this part.  
+Where: `tools/season-check.mjs`
+
+**#746 Audit issue 1201: a past match with half a score of sets**  
+Before: A match with half a final score is dropped from the store of past matches.  
+Now: The other score is read. The other engines read both halves together.  
+Where: `tools/season-store.mjs`
+
+**#747 Audit issue 1202: a match that was given up, without a winner in the list**  
+Before: A match given up without a winner in the data is dropped instead of marked.  
+Now: It is kept and marked. Only tennis has this part.  
+Where: `tools/season-store.mjs`
+
+**#748 Audit issue 1203: chances that were all called at 100%**  
+Before: A sum in a report can stop when every chance is 100%.  
+Now: They are measured too. Only tennis has this part.  
+Where: `tools/scoreboard.mjs`
+
+**#749 Audit issue 1204: two meetings that both ended on the line, in the settings test**  
+Before: In the settings test, two meetings exactly on the line are counted in another way than in the app.  
+Now: They decide nothing, as in the app. Football has no such test.  
+Where: `tools/settings-core.mjs`
+
+**#750 Audit issue 1205: the distance of a league in the settings test**  
+Before: The first 40 matches of a league count a little wrong in one test tool.  
+Now: It is a plain mean, and its spread is right. Football has no such test.  
+Where: `tools/settings-core.mjs`
+
+**#751 Audit issue 1206: the number of players to read**  
+Before: A limit can be passed by two players.  
+Now: Three readers together do not go past it. Only tennis has this part.  
+Where: `tools/season-fill.mjs`
+
+**#752 Audit issue 1207: the count of small matches**  
+Before: A counter counts lines instead of matches.  
+Now: It counts matches, not groups of lines. Only tennis has this part.  
+Where: `tools/real-core.mjs`
+
+**#753 Audit issue 1208: the key that can start jobs**  
+Before: The GitHub key of a run is also open to later steps of the same run.  
+Now: Only the steps that need it have it; the private brain never sees it.  
+Where: `.github/workflows/clock.yml`
+
+**#754 Audit issue 1209: the look at the server after a deploy**  
+Before: One line of the check after going live always gets "PIN needed" and checks nothing. The real check stands above it.  
+Now: It asks no address that lies behind the PIN. Basketball and football did not ask one.  
+Where: `.github/workflows/deploy-tennis-worker.yml`
+
+**#755 Audit issue 1210: the duel with an old commit**  
+Before: A comparison run can not take the short number of a version.  
+Now: It gets the whole history, so a short number is found. Only tennis has this part.  
+Where: `.github/workflows/backtest.yml`
+
+**#756 Audit issue 1211: a background run that took long**  
+Before: When a background run takes 86 minutes or more, it does not start the next one. The clock job starts it again.  
+Now: It starts the next one before its own time is up. Basketball waits only until the hour is over; football has no such run.  
+Where: `.github/workflows/shadow-run.yml`
+
+**#757 Audit issue 1212: the version of Node**  
+Before: The tests run on an older version of Node than the real runs.  
+Now: The tests and the jobs use the same one, 22. The other engines had it already.  
+Where: `.github/workflows/tests.yml`
+
+**#758 Audit issue 1213: the version of Playwright**  
+Before: The test browser is not fixed to one version.  
+Now: It is one fixed version.  
+Where: `.github/workflows/tests.yml`
+
+**#759 Audit issue 1216: the key of the private brain that is shown**  
+Before: The key of the private part is not checked against the one that is shown.  
+Now: It always belongs to the stored one; a broken one is told. Football has no brain of its own.  
+Where: `tools/brain-open.mjs`
+
+**#760 Audit issue 1217: the brain started from another folder**  
+Before: The private part must be started from the main folder.  
+Now: It still gets this repository. Football has no brain of its own.  
+Where: `tools/brain-open.mjs`
+
+**#761 Audit issue 1218: the beginning of an HTML note inside a script file**  
+Before: The build does not refuse a rare text that would break the page.  
+Now: The build refuses it; it could swallow what follows.  
+Where: `tools/build.js`
+
+**#762 Audit issue 1219: the size that the build tells**  
+Before: A message says "bytes" but counts letters.  
+Now: It is counted in bytes. The other builds tell no size.  
+Where: `tools/build.js`
+
+**#763 Audit issue 1220: the words about the storage in the usage report**  
+Before: A report shows the highest storage of the day as if it were now.  
+Now: They say that it is the most of the last 24 hours. Only these two have the report.  
+Where: `tools/cf-usage.py`
+
+**#764 Audit issue 1221: the usage guard without its number**  
+Before: A typing mistake in a command gives the full report instead.  
+Now: It says how it is used and asks nothing. Only these two have the report.  
+Where: `tools/cf-usage.py`
+
+**#765 Audit issue 1222: a run without a time, or dated tomorrow**  
+Before: A broken date from GitHub could keep a job from starting.  
+Now: It holds no late job back.  
+Where: `tools/clock.mjs`
+
+**#766 Audit issue 1237: the sections that open and close**  
+Before: Fold-out headings do not tell a screen reader if they are open.  
+Now: A screen reader is told which are open. Football has other sections.  
+Where: `index.html`
+
+**#767 Audit issue 1238: a name that is changed while the results are read**  
+Before: The turning wheel can stay after you change a name while loading.  
+Now: The message of the reading goes. The names can not be typed over in this way in the other engines, or their message goes with the match.  
+Where: `index.html`
+
+**#768 Audit issue 1244: the words in the table that can be tapped**  
+Before: The settle and delete signs can not be reached with a keyboard.  
+Now: They can be reached with keys too.  
+Where: `shared/table-view.js`
+
+**#769 Audit issue 1245: another page chosen while the help of the Learning page is open**  
+Before: If the info window is open while you change the view, the title and the page do not fit.  
+Now: It is shown in place of the help. Only tennis has this part.  
+Where: `index.html`
+
+**#770 Audit issue 1248: a settled pick without its names or its market**  
+Before: A broken pick shows "undefined" in the report.  
+Now: It says Player A, Player B or Unknown market, not undefined. Basketball and ice hockey take the name of the match.  
+Where: `index.html`
+
+**#771 Audit issue 1249: a tournament whose name only contains a Grand Slam**  
+Before: A tournament called "Campus Open" would be taken for the US Open.  
+Now: It is none. Only tennis has this part.  
+Where: `shared/tn-formula.js`
+
+**#772 Audit issue 1250: serve numbers that can not be real**  
+Before: Impossible serve numbers are cut instead of refused.  
+Now: They play no part. Only tennis has this part.  
+Where: `shared/tn-formula.js`
+
+**#773 Audit issue 1251: a match dated tomorrow in the form**  
+Before: A match in the future would count more. The function is not used for picks.  
+Now: It does not count. Only tennis has this part.  
+Where: `engine/tn-engine.js`
+
+**#774 Audit issue 1267: the test of the brain watch**  
+Before: True for this copy: the list in tests/brain-watch.test.mjs of tennis has no baseball, while the remark says it is the same file in all engines. Baseball has its own copy that does know baseball, and it has a private part since 26 December.  
+Now: It knows the routes of all five engines and says so when one is missing. Football has no brain of its own.  
+Where: `tests/brain-watch.test.mjs`

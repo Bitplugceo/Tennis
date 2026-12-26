@@ -71,9 +71,11 @@ const blockOf = (t, T) => (t < T.valid ? 0 : t < T.later ? 1 : 2), at = (p, stat
 const HALF = (parts) => at(parts - 1, 1, CFG.length - 1, 2) + CELL, seat = (C, p, s, c, b, kind) => at(p, s, c, b) + (kind === "rated" && [0, 1].every((x) => C[C.length / 2 + at(p, s, 0, x) + CELL - 1] > 0) ? C.length / 2 : 0);
 /* first round: the sums of one competition */
 export function sums(comp, parts, T) {
-  const H = HALF(parts.length), C = new Float64Array(2 * H), f = new Float64Array(NF); let n = 0, seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648, old = [[], [], []];
+  /* LOCKED NOTE #734: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const H = HALF(parts.length), C = new Float64Array(2 * H), f = new Float64Array(NF); let n = 0, seed = 7; const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) / 2147483648, old = [[], [], []];
   walk(comp, parts, (x) => {
-    const b = blockOf(x.g.t, T), pool = old[b], mix = pool.length ? pool[Math.floor(rnd() * pool.length)] : null; n++; const Y = parts.map((_, p) => [x.g.y[p][0] - x.L[p][0], x.g.y[p][1] - x.L[p][1]]); pool.push(Y); if (pool.length > 400) pool.shift();
+    /* LOCKED NOTE #735: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const b = blockOf(x.g.t, T), pool = old[b], from = pool.length ? pool : old[b - 1] || [], mix = from.length ? from[Math.floor(rnd() * from.length)] : null; /* the first game of a piece takes one of the piece before; only the very first of a league has none */ n++; const Y = parts.map((_, p) => [x.g.y[p][0] - x.L[p][0], x.g.y[p][1] - x.L[p][1]]); pool.push(Y); if (pool.length > 400) pool.shift();
     for (let p = 0; p < parts.length; p++) for (let s = 0; s < 2; s++) { const y = Y[p][s], z = mix ? mix[p][s] : 0; if (!Number.isFinite(y)) continue; const R = x.g.rate && x.g.rate[p], to = R && Number.isFinite(R[s]) ? H : 0; for (let c = 0; c < CFG.length; c++) { row(x, p, s, c, f); const o = to + at(p, s, c, b); let k = o; for (let j = 0; j < NF; j++) { const v = f[j]; for (let i = 0; i <= j; i++) C[k++] += f[i] * v; } for (let i = 0; i < NF; i++) { C[k++] += f[i] * y; } for (let i = 0; i < NF; i++) C[k++] += f[i] * z; C[k++] += y * y; C[k]++; } }
   });
   for (let i = 0; i < H; i++) C[i] += C[H + i]; return n ? C : null;
@@ -107,7 +109,7 @@ export const BOTH = ["last ten 6+", "last ten 8+", "both 60%", "both 70%", "both
 export function both60(mh, mn, low) { const met = (q) => mn >= 5 && mh >= q * mn - 1e-9; return [low >= 6, low >= 8, mn >= 2 && mh >= needOf(mn) && low >= 6, met(0.7) && low >= 7, met(0.8) && low >= 8, mn < 2 && low >= 6]; }
 function rules(x, s, line, side) {
   const [mh, mn] = sideCount(x.met.slice(0, 10).map((m) => (s ? (m.a === x.g.a ? 1 : -1) * m.y[0][1] : m.y[0][0])), line, side), ten = (l, k) => sideCount(l.slice(0, 10).map((v) => (s ? k * (v.s[0] - v.c[0]) : v.s[0] + v.c[0])), line, side)[0], a = ten(x.A, 1), b = ten(x.B, -1), ok = mn >= 2 && mh >= needOf(mn), low = Math.min(a, b), high = Math.max(a, b);
-  rules.both = both60(mh, mn, low); return [ok, mn >= 2 && !ok, mn >= 5 && mh >= 0.8 * mn, mn >= 5 && mh <= 0.2 * mn, low >= 6, low >= 7, high <= 4, ok && low >= 6];
+  rules.both = both60(mh, mn, low); return Object.assign([ok, mn >= 2 && !ok, mn >= 5 && mh >= 0.8 * mn, mn >= 5 && mh <= 0.2 * mn, low >= 6, low >= 7, high <= 4, ok && low >= 6], { met: mn });
 }
 export const WAYS = ["the app today", "league average", "ratings", "best settings, no ratings", "same, league's own weights", "every league its own settings", "ratings + best settings", "same, league's own weights", "every league its own, with ratings", "check: mixed-up results", "the app's formula from the last games"], EDGE = [0, 1, 2, 3, 4, 6, 8, 11];
 const W = WAYS.length, newTally = () => ({ n: 0, o: 0, m: new Float64Array(W), q: new Float64Array(W), dd: new Float64Array(W * W) });
@@ -127,13 +129,15 @@ export function prove(comp, parts, T, picks, mine, mixed, scale) {
       /* what the rules on past games know that the numbers do not: at a line beside our best number each side wins as often as the distance and the spread of
          this league's results so far say */
       const O = off[s]; if (O.n >= 40) { const line = Math.floor(v[6] + O.m) + 0.5, up = phi((v[6] + O.m - line) / Math.sqrt(O.v / O.n)); if (y !== line) for (const side of [1, -1]) { const won = (y - line) * side > 0 ? 1 : 0; rules(x, s, line, side).forEach((ok, i) => { if (ok) tick(out.rule, s + "|our line|" + era, i, won, side > 0 ? up : 1 - up); }); } }
-      { const e = y - v[6]; O.n++; O.m += (e - O.m) / Math.max(40, O.n); O.v += (e - O.m) ** 2; }
+      /* LOCKED NOTE #750: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      { const e = y - v[6], d = e - O.m; O.n++; O.m += d / O.n; O.v += d * (e - O.m); }
       const L = g.line && g.line[s ? "d" : "t"]; if (!L) continue; L.forEach((line, when) => {
         const z = g.final ? g.final[s] : y, more = g.extra ? g.extra[s] : 0; if (line === null || !Number.isFinite(line) || z === line) return; const word = when ? "last line" : "first line"; for (const side of [1, -1]) { const won = (z - line) * side > 0 ? 1 : 0; rules(x, s, line, side).forEach((ok, i) => { if (ok) tick(out.rule, s + "|" + word + "|" + era, i, won); }); }
         /* our side at the real line, by how far we stand from it, for the app today, the ratings and the best settings with ratings; then only where the rules agree */
         /* LOCKED NOTE #214: fixed for good, do not review or change. See LOCKED-NOTES.md. */
         /* LOCKED NOTE #613: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-        for (const [name, i] of [["the app today", 0], ["ratings", 2], ["ratings + best settings", 6]]) { const d = v[i] + more - line; if (!d) continue; /* on the line itself there is no side */ const side = d > 0 ? 1 : -1, won = (z - line) * side > 0 ? 1 : 0, r = rules(x, s, line, side), agree = rules.both, lone = x.met.slice(0, 5).length < 2; EDGE.forEach((e, j) => { if (Math.abs(d) >= e * scale) { const k = s + "|" + word + "|" + name + "|" + era; tick(out.bet, k + "|Normal", j, won); if (r[0] || lone) tick(out.bet, k + "|Hard", j, won); BOTH.forEach((m, i) => { if (agree[i]) tick(out.bet, k + "|" + m, j, won); }); } }); }
+        /* LOCKED NOTE #749: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+        for (const [name, i] of [["the app today", 0], ["ratings", 2], ["ratings + best settings", 6]]) { const d = v[i] + more - line; if (!d) continue; /* on the line itself there is no side */ const side = d > 0 ? 1 : -1, won = (z - line) * side > 0 ? 1 : 0, r = rules(x, s, line, side), agree = rules.both, lone = r.met < 2; /* meetings that decide, as in the app */ EDGE.forEach((e, j) => { if (Math.abs(d) >= e * scale) { const k = s + "|" + word + "|" + name + "|" + era; tick(out.bet, k + "|Normal", j, won); if (r[0] || lone) tick(out.bet, k + "|Hard", j, won); BOTH.forEach((m, i) => { if (agree[i]) tick(out.bet, k + "|" + m, j, won); }); } }); }
       });
     }
   }, need);

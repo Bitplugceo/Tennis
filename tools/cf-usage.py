@@ -25,6 +25,9 @@ def show(title, r, rows_of):
     acc = ((r.get("data") or {}).get("viewer") or {}).get("accounts") or []
     return (rows_of(acc[0]) or []) if acc else []
 
+# LOCKED NOTE #764: fixed for good, do not review or change. See LOCKED-NOTES.md.
+if len(sys.argv) > 1 and not (len(sys.argv) == 3 and sys.argv[1] == "--guard" and sys.argv[2].isdigit() and int(sys.argv[2]) > 0):
+    print("use: cf-usage.py            the whole report\n     cf-usage.py --guard N  only: were N requests used today?"); sys.exit(2)
 if len(sys.argv) > 2 and sys.argv[1] == "--guard":
     cap = int(sys.argv[2]); d0 = now.strftime("%Y-%m-%dT00:00:00Z")
     r = gql("""query($a:String!,$s:Time!,$u:Time!){viewer{accounts(filter:{accountTag:$a}){
@@ -89,7 +92,8 @@ for h in sorted(H): print(h[5:16].replace("T", " "), " ".join(f"{v:>6}" for v in
 
 st = gql("""query($a:String!,$s:Time!,$u:Time!){viewer{accounts(filter:{accountTag:$a}){
   r2StorageAdaptiveGroups(limit:100,filter:{datetime_geq:$s,datetime_leq:$u}){max{objectCount payloadSize metadataSize} dimensions{bucketName}}}}}""", V24)
-print("== R2 storage (free limit 10 GB) ==")
+# LOCKED NOTE #763: fixed for good, do not review or change. See LOCKED-NOTES.md.
+print("== R2 storage, the most of the last 24 hours (free limit 10 GB) ==")
 for r in show("R2 storage", st, lambda x: x["r2StorageAdaptiveGroups"]):
     m = r["max"]; print(f"{r['dimensions']['bucketName']}: {m['objectCount']} files, {(m['payloadSize'] + m['metadataSize']) / 1e6:.1f} MB")
 # LOCKED NOTE #596: fixed for good, do not review or change. See LOCKED-NOTES.md.

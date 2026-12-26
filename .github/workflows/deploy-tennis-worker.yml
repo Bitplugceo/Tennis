@@ -152,4 +152,3 @@ jobs:
           curl -fsS --retry 3 --retry-delay 5 "$URL/health" --max-time 60 | tee /tmp/health.json; echo
           grep -q '"ok":true' /tmp/health.json || { echo "::error::the deployed worker's /health did not answer ok"; exit 1; }
           if curl --max-time 60 -s "$URL/health" | grep -q '"cloudbetKey":true'; then echo "Cloudbet key: loaded"; else echo "::warning::Cloudbet key not loaded in the worker: the Cloudbet backup is off (add the CLOUDBET_API_KEY repo secret and deploy again)"; fi
-          curl --max-time 60 -s "$URL/tn/health" | head -c 800; echo

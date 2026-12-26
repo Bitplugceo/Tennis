@@ -5,6 +5,8 @@
 export const MONEY_DAYS = 60;
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10), number = (id) => (/(\d+)$/.exec(String(id == null ? "" : id)) || [])[1] || "";
 export function priceAt(g, market, side, line, at) {
+  /* LOCKED NOTE #744: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (!(Number.isFinite(at) && at > 0)) return null; /* without the time of the pick there is no price of that time */
   for (const src of ["sb", "cb"]) {
     const x = g && g[src] && g[src].m && g[src].m[market]; if (!x) continue;
     /* LOCKED NOTE #329: fixed for good, do not review or change. See LOCKED-NOTES.md. */

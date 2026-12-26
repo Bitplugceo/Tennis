@@ -151,6 +151,12 @@
     var go = function (e) { e.stopPropagation(); box.open = !box.open; el.setAttribute("aria-expanded", box.open ? "true" : "false"); };
     el.addEventListener("click", go); el.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(e); } });
   }
+  /* the small words in the table that can be tapped can be reached with keys too */
+  if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("keydown", function (e) {
+    /* LOCKED NOTE: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (e.key !== "Enter" && e.key !== " " || !e.target || !e.target.matches || !e.target.matches(".tracker-disp-toggle,.tracker-custom-settle-btn,.tracker-settled-edit-btn,.tracker-delete-pick-btn,#trackerHeadTitle")) return;
+    e.preventDefault(); e.target.click();
+  });
   return { num: num, edge: edge, hcp: hcp, team: team, hcpPick: hcpPick, side: side, margin: margin, score: score, isVoid: isVoid, word: word, scoreHtml: scoreHtml, counts: counts, onPage: onPage, stale: stale, empty: empty, why: why, toggle: toggle };
 });
 /* === TABLE-VIEW END === */
@@ -2061,13 +2067,14 @@ body.dark-mode .tracker-manual-btn {
   background: rgba(0, 0, 0, .56);
   align-items: center;
   justify-content: center;
-  padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  overscroll-behavior: contain; touch-action: none; /* the page behind stays where it is */
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
 .manual-settle-overlay.open { display: flex; }
 .manual-settle-card {
-  width: min(640px, calc(100vw - 24px));
+  width: 100%;
   max-width: 640px;
   max-height: calc(100vh - 24px);
   max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px);
@@ -2101,7 +2108,7 @@ body.dark-mode .tracker-manual-btn {
   padding: 10px 8px;
   background: #ffffff;
   color: #171717;
-  border: 1px solid #cbd0d7 !important;
+  border: 1px solid #858b94 !important; /* an edge one can see: 3 to 1 against white */
   border-radius: 0;
   outline: none;
   box-shadow: none !important;
@@ -2121,14 +2128,14 @@ body.dark-mode .tracker-manual-btn {
 }
 .manual-settle-card button { border-radius: 0 !important; box-shadow: none !important; font-size: 14px; }
 .manual-settle-teams { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.manual-settle-teams label { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12px; font-weight: 800; color: #30343a; overflow-wrap: anywhere; }
+.manual-settle-teams label { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; font-size: 12px; font-weight: 800; color: #30343a; overflow-wrap: anywhere; }
 .manual-settle-teams label span { display: block; margin: 0 0 5px; overflow-wrap: anywhere; white-space: normal; color: #242424; line-height: 1.35; }
 .manual-settle-actions { display: flex; justify-content: center; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px auto 0; width: 100%; }
 .manual-settle-actions button { margin: 0; min-width: 92px; min-height: 44px; padding: 9px 16px; border: 1px solid #303030; border-radius: 0; font-weight: 850; }
 .manual-settle-actions #manualSettleCancelBtn { background: #222222; color: #ffffff; border-color: #222222; }
 .manual-settle-actions #manualSettleOkBtn { background: #c83b35; color: #ffffff; border-color: #c83b35; }
 @media (max-width: 480px) {
-  .manual-settle-card { width: calc(100vw - 24px); padding: 16px 12px 12px; }
+  .manual-settle-card { padding: 16px 12px 12px; }
   .manual-settle-teams { gap: 8px; }
   .manual-settle-teams label { font-size: 12px; }
   .manual-settle-actions button { min-width: 90px; }
@@ -2294,6 +2301,7 @@ body.dark-mode.engine-alert .section {
   display: none;
   position: absolute;
   inset: 0;
+  overscroll-behavior: contain; touch-action: none;
   z-index: 30;
   align-items: center;
   justify-content: center;
@@ -2324,13 +2332,14 @@ body.dark-mode.engine-alert .section {
   gap: 12px;
 }
 .tracker-delete-confirm-actions button {
+  margin: 0;
   min-height: 44px;
   min-width: 72px;
   padding: 0 16px;
   font-size: 16px;
   font-weight: 800;
   border-radius: 8px;
-  border: 1px solid var(--panel-border);
+  border: 1px solid var(--muted);
   background: transparent;
   color: var(--text);
   cursor: pointer;
@@ -3349,7 +3358,7 @@ body.dark-mode .tracker-analytics-section-head {
 <div id="trackerModal" class="tracker-modal" aria-hidden="true">
   <div class="tracker-panel">
     <div class="tracker-head">
-      <span id="trackerHeadTitle">Tracked Picks</span>
+      <span id="trackerHeadTitle" role="button" tabindex="0" style="cursor:pointer">Tracked Picks</span>
       <span
         id="trackerStatusLabel"
         style="
@@ -4027,11 +4036,12 @@ function makeSectionsCollapsible() {
     section.dataset.collapsibleReady = "1";
     const titleHTML = heading.innerHTML; const body = document.createElement("div"); body.className = "section-body";
     [...section.childNodes].forEach((node) => { if (node !== heading) body.appendChild(node); });
-    const btn = document.createElement("button"); btn.type = "button"; btn.className = "section-toggle";
+    const btn = document.createElement("button"); btn.type = "button"; btn.className = "section-toggle"; btn.setAttribute("aria-expanded", "false");
     const ts = document.createElement("span"); ts.className = "toggle-title"; ts.innerHTML = titleHTML;
     const ic = document.createElement("span"); ic.className = "toggle-icon"; ic.innerHTML = "&#9662;";
     btn.appendChild(ts); btn.appendChild(ic);
-    btn.addEventListener("click", (ev) => { const ae = document.activeElement; if (ae && section.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) { ev.preventDefault(); ev.stopPropagation(); return; } section.classList.toggle("collapsed"); });
+    /* LOCKED NOTE #766: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    btn.addEventListener("click", (ev) => { const ae = document.activeElement; if (ae && section.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) { ev.preventDefault(); ev.stopPropagation(); return; } section.classList.toggle("collapsed"); btn.setAttribute("aria-expanded", section.classList.contains("collapsed") ? "false" : "true"); });
     section.innerHTML = ""; section.appendChild(btn); section.appendChild(body); section.classList.add("collapsed");
   });
 }
@@ -5112,7 +5122,8 @@ function reportHtml() {
   const ge = settledAll.slice().sort((a, b) => (b.eventDate || 0) - (a.eventDate || 0)).slice(0, 40).map((p) => {
     const st = p.resultStatus, c = st === "win" ? "color: #3a9c35;" : st === "loss" ? "color: #c91920;" : "color: #888;";
     /* LOCKED NOTE #678: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-    return `<tr><td><strong>${escapeHtml(p.homeTeam + " vs " + p.awayTeam)}</strong><br><span style="color: var(--muted); font-size: 9px;">${escapeHtml(TN_V2_LABEL[p.marketKey] || p.market)}${isFiniteVal(p.line) ? " (Line: " + escapeHtml(String(p.line)) + ")" : ""}</span></td><td style="font-weight:bold;">${escapeHtml(p.pick)}</td><td style="font-weight:900; text-transform:uppercase; ${c}">${escapeHtml(st)}${tnResultText(p) ? `<br><span style="font-size:9px; color:var(--muted);">Score: ${escapeHtml(tnResultText(p))}</span>` : ""}</td><td style="font-size: 9px; color: var(--muted); line-height: 1.4;"><strong>Edge:</strong> <span style="color:var(--text)">${isFiniteVal(p.prob) ? "win chance " + fmtPct(p.prob) : isFiniteVal(p.edge) ? (p.edge > 0 ? "+" : "") + Number(p.edge).toFixed(1) + " games (v1)" : "—"}</span> | <strong>Grade:</strong> <span style="color:var(--text)">${escapeHtml(p.grade)}</span><br><strong>Proj:</strong> ${isFiniteVal(p.proj) ? p.proj : "—"} · best of ${escapeHtml(String(p.bo || "—"))}${isFiniteVal(p.closeOdds) ? " · close " + Number(p.closeOdds).toFixed(2) : ""}<br><strong>Settled:</strong> ${p.settledAt ? escapeHtml(fmtDT(p.settledAt)) : "—"}${p.settledBy ? " (" + escapeHtml(p.settledBy) + ")" : p.manual ? " (manual)" : ""}</td></tr>`;
+    /* LOCKED NOTE #770: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    return `<tr><td><strong>${escapeHtml((p.homeTeam || "Player A") + " vs " + (p.awayTeam || "Player B"))}</strong><br><span style="color: var(--muted); font-size: 9px;">${escapeHtml(TN_V2_LABEL[p.marketKey] || p.market || "Unknown market")}${isFiniteVal(p.line) ? " (Line: " + escapeHtml(String(p.line)) + ")" : ""}</span></td><td style="font-weight:bold;">${escapeHtml(p.pick)}</td><td style="font-weight:900; text-transform:uppercase; ${c}">${escapeHtml(st)}${tnResultText(p) ? `<br><span style="font-size:9px; color:var(--muted);">Score: ${escapeHtml(tnResultText(p))}</span>` : ""}</td><td style="font-size: 9px; color: var(--muted); line-height: 1.4;"><strong>Edge:</strong> <span style="color:var(--text)">${isFiniteVal(p.prob) ? "win chance " + fmtPct(p.prob) : isFiniteVal(p.edge) ? (p.edge > 0 ? "+" : "") + Number(p.edge).toFixed(1) + " games (v1)" : "—"}</span> | <strong>Grade:</strong> <span style="color:var(--text)">${escapeHtml(p.grade)}</span><br><strong>Proj:</strong> ${isFiniteVal(p.proj) ? p.proj : "—"} · best of ${escapeHtml(String(p.bo || "—"))}${isFiniteVal(p.closeOdds) ? " · close " + Number(p.closeOdds).toFixed(2) : ""}<br><strong>Settled:</strong> ${p.settledAt ? escapeHtml(fmtDT(p.settledAt)) : "—"}${p.settledBy ? " (" + escapeHtml(p.settledBy) + ")" : p.manual ? " (manual)" : ""}</td></tr>`;
   }).join("");
   const body = `
       <div class="tracker-kpi-grid">
@@ -5208,10 +5219,10 @@ function tnRowHtml(p) {
   let sh;
   if (st === "pending") {
     const zombie = TableView.stale(p.eventDate), pId = "settle-" + tnHash(p.signature);
-    sh = `<div class="tracker-disp-toggle" data-pid="${pId}" data-sig="${enc}" style="font-weight:900; font-size:10px; cursor:pointer; text-decoration:underline dotted #ccc; ${zombie ? "color:#ff9800;" : ""}" title="${zombie ? "Match stale - manual check needed" : isLive ? "Live match — click to settle" : "Click to settle"}">${isLive ? tnLiveBlockHtml(p) : zombie ? "STALE" : "PENDING"}</div>
-        <div id="act-${pId}" style="display:none; flex-direction:column; align-items:center; gap:2px; margin-top:-2px;"><div style="font-size:8px; font-weight:900; opacity:0.6; margin-bottom:1px; color:var(--text);">SETTLE</div>${["win", "loss", "push"].map((k) => `<button class="tracker-manual-btn tracker-settle-btn" data-manual-settle="${k}" data-sig="${enc}" style="padding:0 !important; width:28px !important; min-width:28px !important; height:16px !important; min-height:16px !important; font-size:9px !important; line-height:16px !important;">${k[0].toUpperCase()}</button>`).join("")}<div class="tracker-custom-settle-btn" data-sig="${enc}" style="font-size:8px; text-decoration:underline; cursor:pointer; margin-top:8px; padding:8px 6px; font-weight:800; opacity:0.7;">CUSTOM</div></div>`;
+    sh = `<div class="tracker-disp-toggle" role="button" tabindex="0" data-pid="${pId}" data-sig="${enc}" style="font-weight:900; font-size:10px; cursor:pointer; text-decoration:underline dotted #ccc; ${zombie ? "color:#ff9800;" : ""}" title="${zombie ? "Match stale - manual check needed" : isLive ? "Live match — click to settle" : "Click to settle"}">${isLive ? tnLiveBlockHtml(p) : zombie ? "STALE" : "PENDING"}</div>
+        <div id="act-${pId}" style="display:none; flex-direction:column; align-items:center; gap:2px; margin-top:-2px;"><div style="font-size:8px; font-weight:900; opacity:0.6; margin-bottom:1px; color:var(--text);">SETTLE</div>${["win", "loss", "push"].map((k) => `<button class="tracker-manual-btn tracker-settle-btn" data-manual-settle="${k}" data-sig="${enc}" style="padding:0 !important; width:28px !important; min-width:28px !important; height:16px !important; min-height:16px !important; font-size:9px !important; line-height:16px !important;">${k[0].toUpperCase()}</button>`).join("")}<div class="tracker-custom-settle-btn" role="button" tabindex="0" data-sig="${enc}" style="font-size:8px; text-decoration:underline; cursor:pointer; margin-top:8px; padding:8px 6px; font-weight:800; opacity:0.7;">CUSTOM</div></div>`;
   } else {
-    sh = `<div class="tracker-settled-edit-btn" data-sig="${enc}" style="cursor:pointer;" title="Click to edit or revert">${TableView.word(p)}</div>` + TableView.scoreHtml(tnResultText(p));
+    sh = `<div class="tracker-settled-edit-btn" role="button" tabindex="0" data-sig="${enc}" style="cursor:pointer;" title="Click to edit or revert">${TableView.word(p)}</div>` + TableView.scoreHtml(tnResultText(p));
   }
   return `
       <tr>
@@ -5220,7 +5231,7 @@ function tnRowHtml(p) {
         <td style="font-weight:900; text-transform:uppercase;">${MatchOpen.link({ league: p.leagueKey, id: p.eventId, home: p.homeTeam, away: p.awayTeam, start: p.eventDate }, (p.homeTeam || "A") + " vs " + (p.awayTeam || "B"))}</td>
         <td style="font-weight:800;">${escapeHtml(p.market || "NaN")}</td>
         <td>${isFiniteVal(p.line) ? escapeHtml(String(p.nowOff && isFiniteVal(p.nowLine) ? p.nowLine : p.line)) : "—"}</td>
-        <td style="white-space: nowrap; font-size: 11px;"><span class="tracker-delete-pick-btn" data-sig="${enc}" style="cursor:pointer;" title="Click to permanently delete this pick">${p.nowOff ? "NO PLAY" : escapeHtml(p.pick || "NaN")}</span>${tnOnePick.locked(p) ? ' <span class="lock">🔒</span>' : ""}${p.auto ? ' <span class="bb-auto-badge" title="Predicted automatically by the whole-slate job" style="font-size:9px;font-weight:900;padding:1px 5px;border-radius:8px;border:1px solid currentColor;opacity:0.8;">AUTO</span>' : ""}${tnOnePick.html(p)}</td>
+        <td style="white-space: nowrap; font-size: 11px;"><span class="tracker-delete-pick-btn" role="button" tabindex="0" data-sig="${enc}" style="cursor:pointer;" title="Click to permanently delete this pick">${p.nowOff ? "NO PLAY" : escapeHtml(p.pick || "NaN")}</span>${tnOnePick.locked(p) ? ' <span class="lock">🔒</span>' : ""}${p.auto ? ' <span class="bb-auto-badge" title="Predicted automatically by the whole-slate job" style="font-size:9px;font-weight:900;padding:1px 5px;border-radius:8px;border:1px solid currentColor;opacity:0.8;">AUTO</span>' : ""}${tnOnePick.html(p)}</td>
         <td class="conf-none">${escapeHtml(String(p.grade || "NaN").toUpperCase())}${DataQuality.html({ dq: tnDqOf(p) })}</td>
         <td class="${cls}"><div class="tracker-status-stack">${sh}</div></td>
       </tr>`;
@@ -5239,7 +5250,8 @@ function renderTracker() {
     empty.style.display = "none"; panel.classList.remove("tracker-hidden"); panel.style.display = "block";
     const openSecs = new Set(Array.from(panel.querySelectorAll("details[data-section][open]")).map((d) => d.getAttribute("data-section")));
     const infoOpen = !!panel.querySelector("#tnLearnInfoOverlay.open"), sy = panel.parentElement ? panel.parentElement.scrollTop : 0;
-    if (infoOpen) return;
+    /* LOCKED NOTE #769: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (infoOpen && isTrackerConfigsView()) return; /* another page was chosen: it comes in place of the help */
     panel.innerHTML = isTrackerReportView() ? reportHtml() : isTrackerConfigsView() ? configPageHtml() : isTrackerHealthView() ? healthHtml() : debugHtml();
     panel.querySelectorAll("details[data-section]").forEach((d) => { if (openSecs.has(d.getAttribute("data-section"))) d.open = true; }); if (panel.parentElement && sy) panel.parentElement.scrollTop = sy;
     return;
@@ -5378,7 +5390,8 @@ function boot() {
   document.getElementById("fixturesTodayBtn").addEventListener("click", () => loadFixtures(0));
   document.getElementById("fixturesTomorrowBtn").addEventListener("click", () => loadFixtures(1));
   document.getElementById("fixtureSelect").addEventListener("change", onFixtureSelect);
-  ["teamAName", "teamBName"].forEach((id) => document.getElementById(id).addEventListener("input", () => { window.__tnMatchGen = (window.__tnMatchGen || 0) + 1;
+  /* LOCKED NOTE #767: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  ["teamAName", "teamBName"].forEach((id) => document.getElementById(id).addEventListener("input", () => { window.__tnMatchGen = (window.__tnMatchGen || 0) + 1; if (/spinner/.test(document.getElementById("fetchStatus").innerHTML)) setStatusHTML(""); /* the reading for the old names is over */
     if (AppState.fixture) {
       TN_V2_MARKETS.forEach((m) => setVal(m.line, "")); AppState.lineMeta = {}; TN_V2_MARKETS.forEach((m) => tnV2SetSrc(m.k));
       setStatus("marketAutoStatus", "Lines cleared: the player names were changed after the match was chosen."); }
@@ -5761,7 +5774,8 @@ if (document.readyState === "loading") document.addEventListener("DOMContentLoad
   }
 
   const FEATURES = {
-    form(rows, now, halfLife) { const hl = halfLife || 90; let sw = 0, s = 0, n = 0; (rows || []).forEach((r) => { if (!isNum(r.E) || !isNum(r.S) || !isNum(r.t)) return; const w = Math.pow(0.5, (now - r.t) / 864e5 / hl); sw += w; s += w * (r.S - r.E); n++; }); return n ? s / (sw + 5) : null; },
+    /* LOCKED NOTE #773: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    form(rows, now, halfLife) { const hl = halfLife || 90; let sw = 0, s = 0, n = 0; (rows || []).forEach((r) => { if (!isNum(r.E) || !isNum(r.S) || !isNum(r.t) || r.t > now) return; const w = Math.pow(0.5, (now - r.t) / 864e5 / hl); sw += w; s += w * (r.S - r.E); n++; }); return n ? s / (sw + 5) : null; },
     fatigue(rows, now) { let m = 0, known = 0; (rows || []).forEach((r) => { if (r.t < now && now - r.t <= 7 * 864e5) { if (isNum(r.minutes)) { m += r.minutes; known++; } else known = -Infinity; } }); return known < 0 ? null : m; },
     h2h(meetings) { if (!meetings) return null; let s = 0, n = 0; meetings.forEach((r) => { if (isNum(r.S) && isNum(r.E)) { s += r.S - r.E; n++; } }); return s / (n + 5); },
     layoff(lastT, now) { return isNum(lastT) && now >= lastT ? Math.log(1 + (now - lastT) / 864e5) : null; },
@@ -5842,7 +5856,8 @@ function calibrate(C) {
 
 function format(name, bo, C, matchTiebreak) {
   name = String(name || "");
-  const slam = /(australian open|french open|roland garros|us open|wimbledon)/i.test(name) && !/qualif/i.test(name);
+  /* LOCKED NOTE #771: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const slam = /\b(australian open|french open|roland garros|us open|wimbledon)\b/i.test(name) && !/qualif/i.test(name);
   if (bo === 5) return { mix: [{ fmt: slam ? "bo5-tb10" : "bo5-tb7", w: 1 }], label: slam ? "Best of 5, 10-point final-set tiebreak (Grand Slam rule)" : "Best of 5, tiebreak in every set", known: slam };
   if (matchTiebreak) return { mix: [{ fmt: "bo3-mtb", w: 1 }], label: "Best of 3, match tiebreak instead of a third set (ITF qualifying rule)", known: true };
   if (slam) return { mix: [{ fmt: "bo3-tb10", w: 1 }], label: "Best of 3, 10-point final-set tiebreak (Grand Slam rule)", known: true };
@@ -5895,7 +5910,8 @@ function serveSide(list, S) {
 function serveModel(X, cal) {
   const H = X.hist || {}, S = X.serve; if (!S || !S.rows) return null;
   const a = serveSide(H.A, S), b = serveSide(H.B, S); if (!a || !b || a.n < CFG.serveMinMatches || b.n < CFG.serveMinMatches) return null;
-  let sr; try { sr = Eng.serveReturnPoints(a, b, Eng.pointFromHold(Eng.util.sigm(cal.c)), CFG.serveK); } catch (_e) { return null; } if (!sr) return null;
+  /* LOCKED NOTE #772: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  let sr; try { sr = Eng.serveReturnPoints(a, b, Eng.pointFromHold(Eng.util.sigm(cal.c)), CFG.serveK); } catch (_e) { return null; } if (!sr || sr.issues && sr.issues.length) return null; /* numbers that can not be real say nothing */
   const lA = logit(Eng.holdProb(sr.pA)), lB = logit(Eng.holdProb(sr.pB));
   if (![lA, lB].every(Number.isFinite)) return null;
   return { c: (lA + lB) / 2, d: (lA - lB) / 2, n: [a.n, b.n], pA: sr.pA, pB: sr.pB, rates: sr.rates };
@@ -6708,7 +6724,8 @@ function tnV2LedgerLoad() { try { return tnV2LedgerKeep(JSON.parse(localStorage.
 function tnV2LedgerKeep(L) {
   const keep = (q) => q && typeof q === "object" && TN_V2_KEYS.has(q.k);
   /* LOCKED NOTE #191: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-  const rows = (Array.isArray(L) ? L : []).filter((r) => r && typeof r === "object" && !Array.isArray(r) && typeof r.eventId === "string" && r.eventId && Number.isFinite(Number(r.start)) && Array.isArray(r.markets));
+  /* LOCKED NOTE #718: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const rows = (Array.isArray(L) ? L : []).filter((r) => r && typeof r === "object" && !Array.isArray(r) && typeof r.eventId === "string" && r.eventId && typeof r.start === "number" && r.start > 0 && Number.isFinite(r.start) /* without a start it would wait for ever */ && Array.isArray(r.markets));
   rows.forEach((r) => { r.markets = r.markets.filter(keep); if (!r.windows || typeof r.windows !== "object" || Array.isArray(r.windows)) delete r.windows; else Object.keys(r.windows).forEach((w) => { if (Array.isArray(r.windows[w])) r.windows[w] = r.windows[w].filter(keep); else delete r.windows[w]; }); });
   return rows;
 }
@@ -6725,9 +6742,10 @@ function tnV2LedgerSave(a) {
     rows = rows.filter((_x, i) => !drop.has(i)); txt = JSON.stringify(rows);
     if (txt.length > TN_V2_LEDGER_MAX_BYTES) window.__tnV2LedgerSaveErr = "ledger over the device cap: only open or unsynced rows are left";
   }
-  try { localStorage.setItem(TN_V2_LEDGER_KEY, txt); if (txt.length <= TN_V2_LEDGER_MAX_BYTES) window.__tnV2LedgerSaveErr = ""; }
+  try { localStorage.setItem(TN_V2_LEDGER_KEY, txt); if (txt.length <= TN_V2_LEDGER_MAX_BYTES) window.__tnV2LedgerSaveErr = ""; return true; }
   /* LOCKED NOTE #289: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   catch (_e) { const first = !/^not saved/.test(String(window.__tnV2LedgerSaveErr || "")); window.__tnV2LedgerSaveErr = "not saved: " + String(_e && _e.message || _e); if (first && typeof addIssue === "function") addIssue("Learning list", "This phone could not save the learning list (" + String(_e && _e.message || _e).slice(0, 120) + "). Its storage is full or closed."); }
+  return false;
 }
 function tnV2LedgerRecord(lg, A, B, m, rows, inputs, fin) {
   const f = AppState.fixture; if (TN_TEST_MODE || !f || !f.eventId || Number(f.start) <= Date.now()) return;
@@ -6746,7 +6764,8 @@ function tnV2LedgerRecord(lg, A, B, m, rows, inputs, fin) {
 async function tnV2LedgerSettle() {
   const L = tnV2LedgerLoad(); let changed = false;
   const now = Date.now();
-  const due = (x) => !x.result && now > x.start + 45 * 60e3 && now < x.start + 3 * 86400e3 && !(x.checkedAt && now - x.checkedAt < (now - x.start > 6 * 3600e3 ? 30 : 5) * 60e3 - 15e3);
+  /* LOCKED NOTE #717: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const due = (x) => !x.result && now > x.start + 45 * 60e3 && now < x.start + 3 * 86400e3 && !(x.checkedAt > 0 && x.checkedAt <= now /* a clock that runs ahead holds nothing back */ && now - x.checkedAt < (now - x.start > 6 * 3600e3 ? 30 : 5) * 60e3 - 15e3);
   /* LOCKED NOTE #389: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   for (const rec of L.filter(due).sort((a, b) => (Number(a.checkedAt) || 0) - (Number(b.checkedAt) || 0)).slice(0, 15)) { /* the one that waited longest goes first */
     rec.checkedAt = now; changed = true;
@@ -6880,12 +6899,17 @@ function tnLearnState(W) {
   return st;
 }
 function tnLearnLogLoad() { try { const v = JSON.parse(localStorage.getItem(TN_LEARN_LOG_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch (_e) { return []; } }
+/* a list that is cut says so */
+/* LOCKED NOTE #722: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+function tnMore(n, shown) { return n > shown ? '<div class="row"><span>and ' + (n - shown) + " more (" + n + " in all)</span><span></span></div>" : ""; }
 function tnLearnNote(W) {
   try {
     if (typeof TN_TEST_MODE !== "undefined" && TN_TEST_MODE) return;
     const now = tnLearnState(W); let prev = null; try { prev = JSON.parse(localStorage.getItem(TN_LEARN_SNAP_KEY) || "null"); } catch (_e) { prev = null; }
-    localStorage.setItem(TN_LEARN_SNAP_KEY, JSON.stringify(now));
-    if (!prev) return;
+    /* what is seen now is kept only after the change stands in the list: a change that could not be written is found again next time */
+    /* LOCKED NOTE #719: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const seen = () => localStorage.setItem(TN_LEARN_SNAP_KEY, JSON.stringify(now));
+    if (!prev || typeof prev !== "object" || !Array.isArray(prev.calib)) { seen(); return; }
     const ch = [], nm = (k) => k === TN_V2_FIRST ? TN_V2_FIRST_NAME : ((TN_V2_CANDIDATES.find(([p]) => k === p + TN_V2.window) || [])[1] || k);
     if (prev.model !== now.model) ch.push("Strength model: " + nm(prev.model) + " → " + nm(now.model) + (W && W.why ? " (" + W.why + ")" : ""));
     const on = now.calib.filter((k) => prev.calib.indexOf(k) < 0), off = (prev.calib || []).filter((k) => now.calib.indexOf(k) < 0);
@@ -6894,8 +6918,8 @@ function tnLearnNote(W) {
     if (prev.blend && now.blend && prev.blend.split(", ").sort().join() !== now.blend.split(", ").sort().join()) ch.push("Blend weights: " + prev.blend + " → " + now.blend);
     /* LOCKED NOTE #704: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     if (prev.bend !== undefined && prev.bend !== now.bend) ch.push(now.bend ? "The past matches now bend every chance by " + now.bend + (prev.bend ? " (was " + prev.bend + ")" : "") : "The past matches no longer bend the chances");
-    if (!ch.length) return;
-    const log = tnLearnLogLoad(); ch.forEach((t) => log.unshift({ at: Date.now(), t })); localStorage.setItem(TN_LEARN_LOG_KEY, JSON.stringify(log.slice(0, 60)));
+    if (!ch.length) { seen(); return; }
+    const log = tnLearnLogLoad(); ch.forEach((t) => log.unshift({ at: Date.now(), t })); localStorage.setItem(TN_LEARN_LOG_KEY, JSON.stringify(log.slice(0, 60))); seen();
   } catch (_e) {}
 }
 function tnV2PickWindow() {
@@ -7030,14 +7054,15 @@ function tnV2LearningHtml() {
   let brain = []; try { brain = window.engineBrain.rows(); } catch (_e) { /* not loaded */ }
   /* LOCKED NOTE #45: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   const edges = tnLiveEdges().map((x) => row(tnV2Esc(x.l) + " · " + tnV2Esc(TN_V2_LABEL[x.m] || x.m), tnEdgePts(x.v) + " pts")), heldL = Object.keys((g_tnTrust && g_tnTrust.leagues) || {}).filter((l) => g_tnTrust.leagues[l].state === "paused"), all = g_tracker.picks;
-  const live = sec("liveNow", "What is live now", row("Rule of the engine", engineRule.hard() ? "Hard: the meetings and the last ten matches must back a pick with 60%" : "Normal: both are only shown") + row("Strength model", modelName) + row("Learned minimum edges", edges.length || "none yet, the starting values play") + edges.slice(0, 20).join("") + row("Leagues on hold", heldL.length ? tnV2Esc(heldL.join(", ")) : "none") + muted("Nothing waits for you. A learned value goes live by itself once it has won on older and on unseen matches."))
+  const live = sec("liveNow", "What is live now", row("Rule of the engine", engineRule.hard() ? "Hard: the meetings and the last ten matches must back a pick with 60%" : "Normal: both are only shown") + row("Strength model", modelName) + row("Learned minimum edges", edges.length || "none yet, the starting values play") + edges.slice(0, 20).join("") + tnMore(edges.length, 20) + row("Leagues on hold", heldL.length ? tnV2Esc(heldL.join(", ")) : "none") + muted("Nothing waits for you. A learned value goes live by itself once it has won on older and on unseen matches."))
     + sec("dataSafety", "Data safety (backup &amp; restore)", row("Picks on this device", all.length) + muted("The backup file brings your tracked picks back on any phone. Restoring adds to what is there; it erases nothing.") + '<button type="button" class="alt" data-el="backup">Back up now</button><button type="button" class="alt" data-el="restore">Restore backup</button><button type="button" class="alt" data-el="csv">Picks (CSV)</button>')
     + sec("edgeLab", "Edge Lab (line value, records, calibration, data quality)", row("Settled picks", all.filter((p) => /^(win|loss|push)$/.test(p.resultStatus)).length) + row("With a DQ badge", all.filter((p) => tnDqOf(p)).length) + '<button type="button" class="alt" data-el="open">Open full Edge Lab</button>')
     /* LOCKED NOTE #223: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-    + sec("settleCoverage", "Settlement coverage (waiting matches)", waiting.length ? waiting.slice(0, 40).map((x) => row(tnV2Esc(tnV2Names(x)), fmtDT(x.start))).join("") : muted("Nothing is waiting for settlement."));
+    + sec("settleCoverage", "Settlement coverage (waiting matches)", waiting.length ? waiting.slice(0, 40).map((x) => row(tnV2Esc(tnV2Names(x)), fmtDT(x.start))).join("") + tnMore(waiting.length, 40) : muted("Nothing is waiting for settlement."));
   /* LOCKED NOTE #703: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   const sections = live + sec("pastMatches", "What the past matches say", (() => { try { return tnPastRows(); } catch (_e) { return [["Not shown", "The figures of the past matches could not be read."]]; } })().map(([a, b]) => row(tnV2Esc(a), tnV2Esc(b))).join(""))
-    + sec("brainWatch", "The brain on the server", brain.map(([a, b]) => row(tnV2Esc(a), tnV2Esc(b))).join(""))
+    /* LOCKED NOTE #716: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    + sec("brainWatch", "The brain on the server", brain.map(([a, b]) => row(tnV2Esc(a), tnV2Esc(b))).join("") || muted("The brain's state could not be read on this page."))
     + sec("modelVsBook", "Model vs a coin flip, by market", muted("Log loss on settled predictions (lower is better). A line is set to split the action, so a coin flip is what guessing scores.") + (byMk || muted("No settled predictions yet.")))
     + sec("windows", "Strength models (last 10)", muted("Each candidate is compared with the default on the same settled matches and markets; it is used only once it has enough and beats the default by more than 2.77 times its standard error (a strict test, because " + TN_V2_CANDIDATES.length + " candidates are tried).") + byWin)
     + sec("courts", "Courts of settled predictions", muted("From Sportradar (tournament ground). Recorded for every prediction so surface and indoor can be tested on their own.") + (courtHtml || muted("Needs settled predictions.")))
@@ -7046,7 +7071,7 @@ function tnV2LearningHtml() {
     + sec("leagueTrust", "League trust (consistent, inconsistent, paused)", tnLeagueTrustHtml(row, muted))
     + sec("configLab", "Config lab (natural experiments)", configLabHtml(g_tnTrust && g_tnTrust.config))
     + sec("minEdge", "Minimum edge per league + market", tnMinEdgeHtml(row, muted))
-    + sec("learnLog", "Learner change log", muted("Every change a learner made by itself, newest first (blend weights are logged when they move by a whole percent).") + (learnLog.length ? learnLog.slice(0, 30).map((x) => row(fmtDT(x.at), tnV2Esc(x.t))).join("") : muted("No automatic change yet. The learners change settings only on held-out evidence; each change will be listed here.")))
+    + sec("learnLog", "Learner change log", muted("Every change a learner made by itself, newest first (blend weights are logged when they move by a whole percent).") + (learnLog.length ? learnLog.map((x) => row(fmtDT(x.at), tnV2Esc(x.t))).join("") : muted("No automatic change yet. The learners change settings only on held-out evidence; each change will be listed here.")))
     + sec("settings", "Settings in use", muted("Starting values: set them from this page's evidence, not by feel.") + settings)
     + sec("engineHealthLearner", "Engine health (live diagnostics)", row("Predictions saved", H.saved) + row("Settled", H.settled) + row("Waiting for a final", H.waiting) + row("Strength model", H.model) + '<button type="button" class="alt" onclick="typeof toggleTrackerHealthView===&quot;function&quot;&&toggleTrackerHealthView()">Open full Engine Health view</button>')
     + sec("retired", "Previous learner (Tennis GOD, retired)", muted("It was built for four markets and for gates that no longer exist. Its saved data stays on this device and is not used."));
@@ -7113,12 +7138,14 @@ async function tnV2LedgerSync() {
   if (TN_TEST_MODE || g_tnV2LedgerSyncBusy) return { skipped: true }; g_tnV2LedgerSyncBusy = true;
   const out = { pushed: 0, pulled: 0, results: 0, err: "" };
   try {
-    const L = tnV2LedgerLoad(); const todo = L.filter((x) => !x.synced).slice(0, 200);
-    if (todo.length) {
+    const L = tnV2LedgerLoad(), asked = new Set();
+    /* 200 at a time until all are sent; each match is sent once in a turn */
+    /* LOCKED NOTE #720: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    for (let round = 0; round < 20; round++) { const todo = tnV2LedgerLoad().filter((x) => !x.synced && !asked.has(x.eventId)).slice(0, 200); if (!todo.length) break; todo.forEach((x) => asked.add(x.eventId));
       const r = await fetch(TN_V2.cbUrl + "/tn/ledger", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rows: todo }) });
       const j = await r.json().catch(() => null);
-      if (r.ok && j && j.ok) { const sent = new Map(todo.map((x) => [x.eventId, JSON.stringify(x)])); const L2 = tnV2LedgerLoad(); L2.forEach((x) => { if (sent.get(x.eventId) === JSON.stringify(x)) x.synced = true; }); tnV2LedgerSave(L2); out.pushed = todo.length; }
-      else out.err = "push: " + (j && (j.error || j.message) || "HTTP " + r.status);
+      if (r.ok && j && j.ok) { const sent = new Map(todo.map((x) => [x.eventId, JSON.stringify(x)])); const L2 = tnV2LedgerLoad(); L2.forEach((x) => { if (sent.get(x.eventId) === JSON.stringify(x)) x.synced = true; }); tnV2LedgerSave(L2); out.pushed += todo.length; }
+      else { out.err = "push: " + (j && (j.error || j.message) || "HTTP " + r.status); break; }
     }
     /* Design: small downloads. A device reads the last 45 days once; after that it asks only for rows stored or settled
        since its last sync (2 h overlap), and once a day it compares the last 8 days with what it holds. */
@@ -7141,8 +7168,9 @@ async function tnV2LedgerSync() {
       const got = new Set(j2.rows.map((w) => w && w.eventId));
       L3.forEach((x) => { if (x.synced && Number(x.start) >= since && Number(x.start) < Date.now() + 7 * 864e5 && !got.has(x.eventId)) { x.synced = false; changed = true; } });
       }
-      if (changed) { L3.sort((a, b) => a.start - b.start); tnV2LedgerSave(L3); }
-      tnSyncState("ledger", { full: first ? now2 : P.full, day: whole ? now2 : P.day, at: now2 });
+      let kept = true; if (changed) { L3.sort((a, b) => a.start - b.start); kept = tnV2LedgerSave(L3); }
+      /* LOCKED NOTE #721: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      if (kept) /* what could not be saved is asked for again */ tnSyncState("ledger", { full: first ? now2 : P.full, day: whole ? now2 : P.day, at: now2 });
     } else if (!out.err) out.err = "pull: " + (j2 && (j2.error || j2.message) || "HTTP " + r2.status);
   } catch (e) { out.err = String(e && e.message || e); }
   finally { g_tnV2LedgerSyncBusy = false; }
@@ -8075,8 +8103,9 @@ body.dark-mode #apLeagueAZ b.off{color:#4a4d52}
       else if (sigChanged(g.sig, sig)) { g.status = "pending"; g.err = ""; changed++; }
     });
     var parts = [];
-    if (changed) parts.push(changed + " re-predicted (line moved)");
-    if (reBook) parts.push(reBook + " older play" + (reBook === 1 ? "" : "s") + " re-run once for booking");
+    /* LOCKED NOTE #723: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (changed) parts.push(changed + " to predict again (line moved)");
+    if (reBook) parts.push(reBook + " older play" + (reBook === 1 ? "" : "s") + " to run once more for booking");
     ctx.chkDay = dayKeyOf(S.cfg.day); ctx.chkNote = parts.join(" · ");
   }
 
@@ -8321,7 +8350,8 @@ body.dark-mode #apLeagueAZ b.off{color:#4a4d52}
   function makeSlipSnapshot(sel) {
     return Object.freeze((Array.isArray(sel) ? sel : []).map(function (g) {
       g = g || {}; var b = g.best || {}, k = b.book || {};
-      var bk = Object.freeze({ eventId: String(k.eventId || ""), marketId: String(k.marketId || ""), specifier: String(k.specifier || ""), outcomeId: String(k.outcomeId || "") });
+      /* LOCKED NOTE #725: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      var bk = Object.freeze({ eventId: String(k.eventId || ""), marketId: String(k.marketId || ""), specifier: k.specifier == null ? null : String(k.specifier), outcomeId: String(k.outcomeId || "") });
       var best = Object.freeze({ market: b.market, marketKey: String(b.marketKey || ""), pick: String(b.pick || ""), side: String(b.side || ""), line: b.line, reach: b.reach, dq: b.dq || null, grade: b.grade, win: b.win, projection: b.projection == null ? null : b.projection, book: bk });
       return Object.freeze({ key: String(g.key || ""), value: String(g.value || ""), league: String(g.league || ""), leagueLabel: String(g.leagueLabel || g.league || ""), home: String(g.home || ""), away: String(g.away || ""), eventDate: String(g.eventDate || ""), best: best });
     }));
@@ -8650,7 +8680,8 @@ function updateMultiHint() {
   try { var can = preflightLegs(sel).candidates; ok = can.length; free = can.filter(function (v) { return !RND.used[bookIdOf(v.game)]; }).length; } catch (_e) { ok = cnt; free = cnt; }
   sel.forEach(function (g) { if (RND.used[bookIdOf(g)]) used++; });
   var codesN = Math.ceil(ok / n);
-  if (multiMode === "split") h.textContent = cnt + " game" + (cnt === 1 ? "" : "s") + " in the slip" + (ok !== cnt ? " (" + ok + " bookable)" : "") + " → about " + codesN + " code" + (codesN === 1 ? "" : "s") + " of " + n + ". Split by kickoff time. Games SportyBet no longer offers are skipped and the next valid ones fill each code.";
+  /* LOCKED NOTE #724: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (multiMode === "split") h.textContent = cnt + " game" + (cnt === 1 ? "" : "s") + " in the slip" + (ok !== cnt ? " (" + ok + " bookable)" : "") + " → about " + codesN + " code" + (codesN === 1 ? "" : "s") + " of " + n + ". Split by kickoff time. Games SportyBet no longer offers are skipped and the next valid ones fill each code; one that SportyBet refuses at the booking itself is left out, and that code then has fewer games.";
   /* LOCKED NOTE #530: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   else if (multiMode === "rand") h.textContent = "Picks " + n + " random games from the slip (" + cnt + (ok !== cnt ? ", " + ok + " bookable" : "") + "). " + used + " game" + (used === 1 ? "" : "s") + " already used in earlier random codes are excluded until you tap Clear random." + (free < n ? " Only " + free + " left to pick from." : "");
   else h.textContent = "";
@@ -8803,11 +8834,12 @@ function bindMulti() {
   function copyText(t, done) {
     function fallback() {
       try {
-        var ta = document.createElement("textarea");
+        var ta = document.createElement("textarea"), was = document.activeElement;
         ta.value = t; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0"; ta.style.left = "-9999px";
         document.body.appendChild(ta); var ok = false;
         /* LOCKED NOTE #504: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-        try { ta.select(); ok = document.execCommand("copy"); } catch (_c) {} finally { ta.remove(); }
+        /* LOCKED NOTE #727: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+        try { ta.select(); ok = document.execCommand("copy"); } catch (_c) {} finally { ta.remove(); try { if (was && was !== document.body) was.focus({ preventScroll: true }); } catch (_f) {} }
         done(!!ok);
       } catch (e) { done(false); }
     }
@@ -8849,7 +8881,8 @@ function bindMulti() {
     if (!Array.isArray(S.cfg.leagues)) S.cfg.leagues = [];
     var i = S.cfg.leagues.indexOf(v);
     if (on && i < 0) S.cfg.leagues.push(v);
-    else if (!on && i >= 0) S.cfg.leagues.splice(i, 1);
+    /* LOCKED NOTE #726: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    else if (!on && i >= 0) S.cfg.leagues = S.cfg.leagues.filter(function (x) { return x !== v; });
   }
   function openLeagues() {
     var m = $("apLeagueModal"), q = $("apLeagueSearch");
@@ -9210,8 +9243,9 @@ MatchOpen.start({
       }
       var d = decide(cache.bt);
       out.newIdx = chooseNew(cands, cache.live, opts);
-      if (out.newIdx < 0) out.newIdx = oldIdx;
-      out.rule = d.rule; out.why = d.why; out.record = cache.bt;
+      /* LOCKED NOTE #729: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      var none = out.newIdx < 0; if (none) out.newIdx = oldIdx;
+      out.rule = none ? "current" : d.rule; out.why = none ? "the evidence rule could not judge these picks" : d.why; out.record = cache.bt; out.none = none;
       out.idx = d.rule === "evidence" ? out.newIdx : oldIdx;
       out.parts = score(cands[out.idx], cache.live);
     } catch (_e) { out.idx = oldIdx; out.rule = "current"; out.why = "evidence rule unavailable"; }
@@ -9220,7 +9254,7 @@ MatchOpen.start({
   function describe(res) {
     if (!res || !(res.idx >= 0)) return "";
     var who = res.rule === "evidence" ? "evidence rule" : "current rule";
-    var same = res.newIdx === res.oldIdx ? " (both rules chose this pick)" : "";
+    var same = res.newIdx === res.oldIdx && !res.none ? " (both rules chose this pick)" : "";
     var s = res.parts, ev = s ? " Model " + (s.p * 100).toFixed(1) + "%" + (Math.abs(s.shift) >= 0.0005 ? ", record " + (s.shift > 0 ? "+" : "") + (s.shift * 100).toFixed(1) + " pts (" + s.leagueResults + " league / " + s.marketResults + " market results)" : "") + "." : "";
     return "🔒 Chosen by the " + who + same + ": " + res.why + "." + ev;
   }
@@ -9331,6 +9365,8 @@ MatchOpen.start({
 .tracker-modal .tracker-panel{height:100%;max-height:none;padding-top:env(safe-area-inset-top,0px);border:0;box-shadow:none;border-radius:0;background:var(--panel)}
 .tracker-modal .tracker-body-scroll{background:var(--panel)}
 .tracker-modal .tracker-table-wrap{margin-bottom:0;padding-bottom:0}
+#trackedPicksTable:has(> tbody:empty){display:none} /* no head over an empty table */
+select.league-box{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'10\' height=\'6\'%3E%3Cpath d=\'M1 1l4 4 4-4\' fill=\'none\' stroke=\'%23888\' stroke-width=\'1.5\'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:26px}
 html.v4-flow[data-v4]{--bb-bottom-gap:0px!important;--ih-bottom-gap:0px!important;--tn-bottom-gap:0px!important;--tt-bottom-gap:0px!important;
   height:auto!important;min-height:0!important;overflow:visible!important;background:var(--v4-bg,#fff)!important;background-image:none!important}
 html.v4-flow body{position:static!important;top:auto!important;left:auto!important;right:auto!important;height:auto!important;min-height:0!important;max-height:none!important;
@@ -9354,7 +9390,7 @@ html.v4-flow #v4TopStrip{display:block}
 </style>
 <script id="tracker-fullscreen-v4-js">(function () {
   "use strict";
-  var doc = document, root = doc.documentElement, stack = [], savedY = 0, busy = false, queued = false, strip = null, mo = null, pending = [], cur = { ov: null, sc: null }, zOf = new WeakMap(), yOf = new WeakMap();
+  var doc = document, root = doc.documentElement, stack = [], savedY = 0, back = 0, busy = false, queued = false, strip = null, mo = null, pending = [], cur = { ov: null, sc: null }, zOf = new WeakMap(), yOf = new WeakMap();
   var MARKS = ["v4-park", "v4-anc", "v4-flow-on", "v4-chain", "v4-scroller", "v4-stick", "v4-pad", "v4-fix"];
   var NAMED = '[id$="Modal"],[id$="Overlay"],[id$="Sheet"],[id$="Lab"],[id$="Page"],[class*="modal"],[class*="overlay"]';
   function cs(el) { try { return getComputedStyle(el); } catch (_e) { return null; } }
@@ -9474,7 +9510,8 @@ html.v4-flow #v4TopStrip{display:block}
       apply();
       var topNow = stack[stack.length - 1];
       if (topNow && topNow !== top0) { window.scrollTo(0, yOf.get(topNow) || 0); yOf.delete(topNow); }
-      if (!topNow && before) { var y = savedY; window.scrollTo(0, y); [80, 300, 700].forEach(function (ms) { setTimeout(function () { if (!stack.length && y > 2 && (window.scrollY || 0) < 2) window.scrollTo(0, y); }, ms); }); }
+      /* LOCKED NOTE #728: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      if (!topNow && before) { var y = savedY, turn = ++back; window.scrollTo(0, y); /* only while the page was still too short to go there, and never against a finger */ if (y > 2 && (window.scrollY || 0) < 2) { var off = function () { back++; }; ["touchmove", "wheel"].forEach(function (n) { window.addEventListener(n, off, { once: true, passive: true }); }); [80, 300, 700].forEach(function (ms) { setTimeout(function () { if (turn === back && !stack.length && (window.scrollY || 0) < 2) window.scrollTo(0, y); }, ms); }); } }
     } catch (_e) {}
     if (mo) mo.takeRecords();
     busy = false;
@@ -9793,7 +9830,8 @@ html.v4-flow #v4TopStrip{display:block}
       if (act === "close") return close();
       if (act === "ftoggle") S.filterOpen = !S.filterOpen;
       else if (act === "fclose") S.filterOpen = false;
-      else if (act === "mode") { S.mode = b.getAttribute("data-m") === "all" ? "all" : "main"; try { localStorage.setItem(storeKey + "_mode", S.mode); } catch (_e) {} }
+      /* LOCKED NOTE #732: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      else if (act === "mode") { S.mode = b.getAttribute("data-m") === "all" ? "all" : "main"; S.shown = PAGE; try { localStorage.setItem(storeKey + "_mode", S.mode); } catch (_e) {} }
       else if (act === "all") { S.leagues = []; save(); S.shown = PAGE; }
       else if (act === "lg") { var k = decodeURIComponent(b.getAttribute("data-lg") || ""); var cur = new Set(S.leagues || []); if (cur.has(k)) cur.delete(k); else cur.add(k); S.leagues = Array.from(cur); save(); S.shown = PAGE; }
       else if (act === "more") S.shown += PAGE;
@@ -9917,7 +9955,8 @@ html.v4-flow #v4TopStrip{display:block}
       catch (e) { var why = String(e && e.message || e); rep.errors.push({ stage: one[0], error: why }); cfg.log("stage_failed", { stage: one[0], error: why }); }
       rep.ms[one[0]] = Date.now() - at;
     };
-    var finish = async function () { for (var i = 0; i < cfg.last.length; i++) { let open = true, one = cfg.last[i]; await Promise.race([step(one).then(function () { open = false; }), wait(SAVE_LIMIT)]); if (open && rep.late.indexOf(one[0]) < 0) rep.late.push(one[0]); } };
+    /* LOCKED NOTE: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    var line = Promise.resolve(), finish = async function () { for (var i = 0; i < cfg.last.length; i++) { let open = true, one = cfg.last[i]; line = line.then(function () { return step(one); }); /* one after the other, also when one is slow: only the waiting ends */ await Promise.race([line.then(function () { open = false; }), wait(SAVE_LIMIT)]); if (open && rep.late.indexOf(one[0]) < 0) rep.late.push(one[0]); } };
     try {
       say("RAID IN PROGRESS ⚡️", "#ffcf73"); cfg.log("raid_start", {}); await wait(20);
       var before = cfg.open(), open = cfg.jobs.map(function (j) { return j[0]; });
@@ -9958,7 +9997,8 @@ html.v4-flow #v4TopStrip{display:block}
     if (busy) return busy; if (!force && (st.file && Date.now() - st.at < EVERY - AGAIN || Date.now() - st.tried < AGAIN)) return Promise.resolve(st.file); st.tried = Date.now();
     busy = (async function () {
       var ctl = new AbortController(), stop = setTimeout(function () { ctl.abort(); }, 15000);
-      try { var r = await fetch(String(window.BRAIN_WATCH_CFG.base()).replace(/\/+$/, "") + window.BRAIN_WATCH_CFG.path + "?brain=1", { credentials: "omit", signal: ctl.signal }); if (!r.ok) throw new Error("HTTP " + r.status); var f = await r.json(); if (!f || f.v !== 1 || !(f.at > 0)) throw new Error("not a status file"); st.file = f; st.at = Date.now(); st.error = null; }
+      /* LOCKED NOTE: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      try { var r = await fetch(String(window.BRAIN_WATCH_CFG.base()).replace(/\/+$/, "") + window.BRAIN_WATCH_CFG.path + "?brain=1", { credentials: "omit", signal: ctl.signal }); if (!r.ok) throw new Error("HTTP " + r.status); var f = await r.json(); if (!f || f.v !== 1 || !(f.at > 0) || ["games", "need", "learnt", "enough", "picks", "graded", "won", "waiting"].some(function (k) { return f[k] !== undefined && f[k] !== null && !(typeof f[k] === "number" && isFinite(f[k])); }) || ["gain", "se", "goal"].some(function (k) { return f[k] !== undefined && f[k] !== null && !(typeof f[k] === "number" && isFinite(f[k])); }) || f.gain !== undefined && f.gain !== null && !(f.goal > 0)) throw new Error("not a status file"); st.file = f; st.at = Date.now(); st.error = null; }
       catch (e) { st.error = String(e && e.message || e); } finally { clearTimeout(stop); busy = null; }
       return st.file;
     })();

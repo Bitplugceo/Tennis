@@ -314,7 +314,8 @@
   }
 
   const FEATURES = {
-    form(rows, now, halfLife) { const hl = halfLife || 90; let sw = 0, s = 0, n = 0; (rows || []).forEach((r) => { if (!isNum(r.E) || !isNum(r.S) || !isNum(r.t)) return; const w = Math.pow(0.5, (now - r.t) / 864e5 / hl); sw += w; s += w * (r.S - r.E); n++; }); return n ? s / (sw + 5) : null; },
+    /* LOCKED NOTE #773: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    form(rows, now, halfLife) { const hl = halfLife || 90; let sw = 0, s = 0, n = 0; (rows || []).forEach((r) => { if (!isNum(r.E) || !isNum(r.S) || !isNum(r.t) || r.t > now) return; const w = Math.pow(0.5, (now - r.t) / 864e5 / hl); sw += w; s += w * (r.S - r.E); n++; }); return n ? s / (sw + 5) : null; },
     fatigue(rows, now) { let m = 0, known = 0; (rows || []).forEach((r) => { if (r.t < now && now - r.t <= 7 * 864e5) { if (isNum(r.minutes)) { m += r.minutes; known++; } else known = -Infinity; } }); return known < 0 ? null : m; },
     h2h(meetings) { if (!meetings) return null; let s = 0, n = 0; meetings.forEach((r) => { if (isNum(r.S) && isNum(r.E)) { s += r.S - r.E; n++; } }); return s / (n + 5); },
     layoff(lastT, now) { return isNum(lastT) && now >= lastT ? Math.log(1 + (now - lastT) / 864e5) : null; },

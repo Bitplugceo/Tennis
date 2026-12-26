@@ -48,6 +48,8 @@ jobs:
       W: ${{ github.event.inputs.mode != 'dry' && github.ref == 'refs/heads/main' && '--write' || '' }} # another branch stores nothing
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ github.event.inputs.what != 'duel' && 1 || 0 }} # 0: the whole history, the duel looks at an old commit
       - uses: actions/setup-node@v4
         with:
           node-version: 22

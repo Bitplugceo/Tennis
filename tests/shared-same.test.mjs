@@ -3,7 +3,7 @@
 import fs from "node:fs"; import { createHash } from "node:crypto";
 const SAME = {
   "absences.js": "aca873ad4d56a998",
-  "brain-watch.js": "16229065b6dc4ae0",
+  "brain-watch.js": "850a5f99a913a94a",
   "data-quality.js": "961e08fc6a452c4d",
   "decided.js": "af897f58f175d29c",
   "edge-lab.js": "2d37c7b43505f944",
@@ -11,9 +11,9 @@ const SAME = {
   "match-open.js": "4325b09d8c0b0c46",
   "one-rule.js": "8b0c7776c74737a2",
   "phone-room.js": "df88424041711978",
-  "raid.js": "d448db97e354242f",
+  "raid.js": "a9c66dba13a87f78",
   "slip-book.js": "50d2b4f099f8ec6a",
-  "table-view.js": "41170535ef95b510",
+  "table-view.js": "c7fd920c062039d3",
 };
 const dir = new URL("../shared/", import.meta.url), print = (f) => createHash("sha256").update(fs.readFileSync(new URL(f, dir))).digest("hex").slice(0, 16), here = fs.readdirSync(dir).filter((f) => f in SAME); let bad = 0;
 if (process.argv.includes("--show")) { here.forEach((f) => console.log(`  "${f}": "${print(f)}",`)); process.exit(0); }

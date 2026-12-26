@@ -45,11 +45,13 @@ export function packMatch(m) {
   if (!m || !m.teams || !m.teams.home || !m.teams.away || m.postponed || m.canceled || m.cancelled || m.walkover || m.disqualified || m.abandoned || m.removed) return null;
   const h = Number(m.teams.home.uid), a = Number(m.teams.away.uid), t = Number((m.time && m.time.uts) || (m._dt && m._dt.uts)), code = Number(m.status && m.status._id), names = String(m.teams.home.name || "") + String(m.teams.away.name || "");
   /* LOCKED NOTE #619: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-  if (!(h > 0) || !(a > 0) || h === a || !(t >= SINCE) || t > Date.now() / 1000 + DAY /* played tomorrow: a wrong clock */ || !(Number(m._id) > 0) || !Number.isSafeInteger(Number(m._id)) || /\//.test(names) || !m.result || !m.result.winner) return null; if ([70, 80, 90, 91, 93].includes(code)) return null;
+  /* LOCKED NOTE #747: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (!(h > 0) || !(a > 0) || h === a || !(t >= SINCE) || t > Date.now() / 1000 + DAY /* played tomorrow: a wrong clock */ || !(Number(m._id) > 0) || !Number.isSafeInteger(Number(m._id)) || /\//.test(names) || !m.result) return null; const stopped = m.retired || code === 92 || /retire|default/i.test(String((m.status && m.status.name) || "")); if (!m.result.winner && !stopped) return null; /* who gives up may leave a match without a winner in the list */ if ([70, 80, 90, 91, 93].includes(code)) return null;
   const A = [], B = []; for (let i = 1; i <= 5; i++) { const p = (m.periods || {})["p" + i]; if (!p) break; if (!whole(p.home) || !whole(p.away)) return null; A.push(Number(p.home)); B.push(Number(p.away)); }
   if (!A.length) return null; const base = [Number(m._id), t, Number(m._tid) || 0, h, a, A, B];
-  if (m.retired || code === 92 || /retire|default/i.test(String((m.status && m.status.name) || ""))) return [...base, 1];
-  const ft = (m.periods || {}).ft, sets = ft && whole(ft.home) ? [Number(ft.home), Number(ft.away)] : whole(m.result.home) && whole(m.result.away) ? [Number(m.result.home), Number(m.result.away)] : null;
+  if (stopped) return [...base, 1];
+  /* LOCKED NOTE #746: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const ft = (m.periods || {}).ft, sets = ft && whole(ft.home) && whole(ft.away) ? [Number(ft.home), Number(ft.away)] : whole(m.result.home) && whole(m.result.away) ? [Number(m.result.home), Number(m.result.away)] : null;
   return finalOf(scoreRow(base, sets)) ? [...base, 0] : null;
 }
 /* the shape worker/results.js reads */

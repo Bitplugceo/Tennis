@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 20 }
+        with: { node-version: 22 }
       - name: index.html carries the current engine files
         run: node tools/build.js --check
       - name: Engine tests
@@ -65,7 +65,7 @@ jobs:
           node tests/phase5-locked-behaviour.test.mjs
       - name: Page test (headless Chromium)
         run: |
-          npm i --no-save playwright@1
+          npm i --no-save playwright@1.66.1
           npx playwright install --with-deps chromium
           node tests/page.test.js
           node tests/page-audit.test.js

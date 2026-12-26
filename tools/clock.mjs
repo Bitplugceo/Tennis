@@ -5,7 +5,8 @@
 import { fileURLToPath } from "url"; import path from "path"; import { JOBS } from "./clock-jobs.mjs"; const HOUR = 3600e3, DAY = 24 * HOUR;
 /* runs: the job's latest runs as GitHub lists them. A run that waits or runs now counts as started, a cancelled one does not. */
 export function late(job, runs, now) {
-  const own = runs.filter((r) => !job.title || job.title.test(r.display_title || "")); if (own.some((r) => r.status !== "completed" && now - Date.parse(r.created_at) < DAY)) return false;
+  /* LOCKED NOTE #765: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const own = runs.filter((r) => r && (!job.title || job.title.test(r.display_title || "")) && Date.parse(r.created_at) - now < 5 * 60e3); /* a run without a time, or from tomorrow, holds nothing back */ if (own.some((r) => r.status !== "completed" && now - Date.parse(r.created_at) < DAY)) return false;
   const last = Math.max(0, ...own.filter((r) => r.conclusion !== "cancelled" && r.conclusion !== "skipped").map((r) => Date.parse(r.created_at)));
   if (job.every) return now - last >= job.every;
   const today = Math.floor(now / DAY) * DAY + job.from * HOUR; return last < (now >= today ? today : today - DAY);
