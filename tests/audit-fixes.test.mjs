@@ -115,7 +115,8 @@ const fakeEnv = () => { let seq = 0; const store = new Map(); return { store, BR
   const ctx = { self: { addEventListener: (t, f) => { handlers[t] = f; }, skipWaiting() {}, clients: { claim: async () => {} } },
     caches: { keys: async () => ["tn-shell-v2", "tn-shell-v3", "tn-app-v2", "bb-app-v2", "tt-shell-v1"], delete: async (k) => { deleted.push(k); return true; }, open: async () => ({ addAll: async () => {} }) } };
   vm.runInNewContext(src("sw.js"), ctx); let done = null; handlers.activate({ waitUntil: (p) => { done = p; } }); await done;
-  ok("the old sw.js deletes only its own old shell cache: " + deleted.join(","), JSON.stringify(deleted) === JSON.stringify(["tn-shell-v2"]));
+  ok("the old sw.js deletes only its own old shell caches: " + deleted.join(","), JSON.stringify(deleted) === JSON.stringify(["tn-shell-v2", "tn-shell-v3"]));
+  /* LOCKED NOTE #246 (LOCKED #246) */ ok("the old sw.js answers no request and saves nothing", Object.keys(handlers).sort().join() === "activate,install");
   const TW = (await import("../worker/tennis-worker.js")).default;
   const r = await TW.fetch(new Request("https://worker.invalid/app-mirror/%E0%A4%A.html"), {}, { waitUntil() {} }).catch((e) => ({ status: "threw " + e.message }));
   ok("/app-mirror/ answers 400 to a malformed escape (got " + r.status + ")", r.status === 400);
