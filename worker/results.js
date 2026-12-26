@@ -82,6 +82,19 @@ export function gradeOf(p, actual) {
 
 const AB = new Set(["gh", "sh", "fh"]);
 const wonText = (S) => S.filter((x) => x[0] > x[1]).length + " - " + S.filter((x) => x[1] > x[0]).length;
+/* the smallest and the largest games difference a match that was given up could still have ended with, counted with the rules of a set */
+export function gamesLeft(S, bo, mtb) {
+  const need = (bo + 1) / 2, ENDS = [[6, 0], [6, 1], [6, 2], [6, 3], [6, 4], [7, 5], [7, 6]], full = (x) => ENDS.some((e) => (e[0] === x[0] && e[1] === x[1]) || (e[0] === x[1] && e[1] === x[0])); if (bo !== 3 && bo !== 5) return null;
+  let wa = 0, wb = 0, d = 0, i = 0; const last = (n) => n === bo - 1;
+  for (; i < S.length && full(S[i]) && !(last(i) && mtb); i++) { d += S[i][0] - S[i][1]; if (S[i][0] > S[i][1]) wa++; else wb++; }
+  /* LOCKED NOTE #484: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (i < S.length - 1) return null; /* a set that is not over with another one after it: the score is not to be trusted */
+  if (wa >= need || wb >= need) return [d, d];
+  let lo = Infinity, hi = -Infinity; const cur = S[i] || null, any = [[6, 0], [7, 6], [6, 7], [0, 6]];
+  const open = cur ? ENDS.concat(ENDS.map((e) => [e[1], e[0]])).filter((e) => e[0] >= cur[0] && e[1] >= cur[1]) : any, ends = last(i) && mtb ? open.concat([[1, 0], [0, 1]]) : open; if (!ends.length) return null;
+  const go = (a, b, x, first) => { if (a >= need || b >= need) { lo = Math.min(lo, x); hi = Math.max(hi, x); return; } (first ? ends : any).forEach((e) => go(a + (e[0] > e[1] ? 1 : 0), b + (e[0] < e[1] ? 1 : 0), x + e[0] - e[1], false)); };
+  go(wa, wb, d, true); return Number.isFinite(lo) ? [lo, hi] : null;
+}
 export function settleRetiredRow(p, row, opt) {
   if (!p || !row || REMOVED_MARKETS.has(p.marketKey)) return null;
   const _rawS = (row.g || []).map((s) => (Array.isArray(s) ? [Number(s[0]), Number(s[1])] : [NaN, NaN])), _okS = (s) => s.length === 2 && s.every((x) => Number.isInteger(x) && x >= 0) && !(s[0] === 0 && s[1] === 0), _badS = _rawS.findIndex((s) => !_okS(s)); const S = _badS < 0 ? _rawS : _rawS.slice(_badS + 1).some(_okS) ? [] : _rawS.slice(0, _badS);
@@ -93,15 +106,16 @@ export function settleRetiredRow(p, row, opt) {
     if (p.side !== "A" && p.side !== "B") return null;
     const bo = Number(p.bo || p.bestOf);
     const done = (x) => !!x && ((Math.max(x[0], x[1]) === 6 && Math.min(x[0], x[1]) <= 4) || (Math.max(x[0], x[1]) === 7 && Math.min(x[0], x[1]) >= 5));
-    let lo = NaN, hi = NaN, now = NaN;
+    let lo = NaN, hi = NaN, now = NaN, whole = "";
     if (p.marketKey === "fh" && S[0] && (S.length >= 2 || done(S[0]))) { lo = hi = now = S[0][0] - S[0][1]; }
     if (p.marketKey === "sh" && (bo === 3 || bo === 5)) {
       const need = (bo + 1) / 2, full = S.filter((x, i) => i < S.length - 1 || done(x));
       const wa = full.filter((x) => x[0] > x[1]).length, wb = full.filter((x) => x[1] > x[0]).length;
       lo = wa - need; hi = need - wb; now = wa - wb;
     }
+    if (p.marketKey === "gh") { const mtb = !!(opt && typeof opt.mtbPossible === "function" && opt.mtbPossible(p)), r = S.length ? gamesLeft(S, bo, mtb) : null; const C = mtb && bo === 3 ? S.slice(0, 2) : S; /* points are not games */ if (r) { lo = r[0]; hi = r[1]; now = C.reduce((t, x) => t + x[0] - x[1], 0); whole = C.reduce((t, x) => t + x[0], 0) + " - " + C.reduce((t, x) => t + x[1], 0); } }
     const g = Number.isFinite(lo) ? gradeOf(p, lo) : null;
-    if (g && g === gradeOf(p, hi)) return { status: g, actual: now, score: p.marketKey === "fh" ? S[0].join(" - ") : wonText(S.filter((x, i) => i < S.length - 1 || done(x))), note: "retired (" + score + "): handicap already decided" };
+    if (g && g !== "push" && g === gradeOf(p, hi)) return { status: g, actual: now, score: p.marketKey === "gh" ? whole : p.marketKey === "fh" ? S[0].join(" - ") : wonText(S.filter((x, i) => i < S.length - 1 || done(x))), note: "retired (" + score + "): handicap already decided" };
     return voidIt("handicap not decided");
   }
   if (p.side !== "OVER" && p.side !== "UNDER") return null;

@@ -2288,3 +2288,148 @@ Where: `tools/engine-lock.client.js`
 Before: True: when you predict again after the bookmaker took all lines off, the saved prediction with lines is overwritten by an empty one, so the learning loses that match.  
 Now: The one with lines stays. The others keep only predictions with a line.  
 Where: `engine/tn-app-v2.js`
+
+**#458 Audit issue 2243: the calibration line on the learning page**  
+Before: True (index.html, the calibration rows). The bend from the past matches is still used when the market has enough matches but its own calibration is not switched on. The page then says only "not used" and leaves the bend out.  
+Now: It also says so when the chances are still pulled back by the past matches. Only tennis has this line.  
+Where: `engine/tn-app-v2.js`
+
+**#459 Audit issue 2245: the number of live learned changes**  
+Before: True, a text fault. The number is model changes plus the learned minimum edges, while its info text says that only the change of model counts.  
+Now: The text says what is counted: the strength model and the learned minimum edges. Only tennis shows this number.  
+Where: `engine/tn-app-v2.js`
+
+**#460 Audit issue 2247: the learnt minimum edges on the learning page**  
+Before: True. The page counts and shows every entry of the learned minimum edges, while the engine itself uses only an entry that tnMinEdgeFor accepts. A broken entry can be shown as "NaN pts" or as live although it is not.  
+Now: Only the ones that the engine itself takes are counted and shown. Basketball and ice hockey learn on the phone and show what plays; football learns no edges.  
+Where: `engine/tn-app-v2.js`
+
+**#461 Audit issue 2248: a list of Cloudbet matches that can not be built**  
+Before: True. When the Cloudbet rebuild throws an error (their server down), cbFallbackStep ends there, although the list of an hour ago still stands ready. The served list is then not renewed in that pass.  
+Now: The list of before goes on, or the list of SportyBet alone, and it is built again in the next pass. Only tennis builds such a list on the server.  
+Where: `worker/backend.js`
+
+**#462 Audit issue 2249: taking the old served list away**  
+Before: True (worker/backend.js, cbFallbackStep). When the Cloudbet key is gone, the served file is deleted once. If that delete fails, the mark is cleared all the same and the old file with old lines stays.  
+Now: A delete that failed is tried again in the next pass. Only tennis has a served list.  
+Where: `worker/backend.js`
+
+**#463 Audit issue 2251: a file of stored matches that broke off on the way**  
+Before: True. Only the first 12 letters of the upload are checked. A file that broke off in the middle would replace the good one.  
+Now: It is refused. Only tennis takes this file by upload.  
+Where: `worker/backend.js`
+
+**#464 Audit issue 2252: an upload with hardly any players**  
+Before: True. An upload with no players is accepted and wipes the ratings of everybody.  
+Now: It never wipes the ratings of everybody. Only tennis takes ratings by upload.  
+Where: `worker/backend.js`
+
+**#465 Audit issue 2253: played picks of an older formula in the money count**  
+Before: True. In tools/own-job.mjs a pick of an older formula, whose match has no player rating, gives no chance and is skipped before the money count. So the money report leaves out picks that were really played. It is a report only, no prediction changes.  
+Now: They are counted, though they teach nothing about the chance of now. American football, baseball and basketball take the chance that was saved with the pick, so none was left out there. Football counts by its own saved picks.  
+Where: `tools/own-job.mjs`
+
+**#466 Audit issue 2257: the numbers that were asked for while the PIN screen stood**  
+Before: True, and worth fixing. The ratings are asked for while the PIN screen is up. That request is broken off after 15 seconds, and then the next try comes only after 60 seconds, not after 5. A prediction made right after the PIN can run without the player ratings.  
+Now: They are asked for again 5 seconds after the unlock, not a minute later. In basketball, ice hockey and football these numbers do not come by this way.  
+Where: `engine/tn-app-v2.js`
+
+**#467 Audit issue 2261: what the learner on the phone learns from**  
+Before: True. The rows say which formula made them (build), but the learners on the phone (choice of model, blend, calibration) use all of them. After a new formula they start with what the old one taught. The server does filter, with sameFormula.  
+Now: Only predictions of the formula of now, like on the server. Ice hockey, American football and baseball kept to one formula already; basketball learns from past games that are played again with the formula of now.  
+Where: `engine/tn-app-v2.js`
+
+**#468 Audit issue 2263: the share of a model that has seen few matches**  
+Before: True, small. The brake of the blend uses the number of all finished matches, not the number that each model has. A model seen only a few times can get a large part.  
+Now: Each model is held back by its own number of matches. Only tennis mixes models this way.  
+Where: `engine/tn-app-v2.js`
+
+**#469 Audit issue 2264: a pick deleted on a phone whose clock is ahead**  
+Before: True. When the clock of the phone is more than a minute ahead, the server drops the deletion but answers "ok". The phone then forgets it, and the pick comes back.  
+Now: The deletion counts as made now. Basketball and ice hockey do not look at the clock for a deletion.  
+Where: `worker/backend.js`
+
+**#470 Audit issue 2265: a fault of the cache**  
+Before: True. If Cloudflare's cache fails, the request fails with it, although Sportradar was never asked or had already answered.  
+Now: It never costs the answer. The others had this right already.  
+Where: `worker/backend.js`
+
+**#471 Audit issue 2453: a cache that hangs**  
+Before: A cache that hangs would keep the Cloudbet pages waiting; the platform ends such a run.  
+Now: Nobody waits for it longer than three seconds. The others keep Cloudbet's answers in their own storage, not in this cache.  
+Where: `worker/tennis-worker.js`
+
+**#472 Audit issue 2268: a player number that leads to a name without a rating**  
+Before: True, small. When the player number points to a name without a rating, the name itself is not looked up any more, so a player who has a rating gets none.  
+Now: The name itself is looked up too. Only tennis looks up players by name.  
+Where: `worker/backend.js`
+
+**#473 Audit issue 2274: a field you tap in the dark mode**  
+Before: True, small, I tried it: in the dark mode the frame of a field stays grey when you tap it; only a very weak green glow is left. In the light mode it does turn green.  
+Now: Its frame turns green, as in the light mode.  
+Where: `index.html`
+
+**#474 Audit issue 2277: a note about the large storage that can not be read**  
+Before: True, I ran it. With an empty note ("{}") on the phone and a value in the large storage, the start deletes that value: the setting was gone afterwards. It needs an app that was closed in the first second, or a damaged note.  
+Now: Nothing is thrown away because of it. Basketball has its own storage code: it never throws a value away that is missing in a note.  
+Where: `shared/phone-room.js`
+
+**#475 Audit issue 2278: the same two a day later**  
+Before: True, rare. When the match is not in the list of its own day, the other day is searched by the names only. The same two players can meet again a day later, and then the wrong match opens.  
+Now: Opening a match by names takes only one of about the same time. Football opens a match by its number only.  
+Where: `shared/match-open.js`
+
+**#476 Audit issue 2280: a pick whose first line is not known**  
+Before: True, small. A pick whose first line was never kept is counted as "the line did not move". That pulls the average of the line value towards zero.  
+Now: It has no line value; it does not count as "not moved". Basketball and ice hockey count only picks with both lines; football has no lines.  
+Where: `shared/edge-lab.js`
+
+**#477 Audit issue 2283: a name in the note without a value**  
+Before: True, I ran it three times: when the note names a value that the large storage does not have, every new start of the app loads the page twice, and the note is never cleaned. It happens when a full phone closes the app before the value was stored. It is slower, not wrong.  
+Now: It is taken out, so only one start waits for it. In basketball a start never waits.  
+Where: `shared/phone-room.js`
+
+**#478 Audit issue 2284: two open tabs on a full phone**  
+Before: True, rare. Two open tabs on a full phone: the value that stands in the large storage only is not renewed in the first tab, so that tab goes on with the older value.  
+Now: The newer value of the other tab counts, and its deletion too.  
+Where: `shared/phone-room.js`
+
+**#479 Audit issue 2429: an old answer and a pick on NO PLAY**  
+Before: True, I ran it: an old answer at the pick's own line can wake a pick that a newer answer had put on NO PLAY.  
+Now: It does not wake the pick; the bookmaker coming back to the line does. Football has no lines.  
+Where: `shared/line-watch.js`
+
+**#480 Audit issue 2435: a deletion of a pick that the server does not have yet**  
+Before: A pick deleted before it reached the server can come back from another phone.  
+Now: It is kept, so that no other phone brings the pick back. The others kept it already.  
+Where: `worker/backend.js`
+
+**#481 Audit issue 2436: a result that you take back on an older copy of the pick**  
+Before: A result you type in is lost when the phone holds an older copy of the pick.  
+Now: It is taken back; the time of the tap decides. Basketball and ice hockey keep that time already; football picks do not move to another line.  
+Where: `worker/backend.js`
+
+**#482 Audit issue 2437: a learnt edge that was taken back**  
+Before: A minimum edge that was taken back is set again at the next check, with no new game.  
+Now: It is not set again on the same games. Ice hockey waits seven days after a roll-back, basketball and football do not learn edges this way.  
+Where: `worker/edge-learn.js`
+
+**#483 Audit issue 2438: a learnt edge of a league without matches**  
+Before: A learnt minimum edge stays for ever, also when the league had no game for 120 days.  
+Now: It is kept for when they come back, but it does not play until then. In American football and baseball the few leagues rest every summer or winter and keep what they learned: note on issue 145 there.  
+Where: `worker/edge-learn.js`
+
+**#484 Audit issue 2439: a games handicap of a match that was given up**  
+Before: A game handicap on a retired match is always given back, also when it was already won.  
+Now: It counts when nothing that was left could change it; else it is void. Only tennis has matches that are given up.  
+Where: `worker/results.js`
+
+**#485 Audit issue 2450: an unlock that is over**  
+Before: True, but it needs a phone that is so full that the unlock could not be saved, a second tab with a newer unlock, and 12 hours. You then type your PIN once more than needed.  
+Now: It never hides a newer one of another tab. Basketball keeps no unlock in the memory once it is over.  
+Where: `tools/engine-lock.client.js`
+
+**#486 Audit issue 2452: who is home at Cloudbet**  
+Before: When Cloudbet's list and its match page have the players in a different order, the handicap gets the wrong sign.  
+Now: The page of the match itself says it, not the list. Only tennis has a separate address for one match.  
+Where: `worker/tennis-worker.js`

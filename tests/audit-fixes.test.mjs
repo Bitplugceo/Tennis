@@ -186,7 +186,7 @@ ok("no live code for the removed Total Sets and Winner & Total markets (Issue 73
     return { ls, idb, timers, pr: sb.window.phoneRoom, release: () => release && release() };
   };
   const tick = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r)); };
-  { const p = phone({ idbRows: { TN_LOCK_TOKEN_V3: "tok", OLDKEY: "gone" }, note: "{}" + " ".repeat(1498) }); await p.pr.ready; await tick();
+  { const p = phone({ idbRows: { TN_LOCK_TOKEN_V3: "tok", OLDKEY: "gone" }, note: '{"k":{},"d":{},"r":0}' + " ".repeat(1478) }); await p.pr.ready; await tick();
     p.timers.splice(0).forEach((t) => t.f()); await tick();
     ok("deleted large-storage copies do not come back, the unlock key least of all (6, 10)", p.ls.getItem("TN_LOCK_TOKEN_V3") === null && p.ls.getItem("OLDKEY") === null && p.idb.size === 0); }
   { const p = phone({ quota: 2000, holdTx: true }); await p.pr.ready; await tick(); p.ls.setItem("BIGKEY", "x".repeat(3000));

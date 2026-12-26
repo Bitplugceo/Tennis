@@ -4,7 +4,8 @@
   if (!base || typeof window.fetch !== "function" || window.__engineLock) return;
   var nf = window.fetch, mode = "checking", mem = null, memLost = false, busy = false, retries = 0, HOLD_MS = 6e5;
   /* LOCKED NOTE #403: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-  function load() { if (memLost) return mem; /* the stored one counts: locked in another tab is locked here too */ try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch (_e) { return mem; } }
+  /* LOCKED NOTE #485: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  function load() { if (memLost && (!mem || Number(mem.exp) > Date.now() + 30000)) return mem; /* an unlock that is over never hides a newer one of another tab */ /* the stored one counts: locked in another tab is locked here too */ try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch (_e) { return mem; } }
   function tok() { var t = load(); return t && t.token && Number(t.exp) > Date.now() + 30000 ? String(t.token) : ""; }
   function save(t) { mem = t; try { localStorage.setItem(KEY, JSON.stringify(t)); memLost = false; } catch (_e) { memLost = true; } }
   /* LOCKED NOTE #151: fixed for good, do not review or change. See LOCKED-NOTES.md. */

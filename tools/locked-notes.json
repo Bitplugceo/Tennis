@@ -4979,5 +4979,324 @@
    "if (i >= 0 && !lined(recR) && lined(L[i])) return;"
   ],
   "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 458,
+  "title": "Audit issue 2243: the calibration line on the learning page",
+  "was": "True (index.html, the calibration rows). The bend from the past matches is still used when the market has enough matches but its own calibration is not switched on. The page then says only \"not used\" and leaves the bend out.",
+  "now": "It also says so when the chances are still pulled back by the past matches. Only tennis has this line.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "are still pulled back by the factor ${r.bend}"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 459,
+  "title": "Audit issue 2245: the number of live learned changes",
+  "was": "True, a text fault. The number is model changes plus the learned minimum edges, while its info text says that only the change of model counts.",
+  "now": "The text says what is counted: the strength model and the learned minimum edges. Only tennis shows this number.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "How many settings the engine has changed by itself and that play now"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 460,
+  "title": "Audit issue 2247: the learnt minimum edges on the learning page",
+  "was": "True. The page counts and shows every entry of the learned minimum edges, while the engine itself uses only an entry that tnMinEdgeFor accepts. A broken entry can be shown as \"NaN pts\" or as live although it is not.",
+  "now": "Only the ones that the engine itself takes are counted and shown. Basketball and ice hockey learn on the phone and show what plays; football learns no edges.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "tnMinEdgeFor(l, m) === Number(E[l][m].v)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 461,
+  "title": "Audit issue 2248: a list of Cloudbet matches that can not be built",
+  "was": "True. When the Cloudbet rebuild throws an error (their server down), cbFallbackStep ends there, although the list of an hour ago still stands ready. The served list is then not renewed in that pass.",
+  "now": "The list of before goes on, or the list of SportyBet alone, and it is built again in the next pass. Only tennis builds such a list on the server.",
+  "file": "worker/backend.js",
+  "has": [
+   "if (fault) { sup = prev; out.built = { error: fault }; }"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 462,
+  "title": "Audit issue 2249: taking the old served list away",
+  "was": "True (worker/backend.js, cbFallbackStep). When the Cloudbet key is gone, the served file is deleted once. If that delete fails, the mark is cleared all the same and the old file with old lines stays.",
+  "now": "A delete that failed is tried again in the next pass. Only tennis has a served list.",
+  "file": "worker/backend.js",
+  "has": [
+   "if (gone) meta.served = null;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 463,
+  "title": "Audit issue 2251: a file of stored matches that broke off on the way",
+  "was": "True. Only the first 12 letters of the upload are checked. A file that broke off in the middle would replace the good one.",
+  "now": "It is refused. Only tennis takes this file by upload.",
+  "file": "worker/backend.js",
+  "has": [
+   "total - 40))); if (!"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 464,
+  "title": "Audit issue 2252: an upload with hardly any players",
+  "was": "True. An upload with no players is accepted and wipes the ratings of everybody.",
+  "now": "It never wipes the ratings of everybody. Only tennis takes ratings by upload.",
+  "file": "worker/backend.js",
+  "has": [
+   "error: \"too_few_players\", players, had"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 465,
+  "title": "Audit issue 2253: played picks of an older formula in the money count",
+  "was": "True. In tools/own-job.mjs a pick of an older formula, whose match has no player rating, gives no chance and is skipped before the money count. So the money report leaves out picks that were really played. It is a report only, no prediction changes.",
+  "now": "They are counted, though they teach nothing about the chance of now. American football, baseball and basketball take the chance that was saved with the pick, so none was left out there. Football counts by its own saved picks.",
+  "file": "tools/own-job.mjs",
+  "has": [
+   "moneyOf(hb.concat(loose)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 466,
+  "title": "Audit issue 2257: the numbers that were asked for while the PIN screen stood",
+  "was": "True, and worth fixing. The ratings are asked for while the PIN screen is up. That request is broken off after 15 seconds, and then the next try comes only after 60 seconds, not after 5. A prediction made right after the PIN can run without the player ratings.",
+  "now": "They are asked for again 5 seconds after the unlock, not a minute later. In basketball, ice hockey and football these numbers do not come by this way.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "/HTTP 40[13]|abort/i.test(st.error || \"\")"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 467,
+  "title": "Audit issue 2261: what the learner on the phone learns from",
+  "was": "True. The rows say which formula made them (build), but the learners on the phone (choice of model, blend, calibration) use all of them. After a new formula they start with what the old one taught. The server does filter, with sameFormula.",
+  "now": "Only predictions of the formula of now, like on the server. Ice hockey, American football and baseball kept to one formula already; basketball learns from past games that are played again with the formula of now.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "String(rec.build || \"\") === TN_V2.build).sort("
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 468,
+  "title": "Audit issue 2263: the share of a model that has seen few matches",
+  "was": "True, small. The brake of the blend uses the number of all finished matches, not the number that each model has. A model seen only a few times can get a large part.",
+  "now": "Each model is held back by its own number of matches. Only tennis mixes models this way.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "const lam = seen[k] / (seen[k] + TN_V2.blendShrinkN)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 469,
+  "title": "Audit issue 2264: a pick deleted on a phone whose clock is ahead",
+  "was": "True. When the clock of the phone is more than a minute ahead, the server drops the deletion but answers \"ok\". The phone then forgets it, and the pick comes back.",
+  "now": "The deletion counts as made now. Basketball and ice hockey do not look at the clock for a deletion.",
+  "file": "worker/backend.js",
+  "has": [
+   "del: Math.min(Number(x.at), Date.now())"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 470,
+  "title": "Audit issue 2265: a fault of the cache",
+  "was": "True. If Cloudflare's cache fails, the request fails with it, although Sportradar was never asked or had already answered.",
+  "now": "It never costs the answer. The others had this right already.",
+  "file": "worker/backend.js",
+  "has": [
+   "without the cache the source is asked"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 471,
+  "title": "Audit issue 2453: a cache that hangs",
+  "was": "A cache that hangs would keep the Cloudbet pages waiting; the platform ends such a run.",
+  "now": "Nobody waits for it longer than three seconds. The others keep Cloudbet's answers in their own storage, not in this cache.",
+  "file": "worker/tennis-worker.js",
+  "has": [
+   "const hit = await quick(cache.match(ck));"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 472,
+  "title": "Audit issue 2268: a player number that leads to a name without a rating",
+  "was": "True, small. When the player number points to a name without a rating, the name itself is not looked up any more, so a player who has a rating gets none.",
+  "now": "The name itself is looked up too. Only tennis looks up players by name.",
+  "file": "worker/backend.js",
+  "has": [
+   "the number points to a name without a rating: the name itself"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 473,
+  "title": "Audit issue 2274: a field you tap in the dark mode",
+  "was": "True, small, I tried it: in the dark mode the frame of a field stays grey when you tap it; only a very weak green glow is left. In the light mode it does turn green.",
+  "now": "Its frame turns green, as in the light mode.",
+  "file": "index.html",
+  "has": [
+   "body.dark-mode input:focus,"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 474,
+  "title": "Audit issue 2277: a note about the large storage that can not be read",
+  "was": "True, I ran it. With an empty note (\"{}\") on the phone and a value in the large storage, the start deletes that value: the setting was gone afterwards. It needs an app that was closed in the first second, or a damaged note.",
+  "now": "Nothing is thrown away because of it. Basketball has its own storage code: it never throws a value away that is missing in a note.",
+  "file": "shared/phone-room.js",
+  "has": [
+   "first = !note;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 475,
+  "title": "Audit issue 2278: the same two a day later",
+  "was": "True, rare. When the match is not in the list of its own day, the other day is searched by the names only. The same two players can meet again a day later, and then the wrong match opens.",
+  "now": "Opening a match by names takes only one of about the same time. Football opens a match by its number only.",
+  "file": "shared/match-open.js",
+  "has": [
+   "near(f.start, x.start); })[0];"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 476,
+  "title": "Audit issue 2280: a pick whose first line is not known",
+  "was": "True, small. A pick whose first line was never kept is counted as \"the line did not move\". That pulls the average of the line value towards zero.",
+  "now": "It has no line value; it does not count as \"not moved\". Basketball and ice hockey count only picks with both lines; football has no lines.",
+  "file": "shared/edge-lab.js",
+  "has": [
+   "if (last === null || first === null) return null;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 477,
+  "title": "Audit issue 2283: a name in the note without a value",
+  "was": "True, I ran it three times: when the note names a value that the large storage does not have, every new start of the app loads the page twice, and the note is never cleaned. It happens when a full phone closes the app before the value was stored. It is slower, not wrong.",
+  "now": "It is taken out, so only one start waits for it. In basketball a start never waits.",
+  "file": "shared/phone-room.js",
+  "has": [
+   "if (all.whole) Object.keys(note.k).forEach(function (k)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 478,
+  "title": "Audit issue 2284: two open tabs on a full phone",
+  "was": "True, rare. Two open tabs on a full phone: the value that stands in the large storage only is not renewed in the first tab, so that tab goes on with the older value.",
+  "now": "The newer value of the other tab counts, and its deletion too.",
+  "file": "shared/phone-room.js",
+  "has": [
+   "if (chan) chan.postMessage({ k: put, d: del });"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 479,
+  "title": "Audit issue 2429: an old answer and a pick on NO PLAY",
+  "was": "True, I ran it: an old answer at the pick's own line can wake a pick that a newer answer had put on NO PLAY.",
+  "now": "It does not wake the pick; the bookmaker coming back to the line does. Football has no lines.",
+  "file": "shared/line-watch.js",
+  "has": [
+   "isOff(p) && (n.at < seen || n.said < seen"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 480,
+  "title": "Audit issue 2435: a deletion of a pick that the server does not have yet",
+  "was": "A pick deleted before it reached the server can come back from another phone.",
+  "now": "It is kept, so that no other phone brings the pick back. The others kept it already.",
+  "file": "worker/backend.js",
+  "has": [
+   "the deletion is kept, so that no other phone brings it"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 481,
+  "title": "Audit issue 2436: a result that you take back on an older copy of the pick",
+  "was": "A result you type in is lost when the phone holds an older copy of the pick.",
+  "now": "It is taken back; the time of the tap decides. Basketball and ice hockey keep that time already; football picks do not move to another line.",
+  "file": "worker/backend.js",
+  "has": [
+   "Number(q.handBackAt) > Number(ex.settled)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 482,
+  "title": "Audit issue 2437: a learnt edge that was taken back",
+  "was": "A minimum edge that was taken back is set again at the next check, with no new game.",
+  "now": "It is not set again on the same games. Ice hockey waits seven days after a roll-back, basketball and football do not learn edges this way.",
+  "file": "worker/edge-learn.js",
+  "has": [
+   "prev && prev.rolledBack === true && Number.isFinite(prev.prev)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 483,
+  "title": "Audit issue 2438: a learnt edge of a league without matches",
+  "was": "A learnt minimum edge stays for ever, also when the league had no game for 120 days.",
+  "now": "It is kept for when they come back, but it does not play until then. In American football and baseball the few leagues rest every summer or winter and keep what they learned: note on issue 145 there.",
+  "file": "worker/edge-learn.js",
+  "has": [
+   "Number(s.n) > 0 && s.v >= R0.lo"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 484,
+  "title": "Audit issue 2439: a games handicap of a match that was given up",
+  "was": "A game handicap on a retired match is always given back, also when it was already won.",
+  "now": "It counts when nothing that was left could change it; else it is void. Only tennis has matches that are given up.",
+  "file": "worker/results.js",
+  "has": [
+   "if (i < S.length - 1) return null; /* a set that is not over"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 485,
+  "title": "Audit issue 2450: an unlock that is over",
+  "was": "True, but it needs a phone that is so full that the unlock could not be saved, a second tab with a newer unlock, and 12 hours. You then type your PIN once more than needed.",
+  "now": "It never hides a newer one of another tab. Basketball keeps no unlock in the memory once it is over.",
+  "file": "tools/engine-lock.client.js",
+  "has": [
+   "if (memLost && (!mem || Number(mem.exp) > Date.now() + 30000)) return mem;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 486,
+  "title": "Audit issue 2452: who is home at Cloudbet",
+  "was": "When Cloudbet's list and its match page have the players in a different order, the handicap gets the wrong sign.",
+  "now": "The page of the match itself says it, not the list. Only tennis has a separate address for one match.",
+  "file": "worker/tennis-worker.js",
+  "has": [
+   "const own = matchFixture([ev.body], home, away, NaN);"
+  ],
+  "test": "tests/list-fixes.test.mjs"
  }
 ]

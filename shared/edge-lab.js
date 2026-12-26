@@ -20,7 +20,8 @@
   }
   /* what the pick gained from the first line to the last one before the start; + is good for the pick */
   function clv(p) {
-    var first = num(p.openLine), last = num(p.line), s = low(p.side); if (last === null) return null; if (first === null) first = last;
+    /* LOCKED NOTE: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    var first = num(p.openLine), last = num(p.line), s = low(p.side); if (last === null || first === null) return null; /* without its first line nobody knows how far it moved */
     var up = s === "over" || s === "away" || s === "b", down = s === "under" || s === "home" || s === "a"; return up ? last - first : down ? first - last : null;
   }
   function shown(p, line) { return C.line ? esc(C.line(p, line)) : line; }

@@ -73,10 +73,11 @@ const tnForm = (function () {
   const EVERY = 3 * 36e5, AGAIN = 60e3, st = { file: null, at: 0, tried: 0, error: null, fails: 0 }; let busy = null, timer = 0;
   function take(f) { if (!f || f.v !== 1 || !f.p || !f.base) throw new Error("not a ratings file"); if (f.id !== TNFormula.RATING_ID) throw new Error("ratings of another version"); st.file = f; st.at = Date.now(); st.error = null; st.fails = 0; }
   function pull(force) {
-    if (busy) return busy; const wait = /HTTP 40[13]/.test(st.error || "") ? 4500 : AGAIN; if (!force && ((st.file && Date.now() - st.at < EVERY) || (st.error && Date.now() - st.tried < wait))) return Promise.resolve(st.file); st.tried = Date.now();
+    /* LOCKED NOTE #466: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (busy) return busy; const wait = /HTTP 40[13]|abort/i.test(st.error || "") ? 4500 : AGAIN; if (!force && ((st.file && Date.now() - st.at < EVERY) || (st.error && Date.now() - st.tried < wait))) return Promise.resolve(st.file); st.tried = Date.now();
     busy = (async () => { const ctl = new AbortController(), stop = setTimeout(() => ctl.abort(), 15000);
       try { const gz = typeof DecompressionStream === "function", r = await fetch(TN_WORKER_URL + "/tn/form" + (gz ? "" : "?plain=1"), { credentials: "omit", signal: ctl.signal }); if (!r.ok) throw new Error("HTTP " + r.status); take(gz ? await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).json() : await r.json()); }
-      catch (e) { st.error = String((e && e.message) || e); st.fails++; if (!st.file && !timer) timer = setTimeout(() => { timer = 0; pull(false); }, /HTTP 40[13]/.test(st.error) ? 5000 : AGAIN + 500); } finally { clearTimeout(stop); busy = null; }
+      catch (e) { st.error = String((e && e.message) || e); st.fails++; if (!st.file && !timer) timer = setTimeout(() => { timer = 0; pull(false); }, /HTTP 40[13]|abort/i.test(st.error) ? 5000 : AGAIN + 500); } finally { clearTimeout(stop); busy = null; }
       return st.file; })(); return busy;
   }
   const no = (id) => (/(\d{1,12})$/.exec(String(id || "")) || [])[1];
@@ -399,6 +400,9 @@ async function tnLoadMinEdge(force) {
   } catch (_e) {}
   return g_tnMinEdge;
 }
+/* the learnt edges that really play: the ones the engine itself takes */
+/* LOCKED NOTE #460: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+function tnLiveEdges() { const E = (g_tnMinEdge && g_tnMinEdge.minEdge) || {}; return Object.keys(E).flatMap((l) => Object.keys(E[l] || {}).filter((m) => E[l][m] && tnMinEdgeFor(l, m) === Number(E[l][m].v)).map((m) => ({ l, m, v: Number(E[l][m].v) }))); }
 function tnMinEdgeFor(league, k) {
   const x = g_tnMinEdge && !(Date.now() - Number(g_tnMinEdge.fetchedAt) > 24 * 3600e3) && g_tnMinEdge.minEdge && league && g_tnMinEdge.minEdge[league] && g_tnMinEdge.minEdge[league][k];
   const v = x ? Number(x.v) : NaN;
@@ -718,7 +722,9 @@ function tnV2SettledCases() {
   let raw = null; try { raw = localStorage.getItem(TN_V2_LEDGER_KEY); } catch (_e) { raw = null; }
   if (raw !== null && g_tnV2Cases.raw === raw) return g_tnV2Cases.out;
   const out = []; g_tnV2Cases = { raw, out };
-  tnV2LedgerLoad().filter((rec) => rec.result && rec.result.sets && rec.windows).sort((a, b) => a.start - b.start).forEach((rec) => {
+  /* only what the formula of now has predicted teaches it, like on the server */
+  /* LOCKED NOTE #467: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  tnV2LedgerLoad().filter((rec) => rec.result && rec.result.sets && rec.windows && String(rec.build || "") === TN_V2.build).sort((a, b) => a.start - b.start).forEach((rec) => {
     const sets = rec.result.sets.map((x, i) => [x[0], x[1], rec.result.mtb && i === rec.result.sets.length - 1 ? "mtb" : ""]);
     (rec.markets || []).forEach((mk) => {
       if (!TN_V2_KEYS.has(mk.k) || mk.line === null || mk.line === undefined) return;
@@ -731,13 +737,15 @@ function tnV2SettledCases() {
 }
 function tnV2BlendWeights() {
   const w = TN_V2.window, keys = [TN_V2_FIRST].concat(TN_V2_CANDIDATES.filter(([p]) => p !== "b").map(([p]) => p + w)), eta = 0.5;
-  const W = Object.fromEntries(keys.map((k) => [k, 1 / keys.length])); let n = 0;
+  const W = Object.fromEntries(keys.map((k) => [k, 1 / keys.length])), seen = Object.fromEntries(keys.map((k) => [k, 0])); let n = 0;
   tnV2SettledCases().forEach((c) => {
     const ks = keys.filter((k) => c.probs[k] !== undefined); if (ks.length < 2) return;
     const pk = Object.fromEntries(ks.map((k) => [k, c.y ? c.probs[k] : 1 - c.probs[k]])), mass = ks.reduce((s, k) => s + W[k], 0), mix = ks.reduce((s, k) => s + W[k] * pk[k], 0) / mass;
-    ks.forEach((k) => { W[k] *= Math.exp(eta * pk[k] / mix); }); const m2 = ks.reduce((s, k) => s + W[k], 0); ks.forEach((k) => { W[k] *= mass / m2; }); n++;
+    ks.forEach((k) => { W[k] *= Math.exp(eta * pk[k] / mix); }); const m2 = ks.reduce((s, k) => s + W[k], 0); ks.forEach((k) => { W[k] *= mass / m2; seen[k]++; }); n++;
   });
-  const lam = n / (n + TN_V2.blendShrinkN), out = {}; keys.forEach((k) => { out[k] = lam * W[k] + (1 - lam) / keys.length; });
+  /* each model is held back by its own number of matches */
+  /* LOCKED NOTE #468: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const out = {}; keys.forEach((k) => { const lam = seen[k] / (seen[k] + TN_V2.blendShrinkN); out[k] = lam * W[k] + (1 - lam) / keys.length; }); const sum = keys.reduce((s, k) => s + out[k], 0); keys.forEach((k) => { out[k] /= sum; });
   return { w: out, n };
 }
 function tnV2FitPlatt(rows) {
@@ -885,7 +893,8 @@ const TN_V2_LEARN_INFO = {
   settled: ["Settled predictions tested", "<p>Matches in the forward test with an official final score. Void and retired matches are kept apart and never graded.</p>"],
   ahead: ["Markets where the model is ahead", "<p>Markets where the model's log loss is lower than a coin flip at the same line (0.6931), counted only once a market has 30 or more settled predictions.</p>"],
   window: ["Strength model in use", "<p>The default is the player ratings, made from all stored matches. The other models use each player's last 10 eligible matches. The default stays in use until a candidate has the required number of settled predictions on the same matches and beats it by more than 2.77 times its standard error (a strict test, because " + TN_V2_CANDIDATES.length + " candidates are tried).</p>"],
-  changes: ["Live learned changes", "<p>How many live settings the learning has changed. This counts the strength-model switch only. The per-market calibration also changes predictions when its own held-out test passes. The confidence threshold stays at its starting value; the minimum edge is learnt per league and market.</p>"]
+  /* LOCKED NOTE #459: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  changes: ["Live learned changes", "<p>How many settings the engine has changed by itself and that play now: the strength model and the learned minimum edges. The per-market calibration also changes predictions when its own held-out test passes; it is not counted here. The confidence threshold stays at its starting value; the minimum edge is learnt per league and market.</p>"]
 };
 function tnV2LearnInfo(key) {
   const o = document.getElementById("tnLearnInfoOverlay"), x = TN_V2_LEARN_INFO[key]; if (!o || !x) return;
@@ -929,7 +938,7 @@ function tnV2LearningHtml() {
   const calHtml = bins.filter((b) => b.n).map((b) => row(`Model said ${Math.round(b.lo * 100)}–${Math.round(b.lo * 100) + 10}%`, `${b.n} cases · average ${tnV2Pc(b.p / b.n)} · happened ${tnV2Pc(b.y / b.n)}`)).join("");
   const settings = [["Pick needs edge of at least", (TN_V2.minEdge * 100).toFixed(0) + " points over 50% (starting value; each league + market learns its own, see Minimum edge per league + market)"], ["Low confidence below", TN_V2.lowConfMatches + " eligible matches per player"], ["Match-day strength variation", String(tnV2P("tau"))], ["Game-share prior / H2H shrinkage", tnV2P("n0") + " / " + tnV2P("h2hK")], ["Category prior", TN_V2.priorN + " matches"], ["History", "last " + TN_V2.window + " eligible matches per player"], ["A candidate model needs", TN_V2.windowMinN + " paired settled predictions and a gain above 2.77 times its standard error"], ["Serve & return needs", TN_V2.serveMinMatches + " matches with statistics per player"], ["Surface-weighted", "other surface counts " + TN_V2.surfaceOther], ["Recency-weighted", "half-life " + TN_V2.recencyHalfLifeDays + " days"]].map(([a, b]) => row(a, b)).join("");
   const H = tnV2LedgerHealth();
-  const meLive = g_tnMinEdge && g_tnMinEdge.minEdge ? Object.values(g_tnMinEdge.minEdge).reduce((a, m) => a + Object.keys(m || {}).length, 0) : 0;
+  const meLive = tnLiveEdges().length;
   const settlerTxt = !sync ? ["arming…", "arms itself on the next sync"] : sync.err ? ["error", tnV2Esc(sync.err)] : ["running", "last sync " + fmtDT(sync.at)];
   const glance = `<div id="bbLearnGlance"><div class="bbg-h">At a glance</div><div class="bbg-g">
     <div class="bbg-t"><span>Predictions saved</span><b>${L.length}</b><i>${lineN} market lines predicted</i></div>
@@ -953,7 +962,7 @@ function tnV2LearningHtml() {
     <div class="k">${info("changes", "Live learned changes")}<span class="k-label">Policy</span><b><span class="tag ${changes ? "ARMED" : "OFF"}">${changes ? modelName.toUpperCase() : "DEFAULTS"}</span></b></div></div>`;
   let brain = []; try { brain = window.engineBrain.rows(); } catch (_e) { /* not loaded */ }
   /* LOCKED NOTE #45: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-  const ME = (g_tnMinEdge && g_tnMinEdge.minEdge) || {}, edges = Object.keys(ME).flatMap((l) => Object.keys(ME[l] || {}).map((m) => row(tnV2Esc(l) + " · " + tnV2Esc(TN_V2_LABEL[m] || m), tnEdgePts(Number(ME[l][m].v)) + " pts"))), heldL = Object.keys((g_tnTrust && g_tnTrust.leagues) || {}).filter((l) => g_tnTrust.leagues[l].state === "paused"), all = g_tracker.picks;
+  const edges = tnLiveEdges().map((x) => row(tnV2Esc(x.l) + " · " + tnV2Esc(TN_V2_LABEL[x.m] || x.m), tnEdgePts(x.v) + " pts")), heldL = Object.keys((g_tnTrust && g_tnTrust.leagues) || {}).filter((l) => g_tnTrust.leagues[l].state === "paused"), all = g_tracker.picks;
   const live = sec("liveNow", "What is live now", row("Rule of the engine", engineRule.hard() ? "Hard: the meetings and the last ten matches must back a pick with 60%" : "Normal: both are only shown") + row("Strength model", modelName) + row("Learned minimum edges", edges.length || "none yet, the starting values play") + edges.slice(0, 20).join("") + row("Leagues on hold", heldL.length ? tnV2Esc(heldL.join(", ")) : "none") + muted("Nothing waits for you. A learned value goes live by itself once it has won on older and on unseen matches."))
     + sec("dataSafety", "Data safety (backup &amp; restore)", row("Picks on this device", all.length) + muted("The backup file brings your tracked picks back on any phone. Restoring adds to what is there; it erases nothing.") + '<button type="button" class="alt" data-el="backup">Back up now</button><button type="button" class="alt" data-el="restore">Restore backup</button><button type="button" class="alt" data-el="csv">Picks (CSV)</button>')
     + sec("edgeLab", "Edge Lab (line value, records, calibration, data quality)", row("Settled picks", all.filter((p) => /^(win|loss|push)$/.test(p.resultStatus)).length) + row("With a DQ badge", all.filter((p) => tnDqOf(p)).length) + '<button type="button" class="alt" data-el="open">Open full Edge Lab</button>')
@@ -980,7 +989,8 @@ function tnV2UpgradesHtml(W, row, muted) {
   const f4 = (x) => (x === null || x === undefined || !Number.isFinite(x) ? "—" : x.toFixed(4)), pc = (a, b) => (b ? Math.round(100 * a / b) + "%" : "—");
   const BW = tnV2BlendWeights(), names = Object.fromEntries([[TN_V2_FIRST, TN_V2_FIRST_NAME]].concat(TN_V2_CANDIDATES.map(([p, nm]) => [p + TN_V2.window, nm])));
   const blend = Object.entries(BW.w).sort((a, b) => b[1] - a[1]).map(([k, w]) => row(tnV2Esc(names[k] || k), Math.round(w * 1000) / 10 + "%")).join("");
-  const CB = tnV2Calibration(W.use), cal = TN_V2_MARKETS.map((m) => { const r = CB.report[m.k] || {}; return row(tnV2Esc(TN_V2_LABEL[m.k] || m.k), r.passes ? `IN USE · a ${f4(r.a)}, b ${f4(r.b)} · held-out gain ${f4(r.gain)} ± ${f4(r.se)}` : r.n >= TN_V2.calibMinN ? `not used: held-out gain ${f4(r.gain)} ± ${f4(r.se)} is not above twice its standard error` : `${r.n || 0} of ${TN_V2.calibMinN} settled predictions` + (r.bend ? `; until then chances above 70% are pulled back by the factor ${r.bend}, learnt from the past matches` : "")); }).join("");
+  /* LOCKED NOTE #458: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const CB = tnV2Calibration(W.use), cal = TN_V2_MARKETS.map((m) => { const r = CB.report[m.k] || {}; return row(tnV2Esc(TN_V2_LABEL[m.k] || m.k), r.passes ? `IN USE · a ${f4(r.a)}, b ${f4(r.b)} · held-out gain ${f4(r.gain)} ± ${f4(r.se)}` : r.n >= TN_V2.calibMinN ? `not used: held-out gain ${f4(r.gain)} ± ${f4(r.se)} is not above twice its standard error` + (r.bend ? `; chances above 70% are still pulled back by the factor ${r.bend}, learnt from the past matches` : "") : `${r.n || 0} of ${TN_V2.calibMinN} settled predictions` + (r.bend ? `; until then chances above 70% are pulled back by the factor ${r.bend}, learnt from the past matches` : "")); }).join("");
   const D = tnV2UnderdogLean(), decided = D.won + D.lost;
   const dog = row("Handicap picks on the underdog", `${D.dog} of ${D.n} (${pc(D.dog, D.n)})`) + row("Handicap picks settled", `${D.won} won · ${D.lost} lost · ${D.push} push (hit rate ${pc(D.won, decided)})`)
     + row("Underdog picks settled", `${D.dogWon} won · ${D.dogLost} lost (hit rate ${pc(D.dogWon, D.dogWon + D.dogLost)})`)

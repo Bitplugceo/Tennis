@@ -29,11 +29,14 @@ const utcDate = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 const cbShapeOk = (path, body) => !!body && typeof body === "object" && !Array.isArray(body) && (path.startsWith("/fixtures") ? Array.isArray(body.competitions) : body.id != null || !!body.markets);
 async function staleOf(hit, path) { if (!hit) return null; const at = Number(hit.headers.get("X-At")) || 0; if (Date.now() - at >= 30 * 60e3) return null; try { const body = await hit.json(); return cbShapeOk(path, body) ? { body, cached: true, stale: true, ageMs: Date.now() - at } : null; } catch (_e) { return null; } }
+/* the cache helps, but nobody waits for it longer than three seconds, and a fault of it is no fault of the request */
+const quick = (p, ms = 3000) => { let t; return Promise.race([Promise.resolve(p).catch(() => null), new Promise((r) => { t = setTimeout(r, ms, null); })]).finally(() => clearTimeout(t)); };
 async function cbGet(env, path, freshMs) {
   const key = String(env && env.CLOUDBET_API_KEY || "").trim();
   if (!key) return { error: "missing_cloudbet_key" };
   const cache = caches.default, ck = new Request("https://tn-cache.local" + path);
-  const hit = await cache.match(ck);
+  /* LOCKED NOTE #471: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const hit = await quick(cache.match(ck)); /* without the cache the source is asked */
   if (hit) { const at = Number(hit.headers.get("X-At")) || 0; if (Date.now() - at < freshMs) { let body = null; try { body = await hit.json(); } catch (_e) {} if (cbShapeOk(path, body)) return { body, cached: true, ageMs: Date.now() - at }; } }
   let res, text;
   try {
@@ -48,7 +51,7 @@ async function cbGet(env, path, freshMs) {
   /* LOCKED NOTE #207: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   if (!cbShapeOk(path, body)) return (await staleOf(hit, path)) || { error: "cloudbet_unexpected_shape" };
   /* LOCKED NOTE #451: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-  try { await cache.put(ck, new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", "X-At": String(Date.now()), "Cache-Control": "max-age=1800" } })); } catch (_e) { /* the answer is good, also when it can not be kept */ }
+  try { await quick(cache.put(ck, new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", "X-At": String(Date.now()), "Cache-Control": "max-age=1800" } }))); } catch (_e) { /* the answer is good, also when it can not be kept */ }
   return { body, cached: false, ageMs: 0 };
 }
 
@@ -87,7 +90,11 @@ async function matchRoute(url, env) {
   if (!m) return json({ ok: true, found: false, reason: "no Cloudbet tennis event matched both player names within 6 hours of the start time", searched: fx.events.length, errors: fx.errors });
   const ev = await cbGet(env, "/events/" + encodeURIComponent(m.ev.id), FRESH.event);
   if (ev.error) return json({ ok: false, found: true, cloudbetId: String(m.ev.id), error: ev.error, detail: ev.detail || null }, 502);
-  return json(Object.assign({ ok: true, found: true, build: BUILD, matchScore: m.score }, linesPayload(Object.assign({ _comp: m.ev._comp }, ev.body), m.swapped, ev)));
+  /* who is home is said by the page of the match itself: the list and the page can have the two the other way round, and then every handicap had the wrong sign */
+  let swapped = m.swapped;
+  /* LOCKED NOTE #486: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (ev.body.home && ev.body.home.name && ev.body.away && ev.body.away.name) { const own = matchFixture([ev.body], home, away, NaN); if (!own) return json({ ok: false, found: true, cloudbetId: String(m.ev.id), error: "names_do_not_match_event" }, 502); swapped = own.swapped; }
+  return json(Object.assign({ ok: true, found: true, build: BUILD, matchScore: m.score }, linesPayload(Object.assign({ _comp: m.ev._comp }, ev.body), swapped, ev)));
 }
 
 async function eventRoute(url, env) {

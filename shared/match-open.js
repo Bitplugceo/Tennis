@@ -45,9 +45,12 @@
   /* chooses a match in the list of the home page by its number, else by both names */
   function choose(sel, x) {
     var bare = function (v) { return String(v == null ? "" : v).trim().replace(/^sr:match:/i, ""); }, low = function (v) { return String(v || "").trim().toLowerCase(); };
-    var all = Array.prototype.filter.call(sel.options, function (o) { return o.value !== ""; }).map(function (o) { return Object.assign({ o: o }, conf && conf.of ? conf.of(o) : { ids: [o.value, o.dataset.srMatchId], home: o.dataset.home, away: o.dataset.away }); });
+    var all = Array.prototype.filter.call(sel.options, function (o) { return o.value !== ""; }).map(function (o) { return Object.assign({ o: o }, conf && conf.of ? conf.of(o) : { ids: [o.value, o.dataset.srMatchId], home: o.dataset.home, away: o.dataset.away, start: o.dataset.eventDate }); });
+    /* the same two can meet again a day later: by names only a match of about the same time is taken */
+    var ms = function (v) { return Number(v) > 0 ? Number(v) : Date.parse(String(v || "")) || 0; }, near = function (a, b) { a = ms(a); b = ms(b); return !a || !b || Math.abs(a - b) < 12 * 36e5; };
     var same = conf && conf.same || function (h, a) { return low(h) === low(x.home) && low(a) === low(x.away); };
-    var hit = all.filter(function (f) { return x.id && f.ids.map(bare).indexOf(bare(x.id)) >= 0; })[0] || all.filter(function (f) { return f.home && f.away && same(f.home, f.away, x); })[0];
+    /* LOCKED NOTE: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    var hit = all.filter(function (f) { return x.id && f.ids.map(bare).indexOf(bare(x.id)) >= 0; })[0] || all.filter(function (f) { return f.home && f.away && same(f.home, f.away, x) && near(f.start, x.start); })[0];
     if (!hit) return false; sel.value = hit.o.value; if (sel.value !== hit.o.value) return false;
     sel.dispatchEvent(new Event("change", { bubbles: true })); return true;
   }

@@ -93,13 +93,14 @@ async function gismoRoute(path, ctx) {
   if (!/^[a-z_]+(\/[A-Za-z0-9:_.-]+)*$/.test(path)) return new Response(JSON.stringify({ doc: [{ event: "exception", data: { message: "bad path" } }] }), { status: 400, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
   const ttl = /^(match_info|match_timeline|match_detailsextended|live)/.test(path) ? 30 : 600;
   const cache = caches.default, ck = new Request("https://tn-gismo-cache.local/" + path);
-  const hit = await cache.match(ck); if (hit) { const h = new Headers(hit.headers), left = ttl - Math.floor((Date.now() - Number(h.get("X-At"))) / 1000); h.set("Access-Control-Allow-Origin", "*"); h.set("Cache-Control", left > 0 ? "max-age=" + left : "no-store"); /* the browser keeps it only for the time that is left */ return new Response(hit.body, { status: 200, headers: h }); }
+  /* LOCKED NOTE #470: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  let hit = null; try { hit = await cache.match(ck); } catch (_e) { /* without the cache the source is asked */ } if (hit) { const h = new Headers(hit.headers), left = ttl - Math.floor((Date.now() - Number(h.get("X-At"))) / 1000); h.set("Access-Control-Allow-Origin", "*"); h.set("Cache-Control", left > 0 ? "max-age=" + left : "no-store"); /* the browser keeps it only for the time that is left */ return new Response(hit.body, { status: 200, headers: h }); }
   let res; try { res = await fetch(GISMO + path, { headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0", Referer: "https://www.sportybet.com/" } }); } catch (e) { return new Response(JSON.stringify({ doc: [{ event: "exception", data: { message: "fetch failed: " + String(e && e.message || e) } }] }), { status: 502, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } }); }
   const text = await res.text();
   const out = new Response(text, { status: res.status, headers: { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "max-age=" + ttl, "X-At": String(Date.now()) } });
   /* LOCKED NOTE #185: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   let cacheable = false; if (res.ok) { try { const j = JSON.parse(text); cacheable = !!(j && Array.isArray(j.doc) && j.doc.length && !j.doc.some((d) => d && d.event === "exception")); } catch (_e) {} }
-  if (cacheable) ctx && ctx.waitUntil ? ctx.waitUntil(cache.put(ck, out.clone())) : await cache.put(ck, out.clone());
+  if (cacheable) { const kept = (async () => cache.put(ck, out.clone()))().catch(() => null); /* the answer is good, also when it can not be kept */ if (ctx && ctx.waitUntil) ctx.waitUntil(kept); else await kept; }
   /* LOCKED NOTE #385: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   else out.headers.set("Cache-Control", "no-store"); /* a failed answer is never kept, by the browser neither */
   return out;
@@ -161,9 +162,11 @@ async function picksRoute(request, url, env, json) {
   let body; try { body = await request.json(); } catch (_e) { return json({ ok: false, error: "bad_json" }, 400); }
   /* Design: a pick deleted on one phone is gone on every phone. The row keeps the time of the delete, so no copy brings it back */
   if (Array.isArray(body && body.deleted)) {
-    const gone = body.deleted.slice(0, 200).filter((x) => x && typeof x.sig === "string" && x.sig.length > 0 && x.sig.length <= 300 && Number(x.at) > 0 && Number(x.at) <= Date.now() + 60e3 && Number(x.eventDate) > 0).map((x) => ({ sig: x.sig, del: Number(x.at), p: { eventDate: Number(x.eventDate) } }));
+    /* LOCKED NOTE #469: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const gone = body.deleted.slice(0, 200).filter((x) => x && typeof x.sig === "string" && x.sig.length > 0 && x.sig.length <= 300 && Number(x.at) > 0 && Number(x.eventDate) > 0).map((x) => ({ sig: x.sig, del: Math.min(Number(x.at), Date.now()) /* a phone whose clock is ahead */, p: { eventDate: Number(x.eventDate) } }));
     let n = 0;
-    await writeRows(env, PK.kind, gone, PK.key, PK.time, (ex, r) => { if (!ex || !ex.p || aliveAt(ex.p) > r.del || ex.del >= r.del) return undefined; n++; ex.del = r.del; ex.at = Date.now(); return ex; });
+    /* LOCKED NOTE #480: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    await writeRows(env, PK.kind, gone, PK.key, PK.time, (ex, r) => { /* a pick that never came here: the deletion is kept, so that no other phone brings it */ if (!ex || !ex.p) { n++; return { sig: r.sig, status: "deleted", actual: null, settled: 0, del: r.del, at: Date.now(), p: { eventDate: r.p.eventDate, signature: r.sig } }; } if (aliveAt(ex.p) > r.del || ex.del >= r.del) return undefined; n++; ex.del = r.del; ex.at = Date.now(); return ex; });
     if (gone.length) await update(env, GONE_KEY, { rows: {} }, (v) => { v.rows = keepGone(v.rows || {}, gone.map((x) => ({ sig: x.sig, at: x.del })), Date.now()); });
     return json({ ok: true, deleted: n });
   }
@@ -174,7 +177,8 @@ async function picksRoute(request, url, env, json) {
     return row; };
   /* a result typed in by hand reaches the stored pick also when that one has moved to another line since: the score that was typed decides it again */
   /* LOCKED NOTE #384: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-  const handOnly = (ex, q) => { const st = String(q.resultStatus || ""); if (q.manual !== true || !/^(win|loss|push|void)$/.test(st) || ex.by === "manual" && !(Number(q.settledAt) > Number(ex.settled))) return undefined; const same = sameBet(ex.p, q), now = same || st === "void" ? st : ex.p.marketKey === q.marketKey ? gradeOf(ex.p, q.actual) : null; if (!now) return undefined;
+  /* LOCKED NOTE #481: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const handOnly = (ex, q) => { const st = String(q.resultStatus || ""); if (st === "pending" && q.manual !== true && ex.by === "manual" && Number(q.handBackAt) > Number(ex.settled)) { ex.p = Object.assign({}, ex.p, { resultStatus: "pending", handBackAt: q.handBackAt }); ["manual", "actual", "settledAt"].forEach((k) => { delete ex.p[k]; }); ex.at = Date.now(); return byHand(ex); } /* taken back by hand */ if (q.manual !== true || !/^(win|loss|push|void)$/.test(st) || ex.by === "manual" && !(Number(q.settledAt) > Number(ex.settled))) return undefined; const same = sameBet(ex.p, q), now = same || st === "void" ? st : ex.p.marketKey === q.marketKey ? gradeOf(ex.p, q.actual) : null; if (!now) return undefined;
     ex.p = Object.assign({}, ex.p, { manual: true, resultStatus: now, actual: q.actual, settledAt: q.settledAt }); ex.at = Date.now(); return byHand(ex); };
   const picks = Array.isArray(body && body.picks) ? body.picks : null;
   if (!picks || !picks.length || picks.length > 200) return json({ ok: false, error: "picks_array_required" }, 400);
@@ -192,7 +196,7 @@ async function picksRoute(request, url, env, json) {
     /* a copy made before the stored one, from a phone that was offline, changes nothing but a result typed in by the owner */
     if (was === now && Math.max(aliveAt(r.p), Number(r.p.updatedAt) || 0) < Math.max(aliveAt(ex.p), Number(ex.p.updatedAt) || 0)) { outcome.set(r.sig, "updated");
       /* LOCKED NOTE #316: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-      if (r.p.manual !== true || !sameBet(ex.p, r.p)) return undefined; const q = r.p; ex.p = Object.assign({}, ex.p, { manual: true, resultStatus: q.resultStatus, actual: q.actual, settledAt: q.settledAt }); ex.at = Date.now(); return byHand(ex); }
+      if (r.p.manual !== true && r.p.handBackAt) return handOnly(ex, r.p); if (r.p.manual !== true || !sameBet(ex.p, r.p)) return undefined; const q = r.p; ex.p = Object.assign({}, ex.p, { manual: true, resultStatus: q.resultStatus, actual: q.actual, settledAt: q.settledAt }); ex.at = Date.now(); return byHand(ex); }
     /* a bet does not change any more once the match has begun or the pick is settled */
     if (!sameBet(ex.p, r.p) && (ex.status !== "pending" || !(Date.now() < Number(ex.p.eventDate)))) { outcome.set(r.sig, "updated"); return handOnly(ex, r.p); }
     if (!sameBet(ex.p, r.p)) { ex.status = "pending"; ex.actual = null; ex.settled = 0; delete ex.score; ex.note = "re-run changed the bet"; }
@@ -509,15 +513,25 @@ export async function cbFallbackStep(env, meta, snap, cb, now) {
   const age = snapshotAgeMs(snap, now), out = { snapshotAgeMin: Number.isFinite(age) ? Math.round(age / 60e3) : null, keyed: !!(cb && cb.keyed) };
   if (!cb) return Object.assign(out, { served: meta.served ? "unchanged (no Cloudbet access in this pass)" : "snapshot" });
   if (!cb.keyed) {
-    if (meta.served) { try { await env.BRAIN_BUCKET.delete(PREFIX + SERVED_KEY); } catch (_d) {} meta.served = null; await edgePutText("snapshot", "", 1).catch(() => null); }
+    /* LOCKED NOTE #462: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (meta.served) { let gone = false; try { await env.BRAIN_BUCKET.delete(PREFIX + SERVED_KEY); gone = true; } catch (_d) {} if (gone) meta.served = null; /* else the next pass tries again: the old list may not stay */ await edgePutText("snapshot", "", 1).catch(() => null); }
     return Object.assign(out, { served: "snapshot" });
   }
   let sup = (await getJson(env, SUPPLEMENT_KEY, null)).value;
   if (!sup || now - Number(sup.at || 0) >= REBUILD_MS) {
-    const prev = sup; sup = await buildSupplement({ cbFixtures: cb.fixtures, srDay: (d) => srDayCompact(env, d) }, now);
-    if (sup.errors.length && prev) sup = keepMissing(sup, prev, now);
-    await putJson(env, SUPPLEMENT_KEY, sup);
-    out.built = { n: sup.n, skipped: sup.skipped, errors: sup.errors };
+    const prev = sup; let fault = null;
+    try { sup = await buildSupplement({ cbFixtures: cb.fixtures, srDay: (d) => srDayCompact(env, d) }, now); } catch (e) { fault = String((e && e.message) || e); }
+    /* LOCKED NOTE #461: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (fault) { sup = prev; out.built = { error: fault }; } /* the list of before goes on, and it is built again in the next pass */
+    else {
+      if (sup.errors.length && prev) sup = keepMissing(sup, prev, now);
+      await putJson(env, SUPPLEMENT_KEY, sup);
+      out.built = { n: sup.n, skipped: sup.skipped, errors: sup.errors };
+    }
+  }
+  if (!sup) { /* nothing of Cloudbet yet: SportyBet's own list is served */
+    if (meta.served) { await env.BRAIN_BUCKET.delete(PREFIX + SERVED_KEY); meta.served = null; }
+    return Object.assign(out, { served: "snapshot" });
   }
   const served = servedSnapshot(snap, sup, now), text = JSON.stringify(served);
   await env.BRAIN_BUCKET.put(PREFIX + SERVED_KEY, text, { httpMetadata: { contentType: "application/json" } });
@@ -568,7 +582,8 @@ async function poolRoute(request, url, env, json) {
     if (reader) { for (;;) { const { done, value } = await reader.read(); if (done) break; total += value.byteLength; if (total > POOL_MAX_BYTES) { try { await reader.cancel(); } catch (_e) {} return json({ ok: false, error: "too_large" }, 413); } chunks.push(value); } }
     else { const b = new Uint8Array(await request.arrayBuffer()); if (b.byteLength > POOL_MAX_BYTES) return json({ ok: false, error: "too_large" }, 413); chunks.push(b); total = b.byteLength; }
     const buf = new Uint8Array(total); let off = 0; chunks.forEach((c) => { buf.set(c, off); off += c.byteLength; });
-    const head = new TextDecoder().decode(buf.subarray(0, 12)); if (!/^\{"rows":\[/.test(head)) return json({ ok: false, error: "bad_pool" }, 400);
+    /* LOCKED NOTE #463: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const head = new TextDecoder().decode(buf.subarray(0, 12)); const tail = new TextDecoder().decode(buf.subarray(Math.max(0, total - 40))); if (!/^\{"rows":\[/.test(head) || !/\]\}\s*$/.test(tail)) return json({ ok: false, error: "bad_pool" }, 400); /* a file that broke off on the way has no end */
     await env.BRAIN_BUCKET.put(PREFIX + "pool.json", buf.buffer, { httpMetadata: { contentType: "application/json" } });
     return json({ ok: true, bytes: total });
   }
@@ -581,6 +596,8 @@ async function poolRoute(request, url, env, json) {
     Object.entries(b.elo || {}).forEach(([k, v]) => { if (okPair(v)) sh[Number(shardOf(k))].e[k] = v; });
     Object.entries(b.eloS || {}).forEach(([k, v]) => { if (Array.isArray(v) && v.length === 6 && v.every((x) => Number.isFinite(Number(x)))) { const o = sh[Number(shardOf(k))]; (o.s || (o.s = {}))[k] = v.map(Number); } });
     Object.entries(b.ids).forEach(([cid, k]) => { if (/^sr:competitor:\d{1,12}$/.test(cid) && typeof k === "string") sh[Number(shardOf("id:" + cid))].id["id:" + cid] = k; });
+    /* LOCKED NOTE #464: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const had = Number(((await getJson(env, "pool-meta.json", null)).value || {}).players) || 0; if (b.force !== true && (!players || players < had / 2)) return json({ ok: false, error: "too_few_players", players, had }, 409); /* a part never wipes the ratings of everybody */
     for (let i = 0; i < 32; i++) await putJson(env, "ratings/" + String(i).padStart(2, "0") + ".json", sh[i]);
     const cats = {}; Object.entries(b.cats || {}).forEach(([k, v]) => { if (v && Number.isFinite(v.n) && Number.isFinite(v.avgTotal) && Number.isFinite(v.p3) && Number.isFinite(v.mtb)) cats[k] = v; });
     await putJson(env, "pool-cats.json", { at, cats });
@@ -655,9 +672,10 @@ export async function backendRoute(request, url, env, ctx, json) {
     for (let i = 0; i < names.length; i++) {
       const nm = names[i]; if (!nm) continue;
       let k = null; if (pm && ids[i]) { const sh = await shard("id:" + ids[i]); k = sh && sh.id && sh.id["id:" + ids[i]] || null; }
-      k = k || nameKey(nm); const sh = pm ? await shard(k) : null;
+      /* LOCKED NOTE #472: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      k = k || nameKey(nm); let sh = pm ? await shard(k) : null; if (sh && !(sh.r && sh.r[k]) && k !== nameKey(nm)) { const own = await shard(nameKey(nm)); if (own && own.r && own.r[nameKey(nm)]) { k = nameKey(nm); sh = own; } } /* the number points to a name without a rating: the name itself */
       if (sh && sh.r && sh.r[k]) { rows[nm] = sh.r[k]; if (sh.e && sh.e[k]) elo[nm] = sh.e[k]; if (sh.s && sh.s[k]) eloS[nm] = sh.s[k]; fromPool++; }
-      const byId = ids[i] && d && d.ids && d.ids[ids[i]]; const k2 = byId || nameKey(nm); if (d && d.ratings && d.ratings[k2]) fin[nm] = d.ratings[k2]; if (d && d.elo && d.elo[k2]) finElo[nm] = d.elo[k2];
+      const byId = ids[i] && d && d.ids && d.ids[ids[i]]; const k2 = byId && d.ratings && d.ratings[byId] ? byId : nameKey(nm); if (d && d.ratings && d.ratings[k2]) fin[nm] = d.ratings[k2]; if (d && d.elo && d.elo[k2]) finElo[nm] = d.elo[k2];
     }
     /* LOCKED NOTE #349: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     /* one player is not in the pool, but the stored matches know them all: then all numbers come from there. Numbers of two sources never stand beside each other */
