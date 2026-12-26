@@ -111,7 +111,8 @@ export function settleRetiredRow(p, row, opt) {
     a = s ? s[0] + s[1] : NaN; decided = Number.isFinite(a) && (done || a > line);
   } else if (p.marketKey === "tg" || p.marketKey === "pa" || p.marketKey === "pb") {
     const dec = Number(p.bo) || 3, mtbPossible = !!(opt && typeof opt.mtbPossible === "function" && opt.mtbPossible(p));
-    const g = S.filter((x, i) => !(mtbPossible && i + 1 === dec));
+    /* LOCKED NOTE #323: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const g = S.filter((x, i) => !(mtbPossible && dec === 3 && i === 2)); /* only the third set of a best of three can be a match tiebreak */
     const gA = g.reduce((t, x) => t + x[0], 0), gB = g.reduce((t, x) => t + x[1], 0);
     a = p.marketKey === "tg" ? gA + gB : p.marketKey === "pa" ? gA : gB; decided = a > line;
   } else return null;
@@ -121,7 +122,8 @@ export function settleRetiredRow(p, row, opt) {
 }
 export const STATIC_MTB_CATS = { "ITF": 0.2158, "Davis Cup": 0.0345, "ITF Men": 0.2941 };
 export function mtbPossibleOf(derivedCats) {
-  return (p) => { if (!p) return false; const d = derivedCats && derivedCats[p.cat]; const m = d ? Number(d.mtb) : Number(STATIC_MTB_CATS[p.cat]); return m > 0; };
+  /* LOCKED NOTE #314: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  return (p) => { if (!p) return false; const d = derivedCats && derivedCats[p.cat]; return Number(d && d.mtb) > 0 || STATIC_MTB_CATS[p.cat] > 0; }; /* a small sample without one does not prove that there are none */
 }
 
 export function settleFromRow(p, row, opt) {
@@ -182,7 +184,9 @@ export function fitRatings(rows, opt) {
     const N = P.names.length, r = new Float64Array(N), adj = Array.from({ length: N }, () => []);
     P.m.forEach(([i, j, y]) => { adj[i].push([j, y]); adj[j].push([i, -y]); });
     for (let it = 0; it < iters; it++) for (let i = 0; i < N; i++) { let s = 0; for (const [j, y] of adj[i]) s += y + r[j]; r[i] = s / (adj[i].length + lambda); }
-    for (let i = 0; i < N; i++) out[P.names[i]] = [+r[i].toFixed(4), adj[i].length];
+    /* a player who stands in two pools (also in a mixed team cup) keeps the numbers of the one with the most matches */
+    /* LOCKED NOTE #322: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    for (let i = 0; i < N; i++) { const had = out[P.names[i]]; if (!had || adj[i].length > had[1]) out[P.names[i]] = [+r[i].toFixed(4), adj[i].length]; }
   });
   return out;
 }

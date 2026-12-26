@@ -26,7 +26,7 @@ export function mergePool(oldRows, addRows, now) {
 export function fitPool(rows, now) {
   const t0 = now || Date.now();
   const singles = rows.filter((r) => !isDoubles(r.h, r.a) && !isSimulated(r.cat) && leagueAllowed(r.cat, r.tn, r.h, r.a) && finalOf(r));
-  const ratings = {}; Object.entries(fitRatings(singles)).forEach(([nm, v]) => { ratings[nameKey(nm)] = v; });
+  const ratings = {}; Object.entries(fitRatings(singles)).forEach(([nm, v]) => { const k = nameKey(nm); if (!ratings[k] || v[1] > ratings[k][1]) ratings[k] = v; });
   const ids = {}; singles.forEach((r) => { if (r.hid) ids[r.hid] = nameKey(r.h); if (r.aid) ids[r.aid] = nameKey(r.a); });
   const elo = {}, pools = new Map();
   const levelOf = (cat) => (/^(atp|wta)$/i.test(cat) ? "main" : /challenger|125k/i.test(cat) ? "challenger" : /itf/i.test(cat) ? "itf" : "other");
@@ -43,6 +43,7 @@ export function fitPool(rows, now) {
     const games = gamesOf(r.g); [ka, kb].forEach((k) => { if (!seen.has(k)) seen.set(k, []); seen.get(k).push({ t: r.t, games }); });
   });
   pools.forEach((P) => P.players.forEach((pl, id) => {
+    if (elo[id] && elo[id][1] >= pl.n) return; delete eloS[id]; /* two pools: the one with the most matches */
     elo[id] = [Math.round(pl.r * 10) / 10, pl.n];
     if (SURF.some((k) => pl.ns[k] > 0)) eloS[id] = SURF.flatMap((k) => [Math.round(pl.surf[k] * 10) / 10, pl.ns[k]]);
   }));

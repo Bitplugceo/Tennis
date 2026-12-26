@@ -17,15 +17,15 @@ export async function runFill(store = openStore(), src = source(), now = Date.no
   for (let i = 0; i < days.length; i += 3) (await Promise.all(days.slice(i, i + 3).map((d) => src.ask("sport_matches/5/" + d + "/1")))).forEach((d) => { if (!d) missed++; const x = readDay(d); listed += x.listed; S.add(x); });
   console.log("Day lists read: " + days.length + " with " + listed + " singles; stored before: " + had + " matches, " + Object.keys(S.index.players).length + " players."); if (!listed) throw new Error("the day lists are empty");
   let queue = playersToRead(S), more = queue.length; console.log("Players to read: " + more);
-  const work = async () => {
+  const silent = new Set(), work = async () => {
     while (!stop && read < max && Date.now() < late) {
       if (!queue.length) return; const p = queue.shift();
-      try { const d = await src.ask("stats_team_lastx/" + p + "/" + EACH), x = readPlayer(d); if (!d || !d.data) { none++; continue; } S.add(x); S.index.players[p] = [now, x.rows.length]; read++; } catch (e) { stop = String((e && e.message) || e); }
+      try { const d = await src.ask("stats_team_lastx/" + p + "/" + EACH), x = readPlayer(d); if (!d || !d.data) { if (!silent.has(p)) none++; silent.add(p); continue; } S.add(x); S.index.players[p] = [now, x.rows.length]; read++; } catch (e) { stop = String((e && e.message) || e); }
     }
   };
   /* players met on the way are read too, in rounds */
   for (let round = 0; round < 12 && queue.length && !stop && read < max && Date.now() < late; round++) {
-    const all = queue; for (let i = 0; i < all.length && !stop && read < max && Date.now() < late; i += 300) { queue = all.slice(i, i + 300); await Promise.all([work(), work(), work()]); if (WRITE && Date.now() - saved > 8 * 60e3) { await S.save(); saved = Date.now(); } } queue = playersToRead(S);
+    const all = queue; for (let i = 0; i < all.length && !stop && read < max && Date.now() < late; i += 300) { queue = all.slice(i, i + 300); await Promise.all([work(), work(), work()]); if (WRITE && Date.now() - saved > 8 * 60e3) { await S.save(); saved = Date.now(); } } queue = playersToRead(S).filter((p) => !silent.has(p)); /* one without an answer waits for the next run */
   }
   /* LOCKED NOTE #134: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   /* a day without an answer is asked for again: the mark of the last run stays where it was */
@@ -35,6 +35,7 @@ export async function runFill(store = openStore(), src = source(), now = Date.no
   console.log("Asked the source " + src.count.asked + " times (" + (src.count.bytes / 1e6).toFixed(0) + " MB), no answer " + src.count.failed + ", refused " + src.count.refused + ". Players read now " + read + ", without an answer " + none + ", left for the next run " + playersToRead(S).length + ".");
   console.log((WRITE ? "Stored: " : "Would be stored: ") + R.length + " matches since " + day(SINCE * 1000) + ", " + app + " played to the end in the app's competitions, " + retired + " retired. Surfaces there: unknown " + sf[0] + ", hard " + sf[1] + ", clay " + sf[2] + ", grass " + sf[3] + ", carpet " + sf[4] + ". Per year, app and small events: " + Object.entries(first).map(([y, x]) => y + ": " + x.join(" + ")).join(", "));
   for (const [c, x] of Object.entries(per).sort((x, y) => y[1][0] - x[1][0]).slice(0, 25)) console.log("  " + c + ": " + x[0] + " matches, first player won " + ((100 * x[2]) / (x[1] || 1)).toFixed(1) + "%");
-  if (stop) throw new Error(stop); if (missed) throw new Error("the source did not answer for " + missed + " of " + days.length + " days"); return S;
+  /* LOCKED NOTE #332: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (stop) throw new Error(stop); if (missed) throw new Error("the source did not answer for " + missed + " of " + days.length + " days"); if (none && none >= Math.max(3, read)) throw new Error("the source did not answer for " + none + " players"); return S;
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) runFill().catch((e) => { console.log("::error::Past matches: " + ((e && e.stack) || e)); process.exit(1); });

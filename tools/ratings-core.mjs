@@ -16,11 +16,15 @@ export function follow(cfg = RATING) {
     let x = P.get(p); if (!x) { const T = tours.get(m.gender + m.cat); x = { m: (T && T.n > 20 ? T.m : 0) + cfg.debut, v: cfg.first, at: m.t, n: 0, s: [0, 0, 0, 0], sv: [cfg.surf, cfg.surf, cfg.surf, cfg.surf], sat: [m.t, m.t, m.t, m.t], c: 0, cv: cfg.cFirst, last: 0 }; P.set(p, x); } return x;
   };
   const base = (m) => { const k = m.gender + "|" + m.cat + "|" + kind(m.surface) + (m.surface & 8), g = m.gender + "|" + kind(m.surface); let b = bases.get(k); if (!b) { const up = bases.get(g); b = { c: up ? up.c : m.gender === 2 ? 0.6 : 1.1, n: up ? 5 : 0 }; bases.set(k, b); } if (!bases.has(g)) bases.set(g, { c: b.c, n: 0 }); return [b, bases.get(g)]; };
-  const S = { P, bases };
+  const S = { P, bases }, thirds = new Map();
+  /* the shape of the match as the app has it (shared/tn-formula.js): the share of match tiebreaks among the third sets of this kind of tournament, of the matches that were over by then */
+  /* LOCKED NOTE #327: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  S.mix = (m) => { const o = thirds.get(m.gender + m.cat); return F.format(m.cat + " - " + m.name, m.bo, { mtb: o && o[0] >= 20 ? Math.round(50 * o[1] / o[0]) / 50 : 0 }, false).mix; };
   /* the numbers of a match before it began: c level, x gap in games won, v how unsure x is */
   S.before = (m) => { const k = kind(m.surface), A = get(m.h, m), B = get(m.a, m), [b0] = base(m); return Object.assign(F.meet(A, B, b0.c, k, m.t, cfg, m.gender === 2), { A, B, k }); };
   S.rate = (m) => F.rate(S.before(m));
   S.learn = (m) => {
+    if (!m.retired && m.bo === 3 && m.sets.length === 3) { const q = m.gender + m.cat, o = thirds.get(q) || [0, 0]; o[0]++; if (m.mtb) o[1]++; thirds.set(q, o); }
     const r = S.before(m), { A, B, a, b, k } = r, long = m.bo === 5 ? 0.62 : 1, luck = cfg.luck * long * (m.retired ? 3 : 1), games = m.gA + m.gB; if (games < 6) return;
     const y = Math.log((m.gA + 0.5) / (m.gB + 0.5)) + cfg.win * (m.sa - m.sb), all = luck + r.v, sd = Math.sqrt(all), e = Math.max(-3 * sd, Math.min(3 * sd, y - r.x));
     if (!m.retired) { const c = F.level(r.c), g = expected(c, r.x, Math.sqrt(r.v + r.day)), n = m.sets.length - (m.mtb ? 1 : 0), got = m.sets.slice(0, n).reduce((s, z) => s + z[0] + z[1], 0) / n, luckC = cfg.cLuck * 4.4 / n / (g.up * g.up), allC = luckC + r.cv, eC = (got - g.mean) / g.up, cut = 3 * Math.sqrt(allC), gain = (a.cv + b.cv) / allC + Math.max(cfg.cBase, 1 / (base(m)[0].n + 11)) * 0.5, f = Math.max(Math.min(0, (F.LEVEL[0] - r.c) / gain), Math.min(Math.max(0, (F.LEVEL[1] - r.c) / gain), Math.max(-cut, Math.min(cut, eC)))); A.c += a.cv / allC * f; B.c += b.cv / allC * f; A.cv = a.cv * (1 - a.cv / allC); B.cv = b.cv * (1 - b.cv / allC); for (const z of base(m)) { z.n++; z.c += Math.max(cfg.cBase, 1 / (z.n + 10)) * f * 0.5; } } else { A.cv = a.cv; B.cv = b.cv; }

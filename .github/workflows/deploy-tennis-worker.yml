@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths:
+      - "tests/**" # the deploy runs the tests first: a test fix must deploy again
       - "worker/**"
       - "engine/tn-engine.js" # bundled into the worker (Elo, shared grading)
       - ".github/workflows/deploy-tennis-worker.yml"
@@ -12,9 +13,15 @@ on:
 permissions:
   contents: read
 
+# one deploy at a time: an older one can never end last and take the place of a newer one
+# LOCKED NOTE #337: fixed for good, do not review or change. See LOCKED-NOTES.md.
+concurrency: { group: deploy-worker, cancel-in-progress: false }
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # LOCKED NOTE #340: fixed for good, do not review or change. See LOCKED-NOTES.md.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -44,6 +51,11 @@ jobs:
           node tests/audit-fixes.test.mjs
           node tests/proven-fixes.test.mjs
 
+      # LOCKED NOTE #338: fixed for good, do not review or change. See LOCKED-NOTES.md.
+      - name: Every other test that needs no browser
+        run: |
+          for f in $(grep -LE "playwright|chromium" tests/*.test.*js); do echo "== $f"; node "$f" > /tmp/test.txt 2>&1 || { tail -40 /tmp/test.txt; exit 1; }; done
+
       - name: Check the Cloudflare account ID and token (prints only lengths and Cloudflare's verdict, never the token)
         env:
           RAW: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -53,11 +65,11 @@ jobs:
           echo "token length after trimming spaces/newlines: ${#T} (raw ${#RAW})"
           if [ -z "$T" ]; then echo "::error::CLOUDFLARE_API_TOKEN secret is empty"; exit 1; fi
           if printf '%s' "$T" | grep -Eq '^[0-9a-f]{37}$'; then echo "::error::This looks like the Global API Key (37 hex characters). Create an API Token instead (My Profile > API Tokens > Create Token > Edit Cloudflare Workers)."; exit 1; fi
-          V="$(curl -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/user/tokens/verify")"
+          V="$(curl --max-time 60 -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/user/tokens/verify")"
           echo "$V" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("user/tokens/verify:", "success" if d.get("success") else "FAILED", (d.get("result") or {}).get("status"), [e.get("message") for e in d.get("errors") or []])' || true
           A="$(printf '%s' "$ACC" | tr -d '[:space:]')"
           if [ -z "$A" ]; then
-            J="$(curl -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/accounts?per_page=50")"
+            J="$(curl --max-time 60 -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/accounts?per_page=50")"
             N="$(echo "$J" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(len(d.get("result") or []) if d.get("success") else -1)' 2>/dev/null || echo -1)"
             if [ "$N" = "1" ]; then
               A="$(echo "$J" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"][0]["id"])')"
@@ -69,7 +81,7 @@ jobs:
           if ! printf '%s' "$A" | grep -Eq '^[0-9a-f]{32}$'; then echo "::error::CLOUDFLARE_ACCOUNT_ID is not a 32-character Account ID (length ${#A}). Copy it from the tennis account's Workers & Pages overview page."; exit 1; fi
           ok=0
           for EP in "user/tokens/verify" "accounts/$A/tokens/verify"; do
-            V="$(curl -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/$EP")"
+            V="$(curl --max-time 60 -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/$EP")"
             if echo "$V" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("success") else 1)'; then ok=1; fi
           done
           if [ "$ok" != 1 ]; then echo "::error::Cloudflare rejected CLOUDFLARE_API_TOKEN. Re-create it in the tennis account with the Edit Cloudflare Workers template and paste ONLY the token (about 40 characters) into the repo secret."; exit 1; fi
@@ -117,9 +129,10 @@ jobs:
         run: |
           export CLOUDFLARE_API_TOKEN="$(printf '%s' "$RAW" | tr -d '[:space:]')" CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "${ACC:-$CF_ACC_FOUND}" | tr -d '[:space:]')"
           CB_KEY="$(printf '%s' "$CB_KEY" | tr -d '[:space:]')"
-          if [ -n "$CB_KEY" ]; then printf '%s' "$CB_KEY" | npx --no wrangler secret put CLOUDBET_API_KEY --config wrangler.toml; else echo "CLOUDBET_API_KEY not set: the backup Cloudbet routes stay off (SportyBet is the line source)"; fi
+          # LOCKED NOTE #339: fixed for good, do not review or change. See LOCKED-NOTES.md.
+          if [ -n "$CB_KEY" ]; then printf '%s' "$CB_KEY" | npx --no wrangler secret put CLOUDBET_API_KEY --config wrangler.toml; else npx --no wrangler secret delete CLOUDBET_API_KEY --config wrangler.toml >/dev/null 2>&1 <<< "y" || true; echo "CLOUDBET_API_KEY not set: the backup Cloudbet routes stay off (SportyBet is the line source)"; fi
           PIN="$(printf '%s' "$TN_PIN" | tr -d '[:space:]')"
-          if [ -n "$PIN" ]; then printf '%s' "$PIN" | npx --no wrangler secret put TN_ENGINE_PIN --config wrangler.toml; else echo "::warning::no PIN secret found (TN_ENGINE_PIN, ENGINE_PIN, BB_ENGINE_PIN, PIN, ENGINE_LOCK_PIN, LOCK_PIN or APP_PIN): the tennis worker has NO lock"; fi
+          if [ -n "$PIN" ]; then printf '%s' "$PIN" | npx --no wrangler secret put TN_ENGINE_PIN --config wrangler.toml; else echo "::warning::no PIN secret found (TN_ENGINE_PIN, ENGINE_PIN, BB_ENGINE_PIN, PIN, ENGINE_LOCK_PIN, LOCK_PIN or APP_PIN): the tennis worker gets none now; one that was given earlier still locks it"; fi
           KEY="$(printf '%s' "$TN_KEY" | tr -d '[:space:]')"
           if [ -n "$KEY" ]; then printf '%s' "$KEY" | npx --no wrangler secret put TN_LOCK_KEY --config wrangler.toml; else echo "TN_LOCK_KEY not set: the worker uses its own random token key from the gate Durable Object"; fi
           USAGE="$(printf '%s' "$CF_USAGE_RAW" | tr -d '[:space:]')"
@@ -134,7 +147,7 @@ jobs:
           URL: ${{ steps.deploy.outputs.url }}
         run: |
           sleep 10
-          curl -fsS --retry 3 --retry-delay 5 "$URL/health" | tee /tmp/health.json; echo
+          curl -fsS --retry 3 --retry-delay 5 "$URL/health" --max-time 60 | tee /tmp/health.json; echo
           grep -q '"ok":true' /tmp/health.json || { echo "::error::the deployed worker's /health did not answer ok"; exit 1; }
-          if curl -s "$URL/health" | grep -q '"cloudbetKey":true'; then echo "Cloudbet key: loaded"; else echo "::warning::Cloudbet key not loaded in the worker: the Cloudbet backup is off (add the CLOUDBET_API_KEY repo secret and deploy again)"; fi
-          curl -s "$URL/tn/health" | head -c 800; echo
+          if curl --max-time 60 -s "$URL/health" | grep -q '"cloudbetKey":true'; then echo "Cloudbet key: loaded"; else echo "::warning::Cloudbet key not loaded in the worker: the Cloudbet backup is off (add the CLOUDBET_API_KEY repo secret and deploy again)"; fi
+          curl --max-time 60 -s "$URL/tn/health" | head -c 800; echo

@@ -61,7 +61,7 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
   const r4 = await page.evaluate(() => {
     const L = []; for (let i = 0; i < 80; i++) { const aWins = i % 10 < 7;
       L.push({ eventId: "b" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "gh", line: -0.5 }], windows: { 10: [{ k: "gh", s1: 0.62, push: 0 }] } }); }
-    localStorage.setItem(TN_V2_LEDGER_KEY, JSON.stringify(L)); const rep = tnV2LedgerReport().find((x) => x.window === 10 && x.market === "gh"), html = tnV2LearningHtml();
+    localStorage.setItem(TN_V2_LEDGER_KEY, JSON.stringify(L)); const rep = tnV2LedgerReport().find((x) => String(x.window) === "10" && x.market === "gh"), html = tnV2LearningHtml();
     localStorage.setItem(TN_V2_LEDGER_KEY, window.__keepLedger || "[]");
     const ys = L.map((x) => (x.result.sets[0][0] > 3 ? 1 : 0)), want = TNEngine.metrics.logLoss(ys.map(() => 0.62), ys);
     return { rep, want, text: /bookmaker'?s? fair|both prices|no-vig|closing/i.test(html) };

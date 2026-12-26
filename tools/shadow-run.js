@@ -92,7 +92,8 @@ function serve() {
     const led = await tnV2LedgerSync();
     const snaps = window.__tnFastCaptured || []; const fast = { captured: snaps.length, saved: 0, refused: 0, error: null };
     for (let i = 0; i < snaps.length; i += 50) { try { const r = await fetch(TN_WORKER_URL + "/tn/fast", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ snaps: snaps.slice(i, i + 50) }) }); const j = await r.json(); fast.saved += j.saved || 0; fast.refused += j.refused || 0; if (!j.ok) fast.error = j.error || ("HTTP " + r.status); } catch (e) { fast.error = String(e && e.message || e); } }
-    return { fast, picksUnsynced: g_tracker.picks.filter((p) => !p.synced).length, picks: g_tracker.picks.length, ledger: led, ledgerRows: tnV2LedgerLoad().length };
+    /* LOCKED NOTE #335: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    return { fast, picksUnsynced: g_tracker.picks.filter((p) => !p.synced && Number(p.createdAt) >= performance.timeOrigin).length, /* of this run: an older one that still waits is no fault of it */ picks: g_tracker.picks.length, ledger: led, ledgerRows: tnV2LedgerLoad().length };
   });
   let pool = { skipped: true };
   try {
@@ -109,7 +110,7 @@ function serve() {
       if (!DRY) {
         const post = async (part, body) => { wk.n++; wk.by["/tn/pool"] = (wk.by["/tn/pool"] || 0) + 1; const r = await fetch(got.url + "/tn/pool?part=" + part, { method: "POST", headers: { "Content-Type": "application/json" }, body }); return r.json().catch(() => ({ ok: false, error: "HTTP " + r.status })); };
         pool.storedRows = await post("rows", JSON.stringify({ rows }));
-        pool.storedFit = await post("derived", JSON.stringify(fit));
+        if (pool.storedRows && pool.storedRows.ok === true) pool.storedFit = await post("derived", JSON.stringify(fit)); /* numbers whose matches were not stored are not stored either */
       }
     }
   } catch (e) { pool = { error: String(e && e.message || e) }; }
@@ -123,5 +124,7 @@ function serve() {
   if (process.env.SLATE_FILE) fs.writeFileSync(process.env.SLATE_FILE, JSON.stringify(ready));
   await browser.close(); srv.close();
   if (!slate.list.length && /error|fail/i.test(String(slate.status))) process.exitCode = 1;
-  const fast = sync.fast || {}; if (endRun({ dry: DRY, games: summary.ran, errors: summary.errors, saves: [{ what: "loaded statistics", made: fast.captured, kept: fast.saved, why: fast.error }, { what: "new picks", made: summary.picks, kept: summary.picks - (sync.picksUnsynced || 0), why: "the worker did not take them" }] })) process.exitCode = 1;
+  /* LOCKED NOTE #334: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  /* LOCKED NOTE #336: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const fast = sync.fast || {}; if (endRun({ dry: DRY, games: out.filter((x) => !/^starts within/.test(x.skipped || "")).length, errors: out.filter((x) => x.error || /not selected/.test(x.skipped || "")).length, saves: [{ what: "learning rows", made: (sync.ledger || {}).err ? 1 : 0, kept: 0, why: (sync.ledger || {}).err }, { what: "past matches of the players", made: !DRY && pool.error || pool.storedRows && pool.storedRows.ok !== true || pool.storedFit && pool.storedFit.ok !== true ? 1 : 0, kept: 0, why: pool.error || (pool.storedRows || {}).error || (pool.storedFit || {}).error }, { what: "loaded statistics", made: fast.captured, kept: fast.saved, why: fast.error }, { what: "new picks", made: summary.picks, kept: summary.picks - (sync.picksUnsynced || 0), why: "the worker did not take them" }] })) process.exitCode = 1;
 })().catch((e) => { console.error(e); process.exit(1); });

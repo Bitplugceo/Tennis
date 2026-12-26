@@ -42,7 +42,7 @@ jobs:
         run: |
           T="$(printf '%s' "$RAW" | tr -d '[:space:]')"; A="$(printf '%s' "$ACC" | tr -d '[:space:]')"
           if [ -z "$T" ]; then echo "no token: run allowed"; exit 0; fi
-          if [ -z "$A" ]; then A="$(curl -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/accounts?per_page=50" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"][0]["id"])' 2>/dev/null || true)"; fi
+          if [ -z "$A" ]; then A="$(curl --max-time 60 -s -H "Authorization: Bearer $T" "https://api.cloudflare.com/client/v4/accounts?per_page=50" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"][0]["id"])' 2>/dev/null || true)"; fi
           [ -n "$A" ] && echo "::add-mask::$A"
           CF_TOKEN="$T" CF_ACC="$A" python3 tools/cf-usage.py --guard 90000 || echo "usage check failed: run allowed"
       - name: Unlock the worker for this run
@@ -52,7 +52,7 @@ jobs:
         run: |
           P="$(printf '%s' "$PIN" | tr -d '[:space:]')"
           if [ -z "$P" ]; then echo "no PIN secret: nothing to unlock"; exit 0; fi
-          J="$(printf '{"pin":"%s"}' "$P" | curl -s -X POST -H 'Content-Type: text/plain' --data-binary @- "$URL/lock/v1/unlock")"
+          J="$(printf '{"pin":"%s"}' "$P" | curl --max-time 60 -s -X POST -H 'Content-Type: text/plain' --data-binary @- "$URL/lock/v1/unlock")"
           T="$(printf '%s' "$J" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("token",""))' 2>/dev/null || true)"
           if [ -n "$T" ]; then echo "::add-mask::$T"; echo "ENGINE_LOCK_TOKEN=$T" >> "$GITHUB_ENV"; echo "unlocked for this run"; else echo "::warning::could not unlock the worker: $(printf '%s' "$J" | head -c 160)"; fi
       - name: Run the slate

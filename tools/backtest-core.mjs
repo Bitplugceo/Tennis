@@ -11,9 +11,10 @@ export const knownAt = (r, bo) => (r[1] % DAY === 0 ? r[1] + DAY : r[1] + (bo ==
 
 /* one played match in plain numbers */
 export function plain(r, tours) {
-  const T = tours[r[2]] || ["", "", 0, 0, 3], n = r[5].length, a = r[5], b = r[6], sa = a.filter((x, i) => x > b[i]).length, sb = n - sa, mtb = n === 3 && sa !== sb && Math.max(sa, sb) === 2 && (Math.max(a[2], b[2]) >= 10 || Math.max(a[2], b[2]) === 1); let gA = 0, gB = 0;
+  /* LOCKED NOTE #324: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const T = tours[r[2]] || ["", "", 0, 0, 3], n = r[5].length, a = r[5], b = r[6], over = (x, y) => r[7] !== 1 || (x >= 6 && x - y >= 2) || (x === 7 && y === 6), sa = a.filter((x, i) => x > b[i] && over(x, b[i])).length, sb = r[7] === 1 ? b.filter((x, i) => x > a[i] && over(x, a[i])).length : n - sa, mtb = n === 3 && sa !== sb && Math.max(sa, sb) === 2 && (Math.max(a[2], b[2]) >= 10 || Math.max(a[2], b[2]) === 1); let gA = 0, gB = 0;
   for (let i = 0; i < n; i++) if (mtb && i === 2) { if (a[i] > b[i]) gA++; else gB++; } else { gA += a[i]; gB += b[i]; }
-  return { id: r[0], t: r[1], tour: T, cat: T[0], name: T[1], surface: T[2], gender: T[3], bo: Math.max(sa, sb) === 3 ? 5 : 3, h: r[3], a: r[4], sets: a.map((x, i) => [x, b[i]]), sa, sb, gA, gB, mtb, retired: r[7] === 1, app: offered(T), row: r };
+  return { id: r[0], t: r[1], tour: T, cat: T[0], name: T[1], surface: T[2], gender: T[3], bo: Math.max(sa, sb) === 3 || (r[7] === 1 && Number(T[4]) === 5) ? 5 : 3, h: r[3], a: r[4], sets: a.map((x, i) => [x, b[i]]), sa, sb, gA, gB, mtb, retired: r[7] === 1, app: offered(T), row: r };
 }
 
 export const actual = (m) => [m.gA + m.gB, m.gA - m.gB, m.gA, m.gB, m.sa - m.sb, m.sets[0][0] + m.sets[0][1], m.sets[0][0] - m.sets[0][1]];
@@ -74,6 +75,7 @@ export function replay(rows, tours, ways = WAYS, part = 0, parts = 1, opt = {}) 
 /* a plain line for each market: the .5 line that an average match of the category goes over and under about equally often; handicaps at fixed steps */
 const evens = new Map(); function lines(k, X) {
   if (k === 1) return [-5.5, -3.5, -1.5, 1.5, 3.5, 5.5]; if (k === 4) return [-1.5, 1.5]; if (k === 6) return [-2.5, -1.5, 1.5, 2.5];
-  const key = k + "," + Math.round(X.cal.c * 20) + "," + X.format.mix[0].fmt; if (!evens.has(key)) { const t = table(X.cal.c, 0, 0.6, X.format.mix); let best = 0.5, gap = 1; for (let l = 0.5; l < 60; l++) { const g = Math.abs(overAt(t, MARKETS[k], l) - 0.5); if (g < gap) { gap = g; best = l; } } evens.set(key, best); } return [evens.get(key)];
+  /* LOCKED NOTE #326: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const key = k + "," + Math.round(X.cal.c * 20) + "," + X.format.mix.map((f) => f.fmt + ":" + Math.round(f.w * 50)).join("+"); if (!evens.has(key)) { const t = table(X.cal.c, 0, 0.6, X.format.mix); let best = 0.5, gap = 1; for (let l = 0.5; l < 60; l++) { const g = Math.abs(overAt(t, MARKETS[k], l) - 0.5); if (g < gap) { gap = g; best = l; } } evens.set(key, best); } return [evens.get(key)];
 }
 export { K, st, logit };

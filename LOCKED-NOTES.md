@@ -1558,3 +1558,148 @@ Where: `index.html`
 Before: In Results: choose only ATP, and on a day without ATP it shows all leagues, as if you had chosen nothing.  
 Now: They stay chosen on a day without their games.  
 Where: `index.html`
+
+**#312 Audit issue 428: a second Military Raid while a slow part of the first still runs**  
+Before: Military Raid can be started a second time while a slow part of the first is still running.  
+Now: It does not start: the message says that the raid is still in progress. A part that hangs lets go after a minute.  
+Where: `shared/raid.js`
+
+**#313 Audit issue 429: Military Raid and a phone that thinks it is offline**  
+Before: Military Raid says FAILED when the phone thinks it is offline, though the server did answer.  
+Now: A raid that got its answers says COMPLETE, whatever the phone thinks of its connection.  
+Where: `shared/raid.js`
+
+**#314 Audit issue 431: giving up in a match tiebreak**  
+Before: For a player who gives up in a match tiebreak: when a small sample shows no match tiebreaks for that kind of tournament, the tiebreak points are counted as games, so a pick can be settled wrongly.  
+Now: A tournament known for its match tiebreaks keeps them, on the server and in the page, so their points are never counted as games because of a small sample. Only tennis has sets.  
+Where: `worker/results.js`
+
+**#315 Audit issue 436: a deleted pick of a match that was moved over midnight**  
+Before: When a match moves over midnight, a settled copy of a pick can win from your later deletion, so the pick comes back.  
+Now: The deletion wins from a settled copy in the other file; only a pick brought back later stays. Basketball and ice hockey keep their picks in one list, without day files.  
+Where: `worker/backend.js`
+
+**#316 Audit issue 437: an older copy of a pick from a phone that was offline**  
+Before: An older copy of a pick from another phone can replace the newer one (chance, grade), as long as its line did not move.  
+Now: It changes nothing any more; only a result you typed in counts from it. A phone whose clock is ahead no longer blocks later moves. American football and baseball kept the first copy already, only the clock was open there. The others keep what was made first.  
+Where: `worker/backend.js`
+
+**#317 Audit issue 440: a final whose player number or tournament was corrected**  
+Before: When a finished match gets a corrected player number or tournament but the same score, the correction is not saved.  
+Now: The correction is stored and filed, also with the same score. The others read a season whole and replace it.  
+Where: `worker/backend.js`
+
+**#318 Audit issue 478: a league with exactly 55%**  
+Before: A league with exactly 55% (11 of 20) does not pass its probation, because of a rounding fault in the 15th digit. Your rule is "at or above 55%".  
+Now: It passes its probation: at or above 55% is good enough, and a rounding fault in the fifteenth digit no longer counts. Basketball and ice hockey compare the share itself with a limit that 20 picks can not hit exactly; football judges by value, not by a share.  
+Where: `worker/league-trust.js`
+
+**#319 Audit issue 486: a match marked as ended with a score nobody can read**  
+Before: A match marked "Ended" with an unusable score blocks the pick: the other source (Sportradar) is never asked, so the pick is never settled.  
+Now: The second source is asked, so the pick is settled. The others have one source for a final and wait for a readable one.  
+Where: `worker/backend.js`
+
+**#320 Audit issue 487: a match that was moved over midnight**  
+Before: When a match moves over midnight, its final score is kept in two day files and counts twice in the ratings, and an old copy could settle the pick.  
+Now: Its final stands in one day only, counts once in the ratings, and the copy stored last settles the pick. The others keep their finals by season, not by day.  
+Where: `worker/backend.js`
+
+**#321 Audit issue 488: a final that turns into a retirement, or goes out**  
+Before: When a final score is later changed to "retired" or "void", the player's last matches keep the old score.  
+Now: The last matches of both players no longer keep the old score. The others build the last games anew from the stored season.  
+Where: `worker/backend.js`
+
+**#322 Audit issue 497: a player who also plays a mixed team cup**  
+Before: A player who also plays a mixed team cup (United Cup) can lose the rating of all their normal matches: the one from the few cup matches takes its place.  
+Now: The rating from the most matches counts, also for the Elo number, whatever the order. Only tennis has separate lists for men, women and mixed.  
+Where: `worker/results.js`
+
+**#323 Audit issue 501: giving up in the fifth set**  
+Before: In a best-of-five match that was given up in the 5th set, that set can be left out of the count when the category knows match tiebreaks.  
+Now: That set counts: only the third set of a best of three can be a match tiebreak. Only tennis has sets.  
+Where: `worker/results.js`
+
+**#324 Audit issue 502: retired matches in the check on past matches**  
+Before: In the check on past matches, a set that was not finished counts as won, and a five-set match given up at 2:0 counts as best of three.  
+Now: A set that was not finished is nobody's, and a five-set match stays one. Only tennis has sets.  
+Where: `tools/backtest-core.mjs`
+
+**#325 Audit issue 503: the control with mixed-up results**  
+Before: The control with mixed-up results mixes per week, though its own text says per tournament and day.  
+Now: The results change places on their own tournament and day; a match that is alone there changes within its week, on the same ground. The others mix within a league and season, as they say.  
+Where: `tools/backtest-job.mjs`
+
+**#326 Audit issue 505: the line used in the check on past matches**  
+Before: In the check on past matches the line is remembered without looking at the share of match tiebreaks, so another category can get a line up to 1 game off.  
+Now: It is remembered by the whole shape of the match, with the share of match tiebreaks. Only tennis has match tiebreaks.  
+Where: `tools/backtest-core.mjs`
+
+**#327 Audit issue 507: match tiebreaks in the tools**  
+Before: The test of "freshness" counts every third set as a full one, also where a match tiebreak is played, so the totals there are about 2 games too high.  
+Now: The freshness test, the test at real lines, the settings job and the rating tools weigh them as the app does, from the matches that were over by then. Only tennis has match tiebreaks.  
+Where: `tools/ratings-core.mjs`
+
+**#328 Audit issue 514: Cloudbet matches in the list of kinds**  
+Before: A list for our own checking counts Cloudbet matches twice.  
+Now: They are counted once. Only tennis has this list.  
+Where: `tools/kinds-job.mjs`
+
+**#329 Audit issue 516: the price in the money check**  
+Before: The money check can use the price of a closed line that nobody could bet on. The predictions do not use it.  
+Now: A closed line has no price: the next one that was really open is taken. Football takes its price from the pick itself.  
+Where: `tools/money-core.mjs`
+
+**#330 Audit issue 517: the two halves of a Cloudbet record**  
+Before: When two halves of a Cloudbet history are joined in the wrong order, the older half is thrown away.  
+Now: They are joined in the right order, whichever comes first, so the older half is kept. Basketball has no such file. Football's file is a locked input: that waits for the owner.  
+Where: `tools/lines-core.mjs`
+
+**#331 Audit issue 522: the good last looks in the recorder's report**  
+Before: A figure in the recorder's report counts a look after the start as a good last look.  
+Now: A look after the start is not counted as one. Basketball has no such report. Football's file is a locked input: that waits for the owner.  
+Where: `tools/lines-core.mjs`
+
+**#332 Audit issue 524: players for whom the source gave no answer**  
+Before: When the source gives no answer for players, the daily reading ends green as if all went well.  
+Now: They are asked once in a run, and a run in which most of them stayed silent ends red. The others read whole seasons, and a season that could not be read ended red already.  
+Where: `tools/season-fill.mjs`
+
+**#333 Audit issue 526: the check of scores against a second source**  
+Before: The check of scores against a second source ends green also when that source answered nothing.  
+Now: Without answers it ends red. Only tennis has this check.  
+Where: `tools/season-check.mjs`
+
+**#334 Audit issue 527: the learning rows of the background run**  
+Before: When the background run can not save its learning rows, the run still ends green.  
+Now: When they can not be saved, the run ends red, and no numbers are stored whose matches were not. The others had this right already.  
+Where: `tools/shadow-run.js`
+
+**#335 Audit issue 528: the picks of the background run**  
+Before: When a phone's older picks were still waiting, the background run can wrongly say that nothing was saved.  
+Now: Only those of this run count when it says whether they were saved. Ice hockey and basketball count by the answer of the server; football works on the server itself.  
+Where: `tools/shadow-run.js`
+
+**#336 Audit issue 529: a background run that could choose no match**  
+Before: When the background run can choose no match at all, it ends green.  
+Now: It ends red. Basketball counts these as errors already; football works on the server itself.  
+Where: `tools/shadow-run.js`
+
+**#337 Audit issue 541: two pushes shortly after each other**  
+Before: Two pushes shortly after each other can end with the older version live. Only ice hockey is protected.  
+Now: One deploy at a time, so the older one never ends last. Ice hockey had this right already.  
+Where: `.github/workflows/deploy-tennis-worker.yml`
+
+**#338 Audit issue 542: the tests before a deploy**  
+Before: The deploy waits for 15 of the tests, not for all.  
+Now: Every test that needs no browser runs first; one that fails stops the deploy. Basketball had this right already.  
+Where: `.github/workflows/deploy-tennis-worker.yml`
+
+**#339 Audit issue 543: a key that you delete on GitHub**  
+Before: When you delete the PIN or the Cloudbet key on GitHub, the old one keeps working on the server. Only basketball and ice hockey also clear it.  
+Now: The Cloudbet key leaves the server at the next deploy too. A PIN given earlier stays on, so the engine is never open by accident, and the message now says so.  
+Where: `.github/workflows/deploy-tennis-worker.yml`
+
+**#340 Audit issue 548: jobs on GitHub that hang**  
+Before: Several GitHub jobs have no time limit; one that hangs runs for up to 6 hours.  
+Now: Every job and every question to a server has a time limit.  
+Where: `.github/workflows/deploy-tennis-worker.yml`

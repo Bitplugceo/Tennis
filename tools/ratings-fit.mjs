@@ -1,11 +1,11 @@
 /* Design: Looks for the numbers of the ratings (tools/ratings-core.mjs) that come nearest to the results. They are chosen on the matches before July 2025 only; what
    they are worth on the matches since is printed beside it, never used. Reads only. CF_TOKEN=... R2_BUCKET=... node tools/ratings-fit.mjs [--minutes=20] [--start='{"luck":0.2}'] */
 import { Worker, isMainThread, parentPort, workerData } from "worker_threads"; import { fileURLToPath } from "url"; import { openStore } from "./r2-store.mjs"; import { openSeasons } from "./season-store.mjs"; import { MARKETS, LATER_FROM, actual, DAY } from "./backtest-core.mjs"; import { RATING, prepare, through } from "./ratings-core.mjs"; import { table, chance } from "./tn-fast.mjs"; import { start } from "./backtest-core.mjs";
-const FROM = Date.UTC(2023, 3, 1) / 1000, low = (p) => -Math.log(Math.max(1e-9, p)), MIX = { 3: [{ fmt: "bo3-tb7", w: 1 }], 5: [{ fmt: "bo5-tb10", w: 1 }] };
+const FROM = Date.UTC(2023, 3, 1) / 1000, low = (p) => -Math.log(Math.max(1e-9, p));
 /* the loss of every market, before and since; matches the app would have had, both players with seven earlier ones */
 export function score(all, cfg) {
   const L = [0, 1].map(() => new Float64Array(8)), n = [0, 0];
-  through(all, cfg, (m, S) => { if (!m.app || m.t < FROM) return; const r = S.rate(m); if (r.nA < 7 || r.nB < 7) return; const b = m.t >= LATER_FROM ? 1 : 0, t = table(r.c, r.d, r.s, MIX[m.bo]), act = actual(m); n[b]++; MARKETS.forEach((k, i) => { const l = low(chance(t, k, act[i])); L[b][i] += l; L[b][7] += l; }); });
+  through(all, cfg, (m, S) => { if (!m.app || m.t < FROM) return; const r = S.rate(m); if (r.nA < 7 || r.nB < 7) return; const b = m.t >= LATER_FROM ? 1 : 0, t = table(r.c, r.d, r.s, S.mix(m)), act = actual(m); n[b]++; MARKETS.forEach((k, i) => { const l = low(chance(t, k, act[i])); L[b][i] += l; L[b][7] += l; }); });
   return { n, before: [...L[0]].map((x) => x / n[0]), since: [...L[1]].map((x) => x / n[1]) };
 }
 if (!isMainThread) { const S = await openSeasons(openStore()), all = prepare(S.all(), S.tours); parentPort.postMessage({ ready: all.length }); parentPort.on("message", (m) => parentPort.postMessage({ id: m.id, r: score(all, m.cfg) })); }

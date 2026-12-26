@@ -3,7 +3,7 @@
    players; whether the spread is as wide as in reality; and what every market loses when the level counts less or is taken as less certain. Reads only, totals only.
    CF_TOKEN=... R2_BUCKET=... node tools/ratings-look.mjs [--other='{"luck":0.2}'] */
 import { createRequire } from "module"; import { Worker, isMainThread, parentPort, workerData } from "worker_threads"; import { fileURLToPath } from "url"; import { openStore } from "./r2-store.mjs"; import { openSeasons } from "./season-store.mjs"; import { MARKETS, LATER_FROM, actual } from "./backtest-core.mjs"; import { RATING, prepare, through } from "./ratings-core.mjs"; import { table, chance, mean, AT } from "./tn-fast.mjs";
-const FROM = Date.UTC(2023, 3, 1) / 1000, MIX = { 3: [{ fmt: "bo3-tb7", w: 1 }], 5: [{ fmt: "bo5-tb10", w: 1 }] };
+const FROM = Date.UTC(2023, 3, 1) / 1000;
 const low = (p) => -Math.log(Math.max(1e-9, p));
 /* the ways to take the level: k = how much of the players' own level counts, u = whether its uncertainty counts, t = what a single day adds (variance) */
 export const WAYS = [[1, 0, 0], [0.85, 0, 0], [0.7, 0, 0], [0.5, 0, 0], [1, 1, 0], [1, 1, 0.03], [1, 1, 0.08], [0.85, 1, 0.03], [0.7, 1, 0.03], [0.7, 1, 0.08]];
@@ -15,7 +15,7 @@ export function look(all, cfg, part = 0, parts = 1) {
   const sums = {}, L = [0, 1].map(() => WAYS.map(() => new Float64Array(8))), n = [0, 0], out = [0, 0]; let i = 0;
   through(all, cfg, (m, S) => {
     if (!m.app || m.t < FROM) return; const q = S.before(m), r = S.rate(m); if (r.nA < 7 || r.nB < 7 || i++ % parts !== part) return;
-    const b = m.t >= LATER_FROM ? 1 : 0, act = actual(m), own = q.A.c + q.B.c, base = keep(q.c - own), mix = MIX[m.bo], y = act[0], m0 = mean(table(base, 0, r.s, mix), "tg"), m1 = mean(table(r.c, 0, r.s, mix), "tg"), T = table(r.c, r.d, r.s, mix), m2 = mean(T, "tg"), [z, len] = AT.tg; let v = 0, w = 0; for (let g = 0; g < len; g++) { v += T[z + g] * (g - m2) ** 2; w += T[z + g]; }
+    const b = m.t >= LATER_FROM ? 1 : 0, act = actual(m), own = q.A.c + q.B.c, base = keep(q.c - own), mix = S.mix(m), y = act[0], m0 = mean(table(base, 0, r.s, mix), "tg"), m1 = mean(table(r.c, 0, r.s, mix), "tg"), T = table(r.c, r.d, r.s, mix), m2 = mean(T, "tg"), [z, len] = AT.tg; let v = 0, w = 0; for (let g = 0; g < len; g++) { v += T[z + g] * (g - m2) ** 2; w += T[z + g]; }
     for (const k of ["all", m.gender === 2 ? "women" : "men", "best of " + m.bo]) { const s = ((sums[k] = sums[k] || [new Float64Array(11), new Float64Array(11)])[b]), p = m1 - m0, g = m2 - m1, e = y - m0; [1, p, g, p * p, p * g, g * g, e, p * e, g * e, (y - m2) ** 2, v / w].forEach((x, j) => { s[j] += x; }); }
     n[b]++; if (q.c !== r.c) out[b]++; WAYS.forEach(([k, u, t], j) => { const D = wide(k === 1 ? q.c : base + k * own, r.d, r.s, mix, Math.sqrt(u * q.cv + t)); MARKETS.forEach((name, h) => { const l = low(chance(D, name, act[h])); L[b][j][h] += l; L[b][j][7] += l; }); });
   });

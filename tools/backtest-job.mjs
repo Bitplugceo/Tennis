@@ -9,7 +9,10 @@ const r4 = (x) => Math.round(x * 1e4) / 1e4, day = (s) => new Date(s * 1000).toI
 export const ALL = [{ name: "player ratings", make: (x) => x.rate }, ...WAYS], names = ALL.map((w) => w.name);
 /* the results of matches of the same tour and day change places: the players stay, so the past no longer says anything about them */
 export function shuffled(rows, tours, seed = 11) {
-  let s = seed; const r = () => (s = (s * 16807) % 2147483647) / 2147483647, by = new Map(), out = rows.slice(); rows.forEach((x, i) => { const T = tours[x[2]] || [], k = T[0] + "|" + T[3] + "|" + x[5].length + "|" + x[7] + "|" + Math.floor(x[1] / (7 * DAY)); if (!by.has(k)) by.set(k, []); by.get(k).push(i); });
+  let s = seed; const r = () => (s = (s * 16807) % 2147483647) / 2147483647, by = new Map(), out = rows.slice(); rows.forEach((x, i) => { const T = tours[x[2]] || [], k = T[0] + "|" + T[1] + "|" + T[2] + "|" + T[3] + "|" + x[5].length + "|" + x[7] + "|" + Math.floor(x[1] / DAY); if (!by.has(k)) by.set(k, []); by.get(k).push(i); });
+  /* a match alone on its tour and day changes with the others that are left over: the same kind of event, ground and week */
+  /* LOCKED NOTE #325: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  for (const [k, l] of [...by]) if (l.length === 1) { by.delete(k); const x = rows[l[0]], T = tours[x[2]] || [], q = "week|" + T[0] + "|" + T[2] + "|" + T[3] + "|" + x[5].length + "|" + x[7] + "|" + Math.floor(x[1] / (7 * DAY)); if (!by.has(q)) by.set(q, []); by.get(q).push(l[0]); }
   for (const l of by.values()) for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)), a = out[l[i]], b = out[l[j]], put = (x, y) => [x[0], x[1], x[2], x[3], x[4], y[5], y[6], x[7]]; [out[l[i]], out[l[j]]] = [put(a, b), put(b, a)]; } return out;
 }
 export function work(rows, tours, part, parts) { const rates = new Map(); through(prepare(rows, tours), RATING, (m, S) => { if (m.app) rates.set(m.id, S.rate(m)); }); return replay(rows, tours, ALL, part, parts, { rates, from: Date.UTC(2023, 3, 1) / 1000 }); }

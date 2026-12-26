@@ -8,7 +8,7 @@ export const GROUPS = { all: () => true, men: (m) => m.gender !== 2, women: (m) 
 /* the losses of every market for one version: [match index, market 1, ...]; core: that version's tools/ratings-core.mjs */
 export function losses(rows, tours, core, part = 0, parts = 1) {
   const all = core.prepare(rows, tours), at = new Map(all.map((m, i) => [m, i])), out = []; let n = 0;
-  core.through(all, core.RATING, (m, S) => { if (!m.app || m.t < FROM) return; const i = n++; if (i % parts !== part) return; const r = S.rate(m); if (r.nA < 7 || r.nB < 7) return; const t = table(r.c, r.d, r.s, MIX[m.bo]), a = actual(m); out.push(at.get(m), ...MARKETS.map((k, h) => -Math.log(Math.max(1e-9, chance(t, k, a[h]))))); });
+  core.through(all, core.RATING, (m, S) => { if (!m.app || m.t < FROM) return; const i = n++; if (i % parts !== part) return; const r = S.rate(m); if (r.nA < 7 || r.nB < 7) return; const t = table(r.c, r.d, r.s, S.mix ? S.mix(m) : MIX[m.bo]), a = actual(m); out.push(at.get(m), ...MARKETS.map((k, h) => -Math.log(Math.max(1e-9, chance(t, k, a[h]))))); });
   return out;
 }
 /* { group: { "before"|"since": [[gain, how sure], ... one for each market, then all together], n } } */
