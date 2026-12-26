@@ -38,10 +38,15 @@ function format(name, bo, C, matchTiebreak) {
 }
 
 /* tau, n0 and h2hK may come from the backtest, inside these bounds */
-function par(X, k) { const b = { tau: [0.05, 1], n0: [0, 20], h2hK: [1, 50] }[k], v = X.params ? Number(X.params[k]) : NaN; return b && Number.isFinite(v) && v >= b[0] && v <= b[1] ? v : CFG[k]; }
+/* LOCKED NOTE #658: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+function par(X, k) { const b = { tau: [0.05, 1], n0: [0.5, 20], h2hK: [1, 50] }[k], v = X.params ? Number(X.params[k]) : NaN; return b && Number.isFinite(v) && v >= b[0] && v <= b[1] ? v : CFG[k]; }
 
+/* a match with real numbers of games; an empty number is no 0 */
+/* LOCKED NOTE #659: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+const played = (m) => !!m && [m.gW, m.gL].every((v) => v !== null && v !== "" && typeof v !== "boolean" && Number.isFinite(Number(v)) && Number(v) >= 0);
 function share(X, hist, win, wf) {
-  const g = (hist || []).filter((m) => m && Number.isFinite(Number(m.gW)) && Number.isFinite(Number(m.gL))).slice(0, win); let w = 0, l = 0;
+  /* LOCKED NOTE #660: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const g = (hist || []).slice(0, win).filter(played); let w = 0, l = 0;
   g.forEach((m) => { const k = wf ? wf(m) : 1; if (Number.isFinite(k)) { w += k * Number(m.gW); l += k * Number(m.gL); } });
   const n0 = par(X, "n0"), s = (w + n0 * 6) / (w + l + n0 * 12);
   return { s, n: g.length, games: w + l, v: 1 / ((w + l + n0 * 12) * s * (1 - s)) };
@@ -57,7 +62,7 @@ function strength(X, win, cal, wf) {
   }
   let h2hTerm = 0, h2hN = 0;
   if (Array.isArray(X.h2h) && X.h2h.length) {
-    const res = X.h2h.filter((m) => m && Number.isFinite(Number(m.gW)) && Number.isFinite(Number(m.gL))).map((m) => Math.log((Number(m.gW) + 0.5) / (Number(m.gL) + 0.5)) - x);
+    const res = X.h2h.filter(played).map((m) => Math.log((Number(m.gW) + 0.5) / (Number(m.gL) + 0.5)) - x);
     h2hN = res.length; h2hTerm = res.reduce((s, y) => s + y, 0) / (res.length + par(X, "h2hK")); x += h2hTerm;
   }
   const c = cal && Number.isFinite(cal.c) ? cal.c : 1.2, d = Eng.gapForShareLogit(c, x), seD = seX / Math.max(0.2, Eng.shareSlope(c, d));
@@ -109,8 +114,9 @@ function eloModel(X, cal, sigR, fmt) {
 }
 function gapForWin(cal, p, sigR, fmt) {
   if (!(p > 0.01 && p < 0.99)) return null;
-  let lo = -4, hi = 4; for (let i = 0; i < 22; i++) { const mid = (lo + hi) / 2; if (Eng.matchWinFromGap(cal.c, mid, sigR, fmt) < p) lo = mid; else hi = mid; }
-  return (lo + hi) / 2;
+  const find = (end) => { let lo = -end, hi = end; for (let i = 0; i < 22; i++) { const mid = (lo + hi) / 2; if (Eng.matchWinFromGap(cal.c, mid, sigR, fmt) < p) lo = mid; else hi = mid; } return (lo + hi) / 2; };
+  /* LOCKED NOTE #682: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const d = find(4); return 4 - Math.abs(d) < 1e-5 ? find(8) : d; /* at the very end the answer lies further out */
 }
 function surfaceElo(X, cal, sigR, fmt) {
   const E = X.elo, S = X.eloS, g = X.serve && X.serve.ground;
@@ -196,18 +202,21 @@ function rate(r) { const c = level(r.c), d = Eng.gapForShareLogit(c, r.x); retur
 const r4 = (x) => Math.round(x * 1e4) / 1e4, r5 = (x) => Math.round(x * 1e5) / 1e5;
 /* a player as a short list, and back */
 const packPlayer = (x) => [r4(x.m), r5(x.v), Math.round(x.at), x.n, r4(x.c), r5(x.cv), ...x.s.map(r4), ...x.sv.map(r5), ...x.sat.map(Math.round)];
-function openPlayer(l) { return Array.isArray(l) && l.length === 18 && l.every((v) => Number.isFinite(Number(v))) ? { m: l[0], v: l[1], at: l[2], n: l[3], c: l[4], cv: l[5], s: l.slice(6, 10), sv: l.slice(10, 14), sat: l.slice(14, 18) } : null; }
+/* LOCKED NOTE #657: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+function openPlayer(l) { return Array.isArray(l) && l.length === 18 && l.every((v) => typeof v === "number" && Number.isFinite(v)) && [l[1], l[5]].concat(l.slice(10, 14)).every((v) => v >= 0) /* how unsure a number is, is never below 0 */ ? { m: l[0], v: l[1], at: l[2], n: l[3], c: l[4], cv: l[5], s: l.slice(6, 10), sv: l.slice(10, 14), sat: l.slice(14, 18) } : null; }
 const baseKeys = (gender, cat, k, indoor) => [gender + "|" + cat + "|" + k + (indoor ? 8 : 0), gender + "|" + cat + "|" + k + 0, gender + "|" + k];
 /* X.form: { at (ms), id, base: { key: level }, A, B: the lists of both players } as the server sends it, X.C: the category numbers of the match (cat, gender) */
 function rated(X, C) {
   /* LOCKED NOTE #355: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-  const F = X.form; if (!F || !F.base || !C || (C.gender !== "men" && C.gender !== "women")) return null; /* the levels are kept for men and women apart: without that there is no rating */ const now = X.now || Date.now(); if (F.id !== RATING_ID || !(now - Number(F.at) < RATED.maxAgeDays * 864e5)) return null;
+  /* LOCKED NOTE #661: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const F = X.form; if (!F || !F.base || !C || (C.gender !== "men" && C.gender !== "women")) return null; /* the levels are kept for men and women apart: without that there is no rating */ const now = X.now || Date.now(); if (F.id !== RATING_ID || !(now - Number(F.at) < RATED.maxAgeDays * 864e5 && Number(F.at) - now < 36e5 /* not from tomorrow */)) return null;
   const A = openPlayer(F.A), B = openPlayer(F.B); if (!A || !B || A.n < RATED.minN || B.n < RATED.minN) return null;
   const g = X.serve && X.serve.ground, text = g ? g.g || g.main || "" : "", k = groundKind(surfaceKey(text)), sex = C.gender === "women" ? 2 : 1, base = baseKeys(sex, C.cat, k, /indoor/i.test(text)).map((q) => F.base[q]).find((v) => Number.isFinite(v)); if (base === undefined) return null;
   return rate(meet(A, B, base, k, (X.fixture && Number(X.fixture.start) > 0 ? Number(X.fixture.start) : now) / 1000, null, sex === 2));
 }
 
-/* the version of the formula: any change of a setting or a rule gives another id */
+/* LOCKED NOTE #662: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+/* the version of the formula: any change of a setting gives another id. A change of a rule in the code gives none by itself: then MARK goes up by one */
 /* 1: the last ten matches; 2: 23 Dec 2026, the player ratings */
 const MARK = "3", ID = (function () { let h = 2166136261, i; const s = JSON.stringify([MARK, CFG, RATING, RATED, LEVEL]); for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return MARK + "." + (h >>> 0).toString(36); })();
 /* Design: The honest win chance (tools/honest-core.mjs on the server). H: the state of its test and the trust learnt from finished games. While it is still

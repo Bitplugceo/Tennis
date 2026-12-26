@@ -25,7 +25,7 @@ Since 26 December 2026 there is a sixth: **football** (soccer), `Bitplugceo/TheB
 
 ## Rule 2: what is fixed stays fixed
 
-- `LOCKED-NOTES.md` lists what was fixed for good. Do not review, reopen or change it. The code carries `LOCKED NOTE #N` at the place.
+- `LOCKED-NOTES.md` lists what was fixed for good. Do not review, reopen or change it. The code carries `LOCKED NOTE #N` at the place; a few old notes, and notes about workflows, documents or words, have no mark, and the note itself names their file.
 - Every new fix gets its own note in **each** engine. The numbers are each engine's own and have no gaps: add it to `tools/locked-notes.json`, then run `node tools/locked-notes.mjs --write`.
 - Blocks marked `LOCKED INPUT` are changed only when the owner asks for that change in their own words.
 

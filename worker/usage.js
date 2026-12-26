@@ -21,7 +21,8 @@ export async function usageRoute(env, json, fetchImpl) {
   const cache = typeof caches !== "undefined" && caches.default ? caches.default : null;
   const key = new Request("https://usage.cache/v1");
   /* LOCKED NOTE #542: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-  if (cache) { try { const hit = await cache.match(key); if (hit) { const h = await hit.json(); if (h.day === new Date().toISOString().slice(0, 10)) return json(Object.assign(h, { cached: true })); } } /* the count of yesterday is not the count of today */ catch (_e) {} }
+  /* LOCKED NOTE #714: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (cache) { try { const hit = await cache.match(key); if (hit) { const h = await hit.json(); if (h && h.ok === true && Number(h.used) >= 0 && h.day === new Date().toISOString().slice(0, 10)) return json(Object.assign(h, { cached: true })); } } /* the count of yesterday is not the count of today */ catch (_e) {} }
   let out; try { out = await readUsage(env, fetchImpl); } catch (e) { out = { ok: false, error: String(e && e.message || e).slice(0, 120) }; }
   if (cache && out.ok) { try { await cache.put(key, new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json", "Cache-Control": "max-age=" + USAGE_CACHE_S } })); } catch (_e) {} }
   return json(out, out.ok ? 200 : 503);
@@ -32,7 +33,7 @@ export const BACKGROUND_CAP = 90000;
 export async function backgroundAllowed(env, fetchImpl) {
   const cache = typeof caches !== "undefined" && caches.default ? caches.default : null, key = new Request("https://usage.cache/v1");
   let u = null;
-  if (cache) { try { const hit = await cache.match(key); if (hit) u = await hit.json(); if (u && u.day !== new Date().toISOString().slice(0, 10)) u = null; } catch (_e) {} }
+  if (cache) { try { const hit = await cache.match(key); if (hit) u = await hit.json(); if (!(u && u.ok === true && Number(u.used) >= 0 && u.day === new Date().toISOString().slice(0, 10))) u = null; } catch (_e) {} }
   if (!u) {
     try { u = await readUsage(env, fetchImpl); } catch (_e) { u = null; }
     if (cache && u && u.ok) { try { await cache.put(key, new Response(JSON.stringify(u), { headers: { "Content-Type": "application/json", "Cache-Control": "max-age=" + USAGE_CACHE_S } })); } catch (_e) {} }

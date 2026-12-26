@@ -1,4 +1,89 @@
 /* Checks for the fixes made from the owner's list of 2,475 issues ("Audit issue N" in LOCKED-NOTES.md). Made-up data only, nothing is sent anywhere. */
+/* LOCKED NOTE #715 (LOCKED #715): issue 1048, the reason of a ready prediction. */
+/* LOCKED NOTE #714 (LOCKED #714): issue 1045, the stored count of server requests. */
+/* LOCKED NOTE #713 (LOCKED #713): issue 1039, a list of the store that breaks off. */
+/* LOCKED NOTE #712 (LOCKED #712): issue 1033, a notice when every phone has it switched off. */
+/* LOCKED NOTE #711 (LOCKED #711): issue 1031, the gain of a learnt edge. */
+/* LOCKED NOTE #710 (LOCKED #710): issue 1029, a stored list of matches with a broken time. */
+/* LOCKED NOTE #709 (LOCKED #709): issue 1028, new ratings that come in while a match is asked for. */
+/* LOCKED NOTE #708 (LOCKED #708): issue 1025, two passes of the server at the same moment. */
+/* LOCKED NOTE #707 (LOCKED #707): issue 1022, picks from the time when prices were kept. */
+/* LOCKED NOTE #706 (LOCKED #706): issue 1017, a word in the place of a grade. */
+/* LOCKED NOTE #705 (LOCKED #705): issue 1016, a pick whose chance is no chance. */
+/* LOCKED NOTE #704 (LOCKED #704): issue 1015, a change of the bend from the past matches. */
+/* LOCKED NOTE #703 (LOCKED #703): issue 1014, the learning page when the past matches can not be read. */
+/* LOCKED NOTE #702 (LOCKED #702): issue 1013, the league window opens at the league that is chosen. */
+/* LOCKED NOTE #701 (LOCKED #701): issue 1012, the same match twice in one answer. */
+/* LOCKED NOTE #700 (LOCKED #700): issue 1011, how many matches the server names for one category. */
+/* LOCKED NOTE #699 (LOCKED #699): issue 1009, lean picks in the numbers of the tracker. */
+/* LOCKED NOTE #698 (LOCKED #698): issue 1003, the check after saving. */
+/* LOCKED NOTE #697 (LOCKED #697): issue 1000, how many picks could not be sent. */
+/* LOCKED NOTE #696 (LOCKED #696): issue 999, a start time that is stored as a word. */
+/* LOCKED NOTE #695 (LOCKED #695): issue 998, the list of results when several bets wait for the same match. */
+/* LOCKED NOTE #694 (LOCKED #694): issue 996, the chance of a push on a whole line that moved. */
+/* LOCKED NOTE #693 (LOCKED #693): issue 984, the look at the market names when a match gave no answer. */
+/* LOCKED NOTE #692 (LOCKED #692): issue 983, a first set whose games do not fit the count of sets. */
+/* LOCKED NOTE #691 (LOCKED #691): issue 982, the note about the DQ badge. */
+/* LOCKED NOTE #690 (LOCKED #690): issue 973, the share of match tiebreaks of a group. */
+/* LOCKED NOTE #689 (LOCKED #689): issue 971, the example in the empty boxes. */
+/* LOCKED NOTE #688 (LOCKED #688): issue 969, the order of the line boxes with the keyboard. */
+/* LOCKED NOTE #687 (LOCKED #687): issue 968, the boxes of player A and player B. */
+/* LOCKED NOTE #686 (LOCKED #686): issue 967, the alarm button at the top when there is no alarm. */
+/* LOCKED NOTE #685 (LOCKED #685): issue 962, the note about the size of what is sent in. */
+/* LOCKED NOTE #684 (LOCKED #684): issue 961, a very small difference on the learning page. */
+/* LOCKED NOTE #683 (LOCKED #683): issue 960, two notes about files that can not be read. */
+/* LOCKED NOTE #682 (LOCKED #682): issue 877, a match between very unequal players. */
+/* LOCKED NOTE #681 (LOCKED #681): issue 874, grading a bet with a market, side or sets that do not exist. */
+/* LOCKED NOTE #680 (LOCKED #680): issue 873, the fair line of a handicap in the report of the engine. */
+/* LOCKED NOTE #679 (LOCKED #679): issue 871, a double tap on the alarm button. */
+/* LOCKED NOTE #678 (LOCKED #678): issue 870, an edge that is stored as a word. */
+/* LOCKED NOTE #677 (LOCKED #677): issue 869, a pick without a start in the copied text. */
+/* LOCKED NOTE #676 (LOCKED #676): issue 867, a result by hand for a pick whose line moved. */
+/* LOCKED NOTE #675 (LOCKED #675): issue 866, a final result typed in by hand that can not be. */
+/* LOCKED NOTE #674 (LOCKED #674): issue 862, words like "token" in the list of messages. */
+/* LOCKED NOTE #673 (LOCKED #673): issue 859, a live score in another form. */
+/* LOCKED NOTE #672 (LOCKED #672): issue 857, a result for a bet that can not be read. */
+/* LOCKED NOTE #671 (LOCKED #671): issue 856, a row from the server that is no pick of today. */
+/* LOCKED NOTE #670 (LOCKED #670): issue 853, the count of sets of a match. */
+/* LOCKED NOTE #669 (LOCKED #669): issue 851, a pick that comes back after another one had taken its place. */
+/* LOCKED NOTE #668 (LOCKED #668): issue 850, a NO PLAY pick that goes away before the server heard of it. */
+/* LOCKED NOTE #667 (LOCKED #667): issue 847, a ready prediction that could not be asked for. */
+/* LOCKED NOTE #666 (LOCKED #666): issue 845, many deletions while there is no network. */
+/* LOCKED NOTE #665 (LOCKED #665): issue 844, the list of picks on the phone when it can not be read. */
+/* LOCKED NOTE #664 (LOCKED #664): issue 843, the same pick twice after two stores were put together. */
+/* LOCKED NOTE #663 (LOCKED #663): issue 841, two copies of a pick, one of them settled as a lean. */
+/* LOCKED NOTE #662 (LOCKED #662): issue 834, the remark about the number of the formula. */
+/* LOCKED NOTE #661 (LOCKED #661): issue 833, ratings with a time from tomorrow. */
+/* LOCKED NOTE #660 (LOCKED #660): issue 832, the last matches when one of them has no numbers. */
+/* LOCKED NOTE #659 (LOCKED #659): issue 831, a match with an empty number of games. */
+/* LOCKED NOTE #658 (LOCKED #658): issue 829, a setting of the ratings that divides by nothing. */
+/* LOCKED NOTE #657 (LOCKED #657): issue 828, stored numbers of a player that are words or below 0. */
+/* LOCKED NOTE #656 (LOCKED #656): issue 756, which button is chosen, for one who does not see the colour. */
+/* LOCKED NOTE #655 (LOCKED #655): issue 755, colours and sizes that were hard to read (issues 755, 964, 965, 987, 989 to 993). */
+/* LOCKED NOTE #654 (LOCKED #654): issue 754, a pick without a time. */
+/* LOCKED NOTE #653 (LOCKED #653): issue 751, one match that can not be read in the ready list. */
+/* LOCKED NOTE #652 (LOCKED #652): issue 750, a pick on the winner alone in Auto Parlay. */
+/* LOCKED NOTE #651 (LOCKED #651): issue 749, the oldest rows go first when the phone is full. */
+/* LOCKED NOTE #650 (LOCKED #650): issue 748, the league window and the keyboard. */
+/* LOCKED NOTE #649 (LOCKED #649): issue 747, a part of the learning page that did nothing. */
+/* LOCKED NOTE #648 (LOCKED #648): issue 745, a corrected chance of a settled pick. */
+/* LOCKED NOTE #647 (LOCKED #647): issue 741, a weight that grows without end. */
+/* LOCKED NOTE #646 (LOCKED #646): issue 738, an order with a name that is not in its list. */
+/* LOCKED NOTE #645 (LOCKED #645): issue 721, the old reports about the lines and the engine (issues 721 to 735). */
+/* LOCKED NOTE #644 (LOCKED #644): issue 720, a new shared file that nobody names. */
+/* LOCKED NOTE #643 (LOCKED #643): issue 719, the rule about the marks in the code. */
+/* LOCKED NOTE #642 (LOCKED #642): issue 718, the old audit report. */
+/* LOCKED NOTE #641 (LOCKED #641): issue 717, the paper about the free room at Cloudflare. */
+/* LOCKED NOTE #640 (LOCKED #640): issue 716, the name of a way of counting in a note. */
+/* LOCKED NOTE #639 (LOCKED #639): issue 715, the file named in a note. */
+/* LOCKED NOTE #638 (LOCKED #638): issue 714, notes that only told the fault. */
+/* LOCKED NOTE #637 (LOCKED #637): issue 713, notes that broke off in a sentence. */
+/* LOCKED NOTE #636 (LOCKED #636): issue 712, the note about a test without Playwright. */
+/* LOCKED NOTE #635 (LOCKED #635): issue 711, the note about a run in which every game broke. */
+/* LOCKED NOTE #634 (LOCKED #634): issue 710, old words in the notes: four engines. */
+/* LOCKED NOTE #633 (LOCKED #633): issue 658, ratings that come in as nothing or as a list. */
+/* LOCKED NOTE #632 (LOCKED #632): issue 654, a ready prediction that is not whole. */
+/* LOCKED NOTE #631 (LOCKED #631): issue 651, the list of stored matches that a job sends in. */
 /* LOCKED NOTE #630 (LOCKED #630): issue 606, the start of the next hour when the files could not be fetched. */
 /* LOCKED NOTE #629 (LOCKED #629): issue 605, the check of the locked blocks on other branches. */
 /* LOCKED NOTE #628 (LOCKED #628): issue 604, 0 or a word as the number of games of a background run. */
@@ -822,7 +907,7 @@ if (there("worker/engine-lock.js")) { const { createEngineLock } = await import(
 { const f = there("worker/usage.js") ? file("worker/usage.js").replace(/export /g, "") : [file("new-worker.js")].map((w) => w.slice(w.indexOf("async function ihReadUsage("), w.indexOf("\nasync function ihUsageRoute("))).join(""), R = new Function("USAGE_CACHE_S", "FREE_DAILY", "IH_FREE_DAILY", f.replace(/^const (USAGE_CACHE_S|FREE_DAILY)[^\n]*$/gm, "") + "\nreturn " + (there("worker/usage.js") ? "readUsage" : "ihReadUsage") + ";")(300, 1e5, 1e5);
   const ask = (accounts, errors) => R({ CF_USAGE_TOKEN: "t", CF_USAGE_ACCOUNT: "a" }, async () => ({ status: 200, json: async () => ({ errors, data: { viewer: { accounts } } }) })), row = (n) => ({ sum: { requests: n }, dimensions: {} });
   same("an answer that is no count is told, a real one is counted", [(await ask([{ workersInvocationsAdaptive: [row(3), row(4)] }], null)).used, (await ask([{ workersInvocationsAdaptive: [] }])).used, (await ask([{}])).ok, (await ask([{ workersInvocationsAdaptive: [row(-1)] }])).ok, (await ask([{ workersInvocationsAdaptive: [row(3)] }], [{}])).ok], [7, 0, false, false, false]);
-  const src = there("worker/usage.js") ? file("worker/usage.js") : file("new-worker.js"); ok("the count of yesterday is not shown for today", /if \(h\.day === new Date\(\)\.toISOString\(\)\.slice\(0, 10\)\) return/.test(src)); }
+  const src = there("worker/usage.js") ? file("worker/usage.js") : file("new-worker.js"); ok("the count of yesterday is not shown for today", /if \(h && h\.ok === true && Number\(h\.used\) >= 0 && h\.day === new Date\(\)\.toISOString\(\)\.slice\(0, 10\)\) return/.test(src)); }
 { const L = await import("../tools/lock-inputs.mjs"), os = await import("node:os"), pathMod = await import("node:path"); ok("no lock note of today is unread", L.lockedFiles().every((f) => L.unread(f) === 0)); const name = "tests/.lock-try.js", full = new URL("../" + name, import.meta.url); void os; void pathMod;
   fs.writeFileSync(full, "x();\n/* LOCKED " + "INPUT made-up: words */\nfunction madeUp() {}\n"); try { ok("a lock note that can not be read is seen", L.unread(name) > 0); } finally { fs.unlinkSync(full); } }
 ok("keys and rented files never go into the repository", ["node_modules/", ".wrangler/", ".dev.vars*"].every((x) => file(".gitignore").split("\n").includes(x)));
@@ -892,4 +977,31 @@ if (there("tools/locked-notes.mjs")) { const N = await import("../tools/locked-n
 { const L = await import("../tools/lines-core.mjs"), mk = (id, specifier) => ({ id, specifier, outcomes: [{ id: "4", odds: "1.9", isActive: 1 }, { id: "5", odds: "1.9", isActive: 1 }], status: 0 }); same("a market of a set needs its set", Object.keys(L.sportyMarkets([mk("204", "total=9.5"), mk("204", "setnr=0|total=9.5"), mk("204", "setnr=1|total=9.5"), mk("189", "setnr=1|total=22.5")])).sort(), ["189", "204.1"]);
   const J = (p) => L.packScores({ doc: [{ data: { sport: { realcategories: [{ name: "ATP", tournaments: [{ name: "X", matches: [{ _id: 1, _dt: { uts: 1 }, teams: { home: { name: "A" }, away: { name: "B" } }, periods: p, result: { home: 2, away: 0 }, status: { _id: 100 } }] }] }] } } }] }, "2026-01-01", 1).g[0]; same("periods after a gap are kept with their number", [J({ p2: { home: 6, away: 4 } }).px, J({ p1: { home: 6, away: 4 } }).p], [{ 2: [6, 4] }, [[6, 4]]]); }
 { const W = await import("../worker/sporty.js"), s = (marketId, specifier) => ({ eventId: "sr:match:1", marketId, outcomeId: "12", specifier }); same("a double market in another way of writing is refused", [W.cleanSelections([s("189", "total=22.5"), s("0189", "total=22.50")]).error, !!W.cleanSelections([s("189", "total=22.5"), s("189", "total=23.5")]).selections], ["selection_1_duplicate_market", true]); const E = await import("../worker/edge-learn.js"), now = Date.now(); same("a stored edge that can not have been learnt is not used", E.tuneEdge([], { v: 9, prev: 0.05, changedAt: now - 5 }, now).state.v, E.EDGE_RULES.start); }
+
+/* batch 15 */
+{ const f = ["tools/sync-formula.mjs", "tools/build.js", "tools/sync-inline-engine.js"].find(there); if (f) { const t = file(f), named = fs.readdirSync(new URL("../shared/", import.meta.url)).filter((n) => n.endsWith(".js")); ok("every shared file is named in " + f, named.every((n) => t.includes('"' + n + '"') || t.includes("shared/" + n))); ok("and one that is not stops the step", /not copied into index\.html/.test(t)); } }
+{ const f = there("worker/usage.js") ? "worker/usage.js" : "new-worker.js", t = file(f), i = t.indexOf("if (h && h.ok === true"), c = t.slice(i, t.indexOf(") return", i)), day = new Date().toISOString().slice(0, 10), real = new Function("h", "return !!(" + c.slice(4) + ");"); same("only a real count of today is used", [{ ok: true, used: 5, day }, { ok: false, used: 5, day }, { ok: true, day }, { ok: true, used: -1, day }, { ok: true, used: 5, day: "2020-01-01" }, null].map(real), [true, false, false, false, false, false]); }
+{ const f = there("worker/push.js") ? "worker/push.js" : "new-worker.js", t = file(f), i = t.indexOf("if (!res.length) return { sent: 0"); ok("nothing is written down when nobody is asked", i > 0 && i < t.indexOf("const gone = (s) => codes.get(s.endpoint) === 404", i) && t.indexOf("const gone = (s) => codes.get(s.endpoint) === 404", i) - i < 260); }
+if (has("lock-rank-v1")) { const line = html.split("\n").find((x) => x.includes("a word is not a grade")), g = new Function("var GR = { A: 3, B: 2, C: 1 };" + line + "\nreturn gradeRank;")(); same("a word is no grade", ["A", "b", "C+", "B-", "avoid", "blocked", "D", "", null].map(g), [3, 2, 1, 2, 0, 0, 0, 0, 0]); }
+if (/raidTap/.test(html)) ok("one tap on the alarm waits for the second", /clearTimeout\(raidTap\);\s*raidTap = setTimeout\(\(\) => triggerTrackerMilitaryRaid\(\), 300\)/.test(html));
+if (/LeagueModal"/.test(html) && there("shared/line-watch.js")) { ok("the league window gives the keyboard back", /if \(back && back\.focus\) back\.focus\(\{ preventScroll: true \}\);/.test(html)); ok("its state is told", /setAttribute\("aria-pressed", b\.className === "on"/.test(html) && /id="apStatus" role="status"/.test(html));
+  const L = (c) => { const r = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * r[0] + 0.7152 * r[1] + 0.0722 * r[2]; }, C = (a, b) => { const x = L(a), y = L(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }, muted = /--muted: (#[0-9a-f]{6});/.exec(html)[1], green = /\.apTool\.pri\{background:(#[0-9a-f]{6})/.exec(html)[1]; ok("grey words and green buttons can be read", C(muted, "#ffffff") >= 4.5 && C(green, "#ffffff") >= 4.5);
+  if (/function isFullPlay/.test(html) && !/isFiniteVal\(p\.pSide\) && Number\(p\.pSide\) > 0/.test(html)) ok("a winner alone is never played", /=== "winner"\) return false; \/\* a winner alone is never played here \*\//.test(html)); }
+{ const { createRequire } = await import("node:module"), req = createRequire(import.meta.url), G = req("../engine/tn-engine.js"), F = req("../shared/tn-formula.js"), boom = (f) => { try { return f(); } catch (_e) { return "fault"; } };
+  same("a bet that does not exist is not graded", [boom(() => G.gradeMarket("tg", "A", 20.5, [[6, 4], [6, 4]])), boom(() => G.gradeMarket("none", "OVER", 20.5, [[6, 4]])), boom(() => G.gradeMarket("tg", "OVER", null, [[6, 4]])), boom(() => G.gradeMarket("tg", "OVER", 20.5, []))], ["fault", "fault", "fault", "fault"]);
+  ok("a real one is", boom(() => G.gradeMarket("tg", "UNDER", 20.5, [[6, 4], [6, 4]])) !== "fault");
+  ok("the last matches stay the last matches", /const g = \(hist \|\| \[\]\)\.slice\(0, win\)\.filter\(played\);/.test(file("shared/tn-formula.js"))); const pl = /const played = [^\n]*/.exec(file("shared/tn-formula.js"))[0], played = new Function(pl + "\nreturn played;")(); same("an empty number of games is no 0", [{ gW: 6, gL: 4 }, { gW: "", gL: 4 }, { gW: null, gL: 4 }, { gW: 0, gL: 12 }, { gW: -1, gL: 2 }, null].map(played), [true, false, false, true, false, false]);
+  const op = part("shared/tn-formula.js", ["openPlayer"]).openPlayer, l = Array.from({ length: 18 }, () => 1); ok("stored numbers of a player", !!op(l)); const put = (i, v) => { const x = l.slice(); x[i] = v; return !!op(x); }; same("words and numbers below 0 are refused", [put(1, -1), put(10, -0.1), put(3, "1"), put(3, -1)], [false, false, false, true]); ok("the formula is there", !!F); }
+{ const C = use(["tnGamesCan"]).tnGamesCan, can = (a, b, bo = 3) => C(a, b, bo); same("totals that a match can end with", [can(12, 0), can(12, 8), can(14, 12), can(13, 12), can(11, 13), can(24, 22), can(18, 0, 5)], [true, true, true, true, true, true, true]); same("and totals that it can not", [can(12, 11 + 9), can(5, 5), can(12, 0, 5), can(30, 0), can(13, 1)], [false, false, false, false, false]); }
+{ const B = await import("../worker/backend.js"), now = Date.now(); same("a list with a broken time is read anew", [B.snapshotDue({ pageAt: { 1: "x" }, nPages: 1 }, now), B.snapshotDue({ pageAt: { 1: null }, nPages: 1 }, now)], [true, true]);
+  const src = file("worker/backend.js"), files = new Map(), k0 = (k) => String(k), env = { BRAIN_BUCKET: { get: async (k) => { const f = files.get(k0(k)); return f ? { etag: f.e, text: async () => f.t } : null; }, put: async (k, t, o) => { const f = files.get(k0(k)), c = o && o.onlyIf; if (c && (c.etagDoesNotMatch === "*" ? f : !f || c.etagMatches !== f.e)) return null; files.set(k0(k), { t: String(t), e: String(Math.random()) }); return {}; }, delete: async (k) => { files.delete(k0(k)); }, list: async () => ({ objects: [], truncated: false }) } };
+  ok("one pass at a time", /const CLAIM = "cron-claim\.json"/.test(src)); const r = await B.cronPass(env, {}, null).catch((e) => ({ err: String(e) })); ok("the first pass runs", !(r && r.error === "already_running")); const claim = [...files.keys()].find((k) => /cron-claim/.test(k)); ok("and gives its place back", !!claim && JSON.parse(files.get(claim).t).at === 0);
+  files.set(claim, { t: JSON.stringify({ at: Date.now(), id: "other" }), e: "9" }); same("the second one leaves", (await B.cronPass(env, {}, null)).error, "already_running"); files.set(claim, { t: JSON.stringify({ at: Date.now() - 36e5, id: "other" }), e: "9" }); const again = await B.cronPass(env, {}, null).catch(() => ({})); ok("a pass that broke off long ago holds nobody up", !(again && again.error === "already_running"));
+  ok("the prices go out of old rows", /PURGE_VERSION = "2026-12-26-no-prices"/.test(src) && /p: dropPrices\(r\.p\)/.test(src)); }
+{ const E = await import("../worker/edge-learn.js"), rows = Array.from({ length: 40 }, (_, i) => ({ lg: "L", mk: "tg", id: "m" + i, t: 1e12 + i * 36e5, diff: 0.05, play: true, win: i % 3 !== 0 })), g = E.pairedGain(rows, 0.03, 0.06); ok("the gain is not rounded", !Number.isFinite(g.mean) || String(g.mean).length > 6 || Number.isInteger(g.mean)); }
+{ const S = await import("../worker/store.js"), k = []; let n = 0; const env = { BRAIN_BUCKET: { get: async () => null, put: async () => ({}), list: async () => { n++; if (n > 5) throw new Error("no end"); return { objects: [{ key: "x/a" }], truncated: true }; } } }; await S.list(env, "a/").then(() => k.push("list"), (e) => k.push(/broken_off/.test(e.message))); same("a list that breaks off is no list", k, [true]); }
+{ const t = html.split("\n").find((x) => /raidTap = setTimeout/.test(x)); ok("a double tap starts no raid", !!t && !/id="trackerMilitaryRaidBtn"[\s\S]{0,260}onclick="trigger/.test(html)); const m = [...html.matchAll(/<input id="([ab][GSX]\w+)"[^>]*aria-label="([^"]*)"/g)], n = m.map((x) => x[2]); ok("every box has its own name", m.length >= 12 && new Set(n).size === n.length && n.every((x) => /^Player [AB] /.test(x)), n);
+  const v = (id) => new RegExp('id="' + id + '" placeholder="([^"]*)"').exec(html)[1].split(",").map(Number), W = v("aGWon"), L = v("aGLost"), sw = v("aSWonHome"), sl = v("aSLostHome"); ok("the example can be played", W.length === 10 && W.every((w, i) => w >= 6 * sw[i] && L[i] >= 6 * sl[i] && Math.max(sw[i], sl[i]) === 2));
+  const cells = [...html.matchAll(/id="(\w\w)MarketCell"/g)].map((x) => x[1]); same("the boxes stand in the order one sees", cells, ["tg", "ft", "pa", "pb", "gh", "sh", "fh"]); }
+{ const g = part("engine/tn-app-v2.js", ["tnV2Grade"], { TN_V2_AB: new Set(["gh", "sh", "fh"]), TN_V2_KEYS: new Set(["tg", "gh"]) }).tnV2Grade, p = (marketKey, side, line) => ({ marketKey, side, line }); same("grading", [g(p("tg", "OVER", 20.5), 21), g(p("tg", "UNDER", 20.5), 21), g(p("gh", "A", -2.5), 3), g(p("tg", "A", 20.5), 21), g(p("tg", "OVER", null), 21), g(p("tg", "OVER", 20.5), "x")].map((x) => x || null), ["win", "loss", "win", null, null, null]); }
 console.log(good + " passed, " + bad + " failed"); process.exit(bad ? 1 : 0);

@@ -51,7 +51,8 @@ async function sportyRoute(sub, request, url, env, ctx, json) {
     }
     if (sub === "list") {
       const want = new Set(String(url.searchParams.get("tids") || "").split(",").map((x) => x.trim()).filter(Boolean));
-      return sb({ tournaments: groupTournaments(ev.filter((c) => want.has(String(c.tid)))), totalNum: ev.length }, meta);
+      /* LOCKED NOTE #700: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      const mine = ev.filter((c) => want.has(String(c.tid))); return sb({ tournaments: groupTournaments(mine), totalNum: mine.length }, meta);
     }
     const id = String(url.searchParams.get("id") || ""); if (!/^sr:match:\d{1,20}$/.test(id)) return json({ bizCode: -1, error: "bad_id" }, 400);
     const c = ev.find((x) => x.id === id); if (!c) return json({ bizCode: -1, error: "not_in_snapshot", message: "This match is not in the line list (started, removed, or not offered).", snapshotAt: snap.at }, 404);
@@ -128,9 +129,10 @@ export function stripLedgerRow(r) {
   if (r.fin && Array.isArray(r.fin.r)) r.fin.r = r.fin.r.filter(keep).map(dropPrices);
   return r;
 }
-export const PURGE_VERSION = "2026-12-17-no-winner-markets";
+export const PURGE_VERSION = "2026-12-26-no-prices";
 export async function purgeRemovedMarkets(env) {
-  const picks = await purgeRows(env, PK.kind, (r) => (keptPick(r) || (r && r.del) ? r : null));
+  /* LOCKED NOTE #707: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const picks = await purgeRows(env, PK.kind, (r) => (keptPick(r) ? Object.assign(r, { p: dropPrices(r.p) }) : r && r.del ? { sig: r.sig, del: true, at: r.at, p: { eventDate: r.p && r.p.eventDate } } /* of a deleted pick only the mark stays */ : null));
   const ledger = await purgeRows(env, LG.kind, stripLedgerRow);
   return { picks, ledger };
 }
@@ -485,8 +487,9 @@ export async function rebuildDerived(env) {
 const SETTLE_EVERY = 10 * 60e3, RUN_MS = 5 * 60e3, HARVEST_PER_PASS = 15, HARVEST_RECHECK = 15 * 60e3, WATCH_KEEP = 2 * DAY;
 export function snapshotDue(snap, now, slot) {
   if (!snap || !snap.pageAt || snap.partial) return true;
-  const oldest = Math.min(...Object.values(snap.pageAt));
-  return now - oldest >= (snap.nPages || 1) * (slot || RUN_MS) - 30e3;
+  /* LOCKED NOTE #710: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const read = Object.values(snap.pageAt).map(Number).filter((t) => t > 0 && t < now + 864e5); if (!read.length) return true; /* no time that can be read: it is read anew */
+  return now - Math.min(...read) >= (Number(snap.nPages) > 0 ? Number(snap.nPages) : 1) * (slot || RUN_MS) - 30e3;
 }
 export function slotOf(gapMs) { return Math.max(RUN_MS, Math.ceil((Number(gapMs) || 0) / RUN_MS) * RUN_MS); }
 export function pickJob(meta, snap, now, slot) { return snapshotDue(snap, now, slot) ? "snapshot" : null; }
@@ -560,8 +563,15 @@ export async function cbFallbackStep(env, meta, snap, cb, now) {
   return Object.assign(out, { served: "snapshot+cloudbet", cloudbet: served.cloudbet.n, _snap: served });
 }
 
+/* one pass at a time: a second one that starts meanwhile leaves again. A pass that broke off holds the place for eight minutes at most */
 export async function cronPass(env, ctx, cb) {
   if (!hasStore(env)) return { ok: false, error: "no_store" };
+  const CLAIM = "cron-claim.json", now = Date.now(), id = now.toString(36) + Math.random().toString(36).slice(2), got = await update(env, CLAIM, { at: 0 }, (v) => (now - Number(v.at) < 8 * 60e3 && Number(v.at) <= now + 60e3 ? false : { at: now, id }));
+  /* LOCKED NOTE #708: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (got.id !== id) return { ok: false, error: "already_running" };
+  try { return await onePass(env, ctx, cb); } finally { await update(env, CLAIM, { at: 0 }, (v) => (v.id === id ? { at: 0, id: "" } : false)).catch(() => {}); }
+}
+async function onePass(env, ctx, cb) {
   const meta = (await getJson(env, "meta.json", {})).value || {}; const now = Date.now(); const log = {};
   const snap = (await getJson(env, SNAPSHOT_KEY, null)).value;
   let gs = null; try { gs = await gateStatus(env); } catch (_e) { gs = null; }
@@ -603,7 +613,8 @@ async function poolRoute(request, url, env, json) {
     else { const b = new Uint8Array(await request.arrayBuffer()); if (b.byteLength > POOL_MAX_BYTES) return json({ ok: false, error: "too_large" }, 413); chunks.push(b); total = b.byteLength; }
     const buf = new Uint8Array(total); let off = 0; chunks.forEach((c) => { buf.set(c, off); off += c.byteLength; });
     /* LOCKED NOTE #463: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-    const head = new TextDecoder().decode(buf.subarray(0, 12)); const tail = new TextDecoder().decode(buf.subarray(Math.max(0, total - 40))); if (!/^\{"rows":\[/.test(head) || !/\]\}\s*$/.test(tail)) return json({ ok: false, error: "bad_pool" }, 400); /* a file that broke off on the way has no end */
+    /* LOCKED NOTE #631: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const head = new TextDecoder().decode(buf.subarray(0, 40)); const tail = new TextDecoder().decode(buf.subarray(Math.max(0, total - 40))); if (!/^\s*\{\s*"rows"\s*:\s*\[/.test(head) || !/\]\s*\}\s*$/.test(tail)) return json({ ok: false, error: "bad_pool" }, 400); /* a file that broke off on the way has no end */
     await env.BRAIN_BUCKET.put(PREFIX + "pool.json", buf.buffer, { httpMetadata: { contentType: "application/json" } });
     return json({ ok: true, bytes: total });
   }
@@ -611,7 +622,8 @@ async function poolRoute(request, url, env, json) {
     let b; try { b = await request.json(); } catch (_e) { return json({ ok: false, error: "bad_json" }, 400); }
     /* LOCKED NOTE #550: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     const okPair = (v) => Array.isArray(v) && v.length === 2 && v.every((x) => Number.isFinite(x));
-    if (!b || typeof b.ratings !== "object" || typeof b.ids !== "object") return json({ ok: false, error: "bad_derived" }, 400);
+    /* LOCKED NOTE #633: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const plain = (v) => !!v && typeof v === "object" && !Array.isArray(v); if (!plain(b) || !plain(b.ratings) || !plain(b.ids)) return json({ ok: false, error: "bad_derived" }, 400);
     const sh = Array.from({ length: 32 }, () => ({ r: {}, e: {}, id: {} })), at = Date.now(); let players = 0;
     Object.entries(b.ratings).forEach(([k, v]) => { if (!okPair(v)) return; sh[Number(shardOf(k))].r[k] = v; players++; });
     Object.entries(b.elo || {}).forEach(([k, v]) => { if (okPair(v)) sh[Number(shardOf(k))].e[k] = v; });
@@ -619,10 +631,14 @@ async function poolRoute(request, url, env, json) {
     Object.entries(b.ids).forEach(([cid, k]) => { if (/^sr:competitor:\d{1,12}$/.test(cid) && typeof k === "string") sh[Number(shardOf("id:" + cid))].id["id:" + cid] = k; });
     /* LOCKED NOTE #464: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     const had = Number(((await getJson(env, "pool-meta.json", null)).value || {}).players) || 0; if (b.force !== true && (!players || players < had / 2)) return json({ ok: false, error: "too_few_players", players, had }, 409); /* a part never wipes the ratings of everybody */
-    for (let i = 0; i < 32; i++) await putJson(env, "ratings/" + String(i).padStart(2, "0") + ".json", sh[i]);
-    const cats = {}; Object.entries(b.cats || {}).forEach(([k, v]) => { if (v && Number.isFinite(v.n) && Number.isFinite(v.avgTotal) && Number.isFinite(v.p3) && Number.isFinite(v.mtb)) cats[k] = v; });
+    /* LOCKED NOTE #709: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const was = (await getJson(env, "pool-meta.json", null)).value || {}, gen = at.toString(36); /* a set of its own: until all of it is there, the old set is served whole */
+    for (let i = 0; i < 32; i++) await putJson(env, "ratings/" + gen + "/" + String(i).padStart(2, "0") + ".json", sh[i]);
+    /* LOCKED NOTE #690: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const cats = {}; Object.entries(b.cats || {}).forEach(([k, v]) => { if (v && Number.isFinite(v.n) && Number.isFinite(v.avgTotal) && Number.isFinite(v.p3) && Number.isFinite(v.mtb) && v.mtb >= 0 && v.mtb <= 1) cats[k] = v; });
     await putJson(env, "pool-cats.json", { at, cats });
-    await putJson(env, "pool-meta.json", { at, matches: Number(b.matches) || 0, from: b.from || null, players, fatigue: cleanFatigue(b.fatigue) });
+    await putJson(env, "pool-meta.json", { at, matches: Number(b.matches) || 0, from: b.from || null, players, fatigue: cleanFatigue(b.fatigue), gen, before: was.gen || "" });
+    if (was.before) for (let i = 0; i < 32; i++) await env.BRAIN_BUCKET.delete(PREFIX + "ratings/" + was.before + "/" + String(i).padStart(2, "0") + ".json").catch(() => {}); /* the set before the last one goes */
     return json({ ok: true, players, cats: Object.keys(cats).length });
   }
   return json({ ok: false, error: "part_required" }, 400);
@@ -688,8 +704,8 @@ export async function backendRoute(request, url, env, ctx, json) {
     const names = String(url.searchParams.get("names") || "").split("|").map((x) => x.trim()).slice(0, 20);
     const ids = String(url.searchParams.get("ids") || "").split("|").map((x) => x.trim()).slice(0, 20);
     const d = hasStore(env) ? await derived(env) : null; const rows = {}, elo = {}, eloS = {}, shards = new Map(); let fromPool = 0; const fin = {}, finElo = {};
-    const shard = async (k) => { const n = shardOf(k); if (!shards.has(n)) shards.set(n, hasStore(env) ? (await getJson(env, "ratings/" + n + ".json", null)).value : null); return shards.get(n); };
     const pm = hasStore(env) ? (await getJson(env, "pool-meta.json", null)).value : null;
+    const shard = async (k) => { const n = shardOf(k); if (!shards.has(n)) shards.set(n, hasStore(env) ? (await getJson(env, "ratings/" + (pm && pm.gen ? pm.gen + "/" : "") + n + ".json", null)).value : null); return shards.get(n); };
     for (let i = 0; i < names.length; i++) {
       const nm = names[i]; if (!nm) continue;
       let k = null; if (pm && ids[i]) { const sh = await shard("id:" + ids[i]); k = sh && sh.id && sh.id["id:" + ids[i]] || null; }

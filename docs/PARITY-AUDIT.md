@@ -1,5 +1,7 @@
 # Basketball vs tennis: how each app is wired, and what tennis still lacks
 
+> Old report of 17 December 2026, kept for the record. Much of it changed since: how it works today stands in the code, `LOCKED-NOTES.md` and on the Learning page.
+
 Checked 17 Dec 2026 against the basketball repo at commit `725bd74`. Both apps were opened in headless Chromium, and every screen and tracker view was captured.
 
 ## 1. How the basketball app is wired

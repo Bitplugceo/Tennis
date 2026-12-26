@@ -1,5 +1,7 @@
 # Tennis engine v2: what changed, what was tested, what is still open
 
+> Old report of 17 December 2026, kept for the record. Much of it changed since: how it works today stands in the code, `LOCKED-NOTES.md` and on the Learning page.
+
 Date: 17 Dec 2026. Branding, layout, fixtures, history fetch, tracker and Auto Parlay are unchanged. The calculations and the source of the bookmaker lines changed.
 
 ## 1. What the old engine got wrong, and what replaces it

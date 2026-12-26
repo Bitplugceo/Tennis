@@ -6,6 +6,8 @@
   const logit = (p) => Math.log(p / (1 - p));
   const sigm = (x) => 1 / (1 + Math.exp(-x));
   const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+  /* the answer of a search that ran into its end lies further out: it is searched for once more, twice as wide */
+  function wide(f, end, iters) { const d = bisect(f, -end, end, iters); return end - Math.abs(d) < 1e-6 ? bisect(f, -2 * end, 2 * end, iters) : d; }
   function bisect(f, lo, hi, iters) {
     let a = lo, b = hi;
     for (let i = 0; i < (iters || 80); i++) { const m = (a + b) / 2; if (f(m) < 0) a = m; else b = m; }
@@ -214,7 +216,8 @@
     const res = { key, label: def.label, kind: def.kind, line: isNum(line) ? line : null, sides: null, projection: null, fairLine: null, sd: null, notes: [] };
     let pr = null;
     {
-      const m = M[def.of]; res.projection = meanOf(m); res.fairLine = medianOf(m); res.sd = sdOf(m);
+      /* LOCKED NOTE #680: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      const m = M[def.of]; res.projection = meanOf(m); res.fairLine = def.kind === "handicap" ? 0 - medianOf(m) : medianOf(m); /* the line of a handicap is added to the margin: it has the other sign */ res.sd = sdOf(m);
       res.sides = def.kind === "total" ? ["Over", "Under"] : ["Player A", "Player B"];
       if (isNum(line)) {
         if (def.kind === "total") { const x = ouProbs(m, line); pr = { s1: x.over, s2: x.under, push: x.push }; }
@@ -233,6 +236,9 @@
     return res;
   }
   function gradeMarket(key, side, line, sets, mtbGames) {
+    const def = MARKETS.find((x) => x.key === key), ab = !!def && def.kind === "handicap";
+    /* LOCKED NOTE #681: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (!def || !isNum(line) || !(ab ? ["A", "B"] : ["OVER", "UNDER"]).includes(side) || !Array.isArray(sets) || !sets.length || !sets.every((s) => Array.isArray(s) && isNum(s[0]) && isNum(s[1]))) throw new Error("a bet that can not be graded: " + [key, side, line].join(" "));
     const s = summarizeSets(sets, mtbGames);
     const val = { tg: s.gA + s.gB, gh: s.gA - s.gB, pa: s.gA, pb: s.gB, sh: s.sA - s.sB, ft: s.first.a + s.first.b, fh: s.first.a - s.first.b }[key];
     if (!isNum(val)) throw new Error("unknown market " + key);
@@ -251,7 +257,7 @@
   function matchWinFromGap(c, d, sigR, fmtIn) { let w = 0; marginalsWin(gapDistribution(c, d, sigR, fmtIn, null)); function marginalsWin(D) { D.final.forEach((p, k) => { const [a, b] = k.split(",").map(Number); if (a > b) w += p; }); } return w; }
   function gapForMatchWin(c, target, sigR, fmtIn) {
     if (!(target > 0 && target < 1)) throw new Error("target probability must be strictly between 0 and 1");
-    return bisect((d) => matchWinFromGap(c, d, sigR, fmtIn) - target, -4, 4, 40);
+    return wide((d) => matchWinFromGap(c, d, sigR, fmtIn) - target, 4, 40);
   }
 
   function shareLogitFromGap(c, d, fmtIn) { const M = marginals(gapDistribution(c, d, 0, fmtIn || "bo3-tb7", null)); return Math.log(meanOf(M.A) / meanOf(M.B)); }
@@ -259,7 +265,7 @@
   function gapForShareLogit(c, x, fmtIn) {
     if (!isNum(c) || !isNum(x)) throw new Error("gapForShareLogit needs numbers");
     const f = getFormat(fmtIn || "bo3-tb7").key, k = c.toFixed(3) + "|" + x.toFixed(4) + "|" + f;
-    if (!SHARE_GAP.has(k)) { if (SHARE_GAP.size > 4000) SHARE_GAP.clear(); SHARE_GAP.set(k, bisect((d) => shareLogitFromGap(c, d, f) - x, -4, 4, 34)); }
+    if (!SHARE_GAP.has(k)) { if (SHARE_GAP.size > 4000) SHARE_GAP.clear(); SHARE_GAP.set(k, wide((d) => shareLogitFromGap(c, d, f) - x, 4, 34)); }
     return SHARE_GAP.get(k);
   }
   function shareSlope(c, d, fmtIn) { return (shareLogitFromGap(c, d + 0.05, fmtIn) - shareLogitFromGap(c, d - 0.05, fmtIn)) / 0.1; }

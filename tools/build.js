@@ -7,6 +7,9 @@ function block() {
   for (const [n, t] of [["tn-engine.js", eng], ["tn-formula.js", formula], ["tn-app-v2.js", app]]) if (/<\/script/i.test(t)) throw new Error(n + " contains </script");
   return B + "\n<script>\n" + eng + "\n</script>\n<script>\n" + formula + "</script>\n<script>\n" + app + "\n</script>\n" + E;
 }
+/* a file that stands in shared/ or engine/ but is not named here would never reach the page: say so */
+/* LOCKED NOTE #644: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+{ const own = fs.readFileSync(__filename, "utf8"), lost = ["shared", "engine"].flatMap((d) => fs.readdirSync(path.join(root, d)).filter((n) => n.endsWith(".js") && !own.includes('"' + n + '"') && !own.includes(d + "/" + n))); if (lost.length) { console.error("not copied into index.html, name it in tools/build.js: " + lost.join(", ")); process.exit(1); } }
 const html = fs.readFileSync(file, "utf8"), a = html.indexOf(B), b = html.indexOf(E);
 if (a < 0 || b < a || html.indexOf(B, a + 1) >= 0 || html.indexOf(E, b + 1) >= 0) { console.error("the TN-V2 markers must stand in index.html exactly once"); process.exit(1); }
 let out = html.slice(0, a) + block() + html.slice(b + E.length);

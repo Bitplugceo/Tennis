@@ -11,7 +11,7 @@ Where: `shared/slip-book.js`
 
 **#2 Combined pick (Winner & Total) when its line moves**  
 Before: When its line moves, a Winner & Total pick is treated as a handicap.  
-Now: A combined pick follows its total line in the right direction and with the right text. This engine has no such pick; the file is the same in all four engines.  
+Now: A combined pick follows its total line in the right direction and with the right text. This engine has no such pick; the file is the same in all five engines.  
 Where: `shared/line-watch.js`
 
 **#3 Backtest and the rule on past meetings**  
@@ -211,17 +211,17 @@ Where: `index.html`
 
 **#42 The home page is the same as in the other engines**  
 Before: The match list was already open before a league was chosen, unlike the other engines, and in Auto Parlay the clock button was cut off.  
-Now: The match list appears once a league is chosen, like in the other engines, and the row with Hard and the clock button is built like theirs.  
+Now: The match list appears once a league is chosen, like in the other engines, and the row with Hard and the clock button is built like theirs. (Since 26 Dec 2026 the row has one colour, issue 755.)  
 Where: `index.html`
 
 **#43 The DQ badge in Tracked Picks and in Auto Parlay**  
 Before: This engine had no DQ badge at all.  
-Now: Every pick carries DQ H, M or L in Tracked Picks and in every Auto Parlay row, main and backup, with the same rule in all four engines (shared/data-quality.js): how many recent games of both sides there were to look at, and whether they met before. It is saved with the prediction.  
+Now: Every pick carries DQ H, M or L in Tracked Picks and in every Auto Parlay row, main and backup, with the same rule in all five engines (shared/data-quality.js): how many recent games of both sides there were to look at, and whether they have at least two decided meetings. It is saved with the prediction.  
 Where: `index.html`
 
 **#44 A tap on the match name opens its full prediction page**  
 Before: The match name in Auto Parlay and in Tracked Picks was plain text; to see the full prediction, the league and the match had to be looked up by hand.  
-Now: A tap on the match name opens the match on the home page and predicts it, with the output table and everything (shared/match-open.js, the same in all four engines). A running Auto Parlay is paused first and says so. A match that has started, or is not in the list any more, is told in plain words.  
+Now: A tap on the match name opens the match on the home page and predicts it, with the output table and everything (shared/match-open.js, the same in all five engines). A running Auto Parlay is paused first and says so. A match that has started, or is not in the list any more, is told in plain words.  
 Where: `index.html`
 
 **#45 Edge Lab, backup, restore, CSV and the full Learning page**  
@@ -236,7 +236,7 @@ Where: `CLAUDE.md`
 
 **#47 Settling a pick as soon as its market is decided**  
 Before: Only an OVER whose line was passed was settled while the match ran. A lost UNDER, the bets on the first set and a set handicap waited for the end of the match.  
-Now: Tracked Picks settles a pick while the game runs, as soon as it is decided: the line is passed (OVER has won, UNDER has lost: match, player, first set), the first set is over (its total and its handicap), or nothing can change a set handicap any more. A game handicap waits for the final. Two looks at the live score a minute apart must say the same, and the second look comes just when the minute is over; only a part that has ended, with points in the next one and all part scores adding up, counts at the first look. A pick settled this way is followed to the end: when the score is taken back it is open again after two looks, and the final score checks it once more. The score so far is only shown, nothing learns from it. shared/decided.js holds the rule, the same in all four engines.  
+Now: Tracked Picks settles a pick while the game runs, as soon as it is decided: the line is passed (OVER has won, UNDER has lost: match, player, first set), the first set is over (its total and its handicap), or nothing can change a set handicap any more. A game handicap waits for the final. Two looks at the live score a minute apart must say the same, and the second look comes just when the minute is over; only a part that has ended, with points in the next one and all part scores adding up, counts at the first look. A pick settled this way is followed to the end: when the score is taken back it is open again after two looks, and the final score checks it once more. The score so far is only shown, nothing learns from it. shared/decided.js holds the rule, the same in all five engines.  
 Where: `index.html`
 
 **#48 Baseball belongs to the engines**  
@@ -581,7 +581,7 @@ Where: `tests/twin-checks-page.test.mjs`
 
 **#116 A background run that brought nothing ends red**  
 Before: A run that predicted games and could save none of them, or one in which every game broke, ended green.  
-Now: It ends red with the reason. A quiet day and a dry run stay green, and the next run starts in every case.  
+Now: It ends red with the reason. "Every game broke" counts from three games on: one or two broken games can be the games themselves. A quiet day and a dry run stay green, and the next run starts in every case.  
 Where: `tools/run-end.js`
 
 **#117 The five engines write their tables with the same words**  
@@ -766,7 +766,7 @@ Where: `index.html`
 
 **#153 Audit issue 35: Void pushes become settled pushes in lifetime totals**  
 Before: Void pushes become settled pushes in lifetime totals. Proven: '_rec([{resultStatus:"push",actualScore:"VOID"}])' gave pushes 1, settled 1. '_rec' now excludes 'TableView.isVoid' pushes (covers headline and league/market/player breakdowns, which all use '_rec'), and the Tracked Picks void count uses 'isVoid' too. No lifetime-ledger pruning exists in tennis, so no second site.  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: '_rec([{resultStatus:"push",actualScore:"VOID"}])' gave pushes 1, settled 1. '_rec' now excludes 'TableView.isVoid' pushes (covers headline and league/market/player breakdowns, which all use '_rec'), and the Tracked Picks void count uses 'isVoid' too. No lifetime-ledger pruning exists in tennis, so no second site.  
+Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: '_rec([{resultStatus:"push",actualScore:"VOID"}])' gave pushes 1, settled 1. '_rec' now excludes 'TableView.isVoid' pushes (covers headline and league/market/player breakdowns, which all use '_rec'), and the Tracked Picks void count uses 'isVoid' too. No lifetime-ledger pruning exists in tennis, so no second site. The rule itself stands in shared/table-view.js, the count that uses it in index.html (_rec).  
 Where: `shared/table-view.js`
 
 **#154 Audit issue 42: Player fallback accepts impossible made/attempted rows**  
@@ -805,7 +805,7 @@ Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: srSets({p1:6-4,p3:
 Where: `tests/cross-engine-51-100.test.mjs`
 
 **#161 Audit issue 98: Why explanation invents 0.0 projection and 0 line from empty fields and calls a NO PLAY grade-C row playable**  
-Before: Why explanation invents 0.0 projection and 0 line from empty fields and calls a NO PLAY grade-C row playable. Proven: tnV2Explain used Number('') for projection/edge, so empty fields showed 'Projection 0.0 · edge 0.0 games' in TableView.why. Fix: isFiniteVal guards for projection, edge, line, minEdge and pSide (empty => omitted/default). NO PLAY grade was already suppressed (grade: isNo ?  
+Before: Why explanation invents 0.0 projection and 0 line from empty fields and calls a NO PLAY grade-C row playable. Proven: tnV2Explain used Number('') for projection/edge, so empty fields showed 'Projection 0.0 · edge 0.0 games' in TableView.why. Fix: isFiniteVal guards for projection, edge, line, minEdge and pSide (empty => omitted/default). NO PLAY grade was already suppressed (no grade is shown on a NO PLAY row).  
 Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: tnV2Explain used Number('') for projection/edge, so empty fields showed 'Projection 0.0 · edge 0.0 games' in TableView.why. Fix: isFiniteVal guards for projection, edge, line, minEdge and pSide (empty => omitted/default). NO PLAY grade was already suppressed (grade: isNo ? '' : grade) and is covered by the new test.  
 Where: `engine/tn-app-v2.js`
 
@@ -896,17 +896,17 @@ Where: `tools/shadow-run.js`
 
 **#179 Audit issue 154: BBLast10 store never applies a corrected score for an already-completed game**  
 Before: 'worker/backend.js' 'storeRows' only filed history for brand-new finals ('!ex && isEnded(r)') and the player-shard insert skipped an existing id, so a corrected final never reached player history.  
-Now: Fixed in tennis (Phase 5, local commit b21035a): 'worker/backend.js' 'storeRows' only filed history for brand-new finals ('!ex && isEnded(r)') and the player-shard insert skipped an existing id, so a corrected final never reached player history. Proven by storing 6-4 6-4 then corrected 6-4 4-6 6-3: history kept the old score.  
+Now: Fixed in tennis (Phase 5, local commit b21035a): 'worker/backend.js' 'storeRows' only filed history for brand-new finals ('!ex && isEnded(r)') and the player-shard insert skipped an existing id, so a corrected final never reached player history. Proven by storing 6-4 6-4 then corrected 6-4 4-6 6-3: history kept the old score. Now: a corrected final score is filed again, also for a player who has the match already, and a final that is taken back leaves the history.  
 Where: `worker/backend.js`
 
 **#180 Audit issue 158: A null history row aborts all remaining ledger validation**  
 Before: A null history row aborts all remaining ledger validation. Proven: 'tn-formula.js' 'share({params:null},[null,{gW:12,gL:6}],10)' threw 'Cannot read properties of null (reading 'gW')'. Null/non-finite rows are now filtered in 'share', the H2H map, 'serveSide', 'holdSide', fatigue 'load', and the surface/recency weight callbacks. Guard only — no formula constants changed, so no formula version bump.  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: 'tn-formula.js' 'share({params:null},[null,{gW:12,gL:6}],10)' threw 'Cannot read properties of null (reading 'gW')'. Null/non-finite rows are now filtered in 'share', the H2H map, 'serveSide', 'holdSide', fatigue 'load', and the surface/recency weight callbacks. Guard only — no formula constants changed, so no formula version bump.  
+Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: 'tn-formula.js' 'share({params:null},[null,{gW:12,gL:6}],10)' threw 'Cannot read properties of null (reading 'gW')'. Null/non-finite rows are now filtered in 'share', the H2H map, 'serveSide', 'holdSide', fatigue 'load', and the surface/recency weight callbacks. Guard only — no formula constants changed, so no formula version bump. (Since 26 Dec 2026 no older match takes the place of an empty one, issues 831 and 832.)  
 Where: `shared/tn-formula.js`
 
 **#181 Audit issue 163: Picks-ingest size caps are enforced after buffering everything, and in characters not bytes**  
 Before: Picks-ingest size caps are enforced after buffering everything, and in characters not bytes. Proven: pool 'rows' upload pulled all 51 MB of a made-up stream before the 40 MB cap rejected it ('request.arrayBuffer()' first), and picks/ledger/fast POSTs had no body cap at all. Pool upload now streams and cancels past the cap; picks/ledger/fast POST bodies are stream-capped at 8 MB ('cappedBody') before parsing.  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: pool 'rows' upload pulled all 51 MB of a made-up stream before the 40 MB cap rejected it ('request.arrayBuffer()' first), and picks/ledger/fast POSTs had no body cap at all. Pool upload now streams and cancels past the cap; picks/ledger/fast POST bodies are stream-capped at 8 MB ('cappedBody') before parsing. After the fix the same stream is refused after ≤42 chunks.  
+Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: pool 'rows' upload pulled all 51 MB of a made-up stream before the 40 MB cap rejected it ('request.arrayBuffer()' first), and picks/ledger/fast POSTs had no body cap at all. Pool upload now streams and cancels past the cap; picks/ledger/fast POST bodies are stream-capped at 8 MB ('cappedBody') before parsing. After the fix the same stream is refused after ≤42 chunks. When the server gives a body without a reader, it is read whole first and then measured; Cloudflare always gives a reader.  
 Where: `worker/backend.js`
 
 **#182 Audit issue 164: Push verdict grades missing period scores as 0–0 and double-counts duplicated periods**  
@@ -931,7 +931,7 @@ Where: `worker/backend.js`
 
 **#186 Audit issue 174: Team matcher gives a passing score to a different team sharing only an abbreviation or city token**  
 Before: Team matcher gives a passing score to a different team sharing only an abbreviation or city token. Proven: 'nameScore("J. Smith","M. Smith")' was 1 (initials dropped) and 'nameScore("John Smith","James Smith")' was 0.5, which passes the ≥0.5 threshold in 'matchFixture'/'srPair'.  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: 'nameScore("J. Smith","M. Smith")' was 1 (initials dropped) and 'nameScore("John Smith","James Smith")' was 0.5, which passes the ≥0.5 threshold in 'matchFixture'/'srPair'.  
+Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: 'nameScore("J. Smith","M. Smith")' was 1 (initials dropped) and 'nameScore("John Smith","James Smith")' was 0.5, which passes the ≥0.5 threshold in 'matchFixture'/'srPair'. Now: a different first initial or first name keeps the score at 0.49 at most, so it never passes.  
 Where: `worker/cloudbet-map.js`
 
 **#187 Audit issue 175: Batch event route silently drops ids past 15 and invalid ids, reporting neither as missing**  
@@ -941,7 +941,7 @@ Where: `worker/backend.js`
 
 **#188 Audit issue 176: Corrupt stored tracker state is silently replaced by the next legacy post, with no quarantine**  
 Before: Corrupt stored tracker state is silently replaced by the next legacy post, with no quarantine. Proven: with '{corrupt' stored in a picks shard, 'update' overwrote it and the corrupt text was gone. 'worker/store.js' 'getJson' now flags corrupt text and 'update' quarantines the raw bytes under '<key>.corrupt-<hash>' before overwriting. (Client tracker load already quarantined its local copy.)  
-Now: The bytes of a stored file that can not be read are kept once, under a name made from those bytes, so trying again adds no more copies. Then a file of saved picks is left untouched and the write is refused; every other file is built again by itself. The same in American football, tennis and baseball (their server files hold one day each; basketball and ice hockey refuse an empty write in their own way).  
+Now: The bytes of a stored file that can not be read are kept once, under a name made from those bytes, so trying again adds no more copies. Then a file of saved picks is left untouched and the write is refused; every other file is built again by itself. The same in American football, tennis and baseball (their server files hold one day each; basketball and ice hockey refuse an empty write in their own way). The copy stands under unreadable/.  
 Where: `worker/store.js`
 
 **#189 Audit issue 177: tk3 GET splices stored text into the response unvalidated, so one corrupt value breaks the whole reply**  
@@ -956,12 +956,12 @@ Where: `worker/backend.js`
 
 **#191 Audit issue 179: Tracker normaliser turns garbage pick entries into phantom picks and counts unknown statuses as settled**  
 Before: Tracker normaliser turns garbage pick entries into phantom picks and counts unknown statuses as settled (basketball audit issue 179, present in tennis).  
-Now: Fixed in tennis (Phase 5, local commit b21035a): 'tnV2LedgerKeep' kept null/string/identity-less rows (later report code could throw or count phantoms) and a pick with an unknown 'resultStatus' was kept neither waiting nor settled.  
+Now: Fixed in tennis (Phase 5, local commit b21035a): 'tnV2LedgerKeep' kept null/string/identity-less rows (later report code could throw or count phantoms) and a pick with an unknown 'resultStatus' was kept neither waiting nor settled. Now: only rows with a match id, a start time and a list of markets are kept, and only a known result counts as settled.  
 Where: `engine/tn-app-v2.js`
 
 **#192 Audit issue 186: Match-open test skips its browser-free DQ checks when Playwright is absent, and still exits 0**  
 Before: Match-open test skips its browser-free DQ checks when Playwright is absent, and still exits 0 (basketball audit issue 186, present in tennis).  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Present exactly: the Playwright probe exited 0 before the DQ unit checks in 'tests/match-open-page.test.mjs'. DQ checks now run first and only the page part is skipped; proven here (no Playwright in this environment): 'match-open DQ: 8 passed, 0 failed; page part skipped'.  
+Now: Fixed in tennis (Phase 5, local commit b21035a): Present exactly: the Playwright probe exited 0 before the DQ unit checks in 'tests/match-open-page.test.mjs'. DQ checks now run first and only the page part is skipped; proven here (no Playwright in this environment): 'match-open DQ: 8 passed, 0 failed; page part skipped'. Since issue 217 a test of the page fails when there is no Playwright; nothing is skipped quietly any more.  
 Where: `tests/match-open-page.test.mjs`
 
 **#193 Audit issue 192: SportyBet fixture flattening throws on one malformed tournament or event, losing the whole list**  
@@ -1036,12 +1036,12 @@ Where: `index.html`
 
 **#207 Audit issue 232: Wrong-shape cached Cloudbet aggregate crashes/trusted**  
 Before: A valid-JSON wrong-shape cached Cloudbet aggregate crashes the list route instead of refetching. Proven through worker fetch with mocked cache: cached '123' was trusted ('unexpected_shape', 0 upstream fetches), corrupt cached JSON gave 500, cached '{}' event returned empty payload.  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Proven through worker fetch with mocked cache: cached '123' was trusted ('unexpected_shape', 0 upstream fetches), corrupt cached JSON gave 500, cached '{}' event returned empty payload.  
+Now: Fixed in tennis (Phase 5, local commit b21035a): Proven through worker fetch with mocked cache: cached '123' was trusted ('unexpected_shape', 0 upstream fetches), corrupt cached JSON gave 500, cached '{}' event returned empty payload. Now: a saved answer of the wrong form is not trusted, and the list is fetched again.  
 Where: `worker/tennis-worker.js`
 
 **#208 Audit issue 241: Book route untyped/unbounded selection fields**  
 Before: The book route accepts untyped, unbounded selection fields and forwards them through the shared gate. Proven: 'cleanSelections()' accepted single-element arrays for IDs/specifier via 'String()' coercion and forwarded 'productId' as '"[object Object]"' / a 5,000-char string; '/sporty/book' had no body-size cap.  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: 'cleanSelections()' accepted single-element arrays for IDs/specifier via 'String()' coercion and forwarded 'productId' as '"[object Object]"' / a 5,000-char string; '/sporty/book' had no body-size cap.  
+Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: 'cleanSelections()' accepted single-element arrays for IDs/specifier via 'String()' coercion and forwarded 'productId' as '"[object Object]"' / a 5,000-char string; '/sporty/book' had no body-size cap. Now: every field has a type and a length, anything else is refused, and the body has a cap.  
 Where: `worker/sporty.js`
 
 **#209 Audit issue 242: Failed booking response can carry reason "ok"**  
@@ -1070,8 +1070,8 @@ Now: Fixed in tennis (Phase 5, local commit b21035a): Basketball test files abse
 Where: `tools/honest-core.mjs`
 
 **#214 Audit issue 273: The settings report prints one way of counting under the name of another**  
-Before: The settings report prints one way of counting under the name of another. Proven: WAYS[6]='ratings + best settings', WAYS[7]=league's own weights, but prove() took index 7 under that name; changed to 6 (issue itself names tennis)  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: WAYS[6]='ratings + best settings', WAYS[7]=league's own weights, but prove() took index 7 under that name; changed to 6 (issue itself names tennis) (Since 26 Dec 2026 a number exactly on the line is no bet, issue 585.)  
+Before: The settings report prints one way of counting under the name of another. Proven: WAYS[6]='ratings + best settings', WAYS[7]='same, league's own weights', but prove() took index 7 under that name; changed to 6 (issue itself names tennis)  
+Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: WAYS[6]='ratings + best settings', WAYS[7]='same, league's own weights', but prove() took index 7 under that name; changed to 6 (issue itself names tennis) (Since 26 Dec 2026 a number exactly on the line is no bet, issue 585.)  
 Where: `tools/settings-core.mjs`
 
 **#215 Audit issue 278: The Military Raid log leaves out a step that is still running**  
@@ -2711,7 +2711,7 @@ Where: `worker/backend.js`
 
 **#542 Audit issue 451: the count of server requests at midnight**  
 Before: The use of the server shown just after midnight can be of the day before, for 5 minutes at most.  
-Now: The count of yesterday is not shown for today.  
+Now: The count of yesterday is not shown for today. (Since 26 Dec 2026 it must also be a real count, issue 1045.)  
 Where: `worker/usage.js`
 
 **#543 Audit issue 452: an answer about the requests that is no count**  
@@ -3021,7 +3021,7 @@ Where: `worker/tennis-worker.js`
 
 **#604 Audit issue 564: the number of a match in the address to Cloudbet**  
 Before: A page only for checking puts a match number unchecked in an address.  
-Now: It can not change the address. Only tennis has this route.  
+Now: It can not change the address. Only tennis has this route. (Since 26 Dec 2026 a match that gave no answer is told, issue 984.)  
 Where: `worker/tennis-worker.js`
 
 **#605 Audit issue 565: the same market sent twice in two ways of writing**  
@@ -3153,3 +3153,428 @@ Where: `.github/workflows/locked-inputs.yml`
 Before: If fetching the code fails, the clock can not start its next hour. The background run starts it then.  
 Now: It names its repository and works.  
 Where: `.github/workflows/clock.yml`
+
+**#631 Audit issue 651: the list of stored matches that a job sends in**  
+Before: The daily job could overwrite the stored matches with a broken file, because only its first letters are checked.  
+Now: Its beginning and its end are looked at, spaces are allowed. It is not read whole on the server: up to 40 MB would be too much for the free plan, and the job that reads it later refuses a broken one. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#632 Audit issue 654: a ready prediction that is not whole**  
+Before: A half-filled ready prediction would be used as complete. The background run always writes it whole.  
+Now: It is fetched anew, and only known boxes are filled. Only tennis has this part.  
+Where: `index.html`
+
+**#633 Audit issue 658: ratings that come in as nothing or as a list**  
+Before: A broken list of ratings from the daily job could empty the ratings.  
+Now: They are refused. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#634 Audit issue 710: old words in the notes: four engines**  
+Before: Five locked notes still say "all four engines"; there are five.  
+Now: They say five. Baseball and football did not have the old words.  
+Where: `LOCKED-NOTES.md`
+
+**#635 Audit issue 711: the note about a run in which every game broke**  
+Before: Locked note 116 does not say that it counts from 3 matches.  
+Now: It says that this counts from three games on. Words of one tennis note.  
+Where: `LOCKED-NOTES.md`
+
+**#636 Audit issue 712: the note about a test without Playwright**  
+Before: Locked notes 192 and 217 say two different things about a skipped test.  
+Now: It says that such a test fails now. Words of one tennis note.  
+Where: `LOCKED-NOTES.md`
+
+**#637 Audit issue 713: notes that broke off in a sentence**  
+Before: Three locked notes end in the middle of a sentence.  
+Now: They are finished. Words of tennis notes.  
+Where: `LOCKED-NOTES.md`
+
+**#638 Audit issue 714: notes that only told the fault**  
+Before: Four locked notes repeat the fault but do not say what holds now.  
+Now: They say what holds now. Words of tennis notes.  
+Where: `LOCKED-NOTES.md`
+
+**#639 Audit issue 715: the file named in a note**  
+Before: Some locked notes name the test file and not the place of the fix.  
+Now: The note also names the file of the fix when the guard stands elsewhere. Words of tennis notes.  
+Where: `LOCKED-NOTES.md`
+
+**#640 Audit issue 716: the name of a way of counting in a note**  
+Before: Locked note 214 quotes a line not exactly.  
+Now: It is the name of the code. Words of one tennis note.  
+Where: `LOCKED-NOTES.md`
+
+**#641 Audit issue 717: the paper about the free room at Cloudflare**  
+Before: The document about the daily limit still counts with 40 matches; it is 120.  
+Now: It is worked out again for 120 matches a run. Only tennis has this paper.  
+Where: `docs/CLOUDFLARE-BUDGET.md`
+
+**#642 Audit issue 718: the old audit report**  
+Before: An old report has no line on top saying that it is old.  
+Now: It says on top that it is old. Only tennis has these papers.  
+Where: `docs/ENGINE-AUDIT-2026-12-17.md`
+
+**#643 Audit issue 719: the rule about the marks in the code**  
+Before: Your rules say the code carries a mark for each locked note. Many notes have no mark at the place.  
+Now: It says which notes have none.  
+Where: `AGENTS.md`
+
+**#644 Audit issue 720: a new shared file that nobody names**  
+Before: A new shared file that is not in the build list would be left out without a word.  
+Now: The step that builds the page stops and names it. Football builds from its own list and a test looks at the whole page.  
+Where: `tools/build.js`
+
+**#645 Audit issue 721: the old reports about the lines and the engine (issues 721 to 735)**  
+Before: Old documents say SportyBet is the main source with prices. Now it is Cloudbet, without prices.  
+Now: Each says on top that it is old and where the truth stands now. Only tennis has these papers.  
+Where: `docs/SPORTYBET-LINES.md`
+
+**#646 Audit issue 738: an order with a name that is not in its list**  
+Before: A number in an answer counts all matches and not the chosen ones. Nobody uses it.  
+Now: It comes last. Only tennis has this part.  
+Where: `engine/tn-app-v2.js`
+
+**#647 Audit issue 741: a weight that grows without end**  
+Before: Picks without a grade stand before grade A in one table.  
+Now: The step has an end. Only tennis has this part.  
+Where: `engine/tn-app-v2.js`
+
+**#648 Audit issue 745: a corrected chance of a settled pick**  
+Before: A weight could become unusable in an extreme case (a model that was nearly out is suddenly right).  
+Now: It counts anew on the learning page. Only tennis has this part.  
+Where: `engine/tn-app-v2.js`
+
+**#649 Audit issue 747: a part of the learning page that did nothing**  
+Before: If the chance of an old pick is corrected in the same session, the LOCK rule still uses the old one until you open the app again.  
+Now: It is gone. Only tennis has this part.  
+Where: `engine/tn-app-v2.js`
+
+**#650 Audit issue 748: the league window and the keyboard**  
+Before: Two windows can not be closed with the Escape key.  
+Now: Escape closes it, the keyboard goes in and comes back; the search box is not chosen by itself, or a phone would open its keys. Football chooses its league with a normal list.  
+Where: `index.html`
+
+**#651 Audit issue 749: the oldest rows go first when the phone is full**  
+Before: One unused function.  
+Now: Also when the list came in another order. Only tennis has this part.  
+Where: `engine/tn-app-v2.js`
+
+**#652 Audit issue 750: a pick on the winner alone in Auto Parlay**  
+Before: One rule still knows the removed winner market. Nothing makes such a pick any more.  
+Now: It is never taken. American football and baseball only take markets from a fixed list.  
+Where: `index.html`
+
+**#653 Audit issue 751: one match that can not be read in the ready list**  
+Before: One broken saved match could stop the filling of Auto Parlay.  
+Now: The others are still shown. The others did so already.  
+Where: `index.html`
+
+**#654 Audit issue 754: a pick without a time**  
+Before: A pick without a time counts as the oldest. The engine always writes a time.  
+Now: It is not the first one. Football has no such list.  
+Where: `index.html`
+
+**#655 Audit issue 755: colours and sizes that were hard to read (issues 755, 964, 965, 987, 989 to 993)**  
+Before: In light mode some grey text and a green button are a bit hard to read.  
+Now: The grey words, the green buttons and the letters at the side have enough contrast in the light and in the dark, and the boxes keep their size. Football has its own small page.  
+Where: `index.html`
+
+**#656 Audit issue 756: which button is chosen, for one who does not see the colour**  
+Before: Some buttons do not tell a screen reader that they are chosen.  
+Now: The page says it. Football has no such buttons.  
+Where: `index.html`
+
+**#657 Audit issue 828: stored numbers of a player that are words or below 0**  
+Before: A broken rating list (a minus in the wrong place) would be used. The daily job does not write one.  
+Now: They are not used. Only tennis has this part.  
+Where: `shared/tn-formula.js`
+
+**#658 Audit issue 829: a setting of the ratings that divides by nothing**  
+Before: One setting of the formula may be 0 by its own rule, and then the sum fails. It is never 0.  
+Now: It can not go under a half. Only tennis has this part.  
+Where: `shared/tn-formula.js`
+
+**#659 Audit issue 831: a match with an empty number of games**  
+Before: A broken match in the last ten would be replaced by the 11th. The list has no broken matches.  
+Now: An empty number is no 0. Only tennis has this part.  
+Where: `shared/tn-formula.js`
+
+**#660 Audit issue 832: the last matches when one of them has no numbers**  
+Before: A match without games would count as 0:0. The list has none.  
+Now: No older match takes its place. Only tennis has this part.  
+Where: `shared/tn-formula.js`
+
+**#661 Audit issue 833: ratings with a time from tomorrow**  
+Before: A rating file dated in the future would not get old.  
+Now: They are not used. Only tennis has this part.  
+Where: `shared/tn-formula.js`
+
+**#662 Audit issue 834: the remark about the number of the formula**  
+Before: The number of the formula does not change by itself when a rule changes; the mark must be raised by hand.  
+Now: It says when the mark must go up. Only tennis has this part.  
+Where: `shared/tn-formula.js`
+
+**#663 Audit issue 841: two copies of a pick, one of them settled as a lean**  
+Before: A finished "lean" loses from an open copy. The engine makes no leans any more.  
+Now: The settled one stays. Only tennis has this part.  
+Where: `index.html`
+
+**#664 Audit issue 843: the same pick twice after two stores were put together**  
+Before: After loading, two picks for one place can stand until the next start.  
+Now: One row stays. Only tennis has this part.  
+Where: `index.html`
+
+**#665 Audit issue 844: the list of picks on the phone when it can not be read**  
+Before: If the stored picks were damaged while the app is open, the raw copy is not kept. The second storage still has them.  
+Now: The broken copy is put aside before a new one takes its place. Only tennis has this part.  
+Where: `index.html`
+
+**#666 Audit issue 845: many deletions while there is no network**  
+Before: More than 500 deletions while offline: the oldest are forgotten.  
+Now: Up to 5,000 are kept. Basketball keeps its deletions in another way.  
+Where: `index.html`
+
+**#667 Audit issue 847: a ready prediction that could not be asked for**  
+Before: After a failed question for a ready prediction it is not asked again for 10 minutes. The page then reads the numbers itself.  
+Now: It is asked again at once, and one that the server no longer has goes away. Only tennis has this part.  
+Where: `index.html`
+
+**#668 Audit issue 850: a NO PLAY pick that goes away before the server heard of it**  
+Before: A pick that became NO PLAY and could not be sent for a day can come back as a pick.  
+Now: The server is told too. Basketball and ice hockey delete it on the server in every case.  
+Where: `index.html`
+
+**#669 Audit issue 851: a pick that comes back after another one had taken its place**  
+Before: An old kind of pick ("superseded") keeps old fields when it comes back. The engine does not make that kind any more.  
+Now: It is made anew; nothing old comes back with it. Only tennis has this part.  
+Where: `index.html`
+
+**#670 Audit issue 853: the count of sets of a match**  
+Before: When a match stops, a set handicap that was decided early keeps its early score in the row. The result is right.  
+Now: It is worked out with the games. Only tennis has this part.  
+Where: `index.html`
+
+**#671 Audit issue 856: a row from the server that is no pick of today**  
+Before: A pick from the server with nothing but a name would be accepted. The server does not store such a pick from the app.  
+Now: It is passed over. Only tennis has this part.  
+Where: `index.html`
+
+**#672 Audit issue 857: a result for a bet that can not be read**  
+Before: A pick with a broken line would be settled instead of left open. The engine writes no such line.  
+Now: It is not graded (also issue 997). Only tennis has this part.  
+Where: `engine/tn-app-v2.js`
+
+**#673 Audit issue 859: a live score in another form**  
+Before: One live match with a broken score form would stop the live scores of all. The server always sends the right form.  
+Now: It is no fault. Only tennis has this part.  
+Where: `index.html`
+
+**#674 Audit issue 862: words like "token" in the list of messages**  
+Before: In the log, words as "bookmaker" get the green colour of "ok".  
+Now: They are no longer read as "ok". Basketball and ice hockey have another list.  
+Where: `index.html`
+
+**#675 Audit issue 866: a final result typed in by hand that can not be**  
+Before: When you type a result by hand, an impossible score (6:6 in total games) is accepted.  
+Now: It is refused: every way the sets can go is tried. Only tennis has this part.  
+Where: `index.html`
+
+**#676 Audit issue 867: a result by hand for a pick whose line moved**  
+Before: A typed result would be checked against another line than it is graded on, if a pick had an old field that no part of the engine writes any more.  
+Now: It is graded on the line it was checked on. Only tennis has this part.  
+Where: `index.html`
+
+**#677 Audit issue 869: a pick without a start in the copied text**  
+Before: "Copy tracker data" could fail on a pick with a date saved as text. The engine saves numbers.  
+Now: The copy still works. Only tennis has this part.  
+Where: `index.html`
+
+**#678 Audit issue 870: an edge that is stored as a word**  
+Before: The report could fail on an edge saved as text. The engine saves numbers.  
+Now: The list is still drawn. Only tennis has this part.  
+Where: `index.html`
+
+**#679 Audit issue 871: a double tap on the alarm button**  
+Before: A double tap on the raid button opens the log and also starts the raid (once; the second is refused).  
+Now: It opens the list of messages and starts no raid. Basketball did so already.  
+Where: `index.html`
+
+**#680 Audit issue 873: the fair line of a handicap in the report of the engine**  
+Before: The "fair line" of a handicap has the wrong sign. It is worked out but shown nowhere.  
+Now: It has the right sign. Only tennis has this part.  
+Where: `engine/tn-engine.js`
+
+**#681 Audit issue 874: grading a bet with a market, side or sets that do not exist**  
+Before: The grading in the engine core does not refuse a missing line. The page never asks that.  
+Now: It is a fault, no result. Only tennis has this part.  
+Where: `engine/tn-engine.js`
+
+**#682 Audit issue 877: a match between very unequal players**  
+Before: An extreme difference between two players (a perfect 10 against a zero 10) is cut at a limit.  
+Now: The search goes on when it runs into its end. For every other match the answer is the same to the last digit, so the formula keeps its number. Only tennis has this part.  
+Where: `shared/tn-formula.js`
+
+**#683 Audit issue 960: two notes about files that can not be read**  
+Before: Locked notes 188 and 198 describe the damaged file in two ways, both half right.  
+Now: They say the same as the code. Words of two tennis notes.  
+Where: `LOCKED-NOTES.md`
+
+**#684 Audit issue 961: a very small difference on the learning page**  
+Before: "Edge 3.0000 is below 3" can still be shown when they differ by less than 0.0001.  
+Now: It is not rounded to a level score. Only tennis has this part.  
+Where: `engine/tn-app-v2.js`
+
+**#685 Audit issue 962: the note about the size of what is sent in**  
+Before: Locked note 181 does not mention a second way that is never used.  
+Now: It says what happens without a reader. Words of one tennis note.  
+Where: `LOCKED-NOTES.md`
+
+**#686 Audit issue 967: the alarm button at the top when there is no alarm**  
+Before: The hidden red button can still be reached with a keyboard.  
+Now: It can not be reached with the keyboard. Football has no such button.  
+Where: `index.html`
+
+**#687 Audit issue 968: the boxes of player A and player B**  
+Before: The boxes of player A and B have the same name for a screen reader.  
+Now: Each has its own name for a screen reader. Only tennis has this part.  
+Where: `index.html`
+
+**#688 Audit issue 969: the order of the line boxes with the keyboard**  
+Before: The Tab key goes through the lines in another order than they stand.  
+Now: It is the order that one sees. Only tennis has this part.  
+Where: `index.html`
+
+**#689 Audit issue 971: the example in the empty boxes**  
+Before: The example numbers in the empty boxes could not all happen.  
+Now: Its sets and games fit together. Only tennis has this part.  
+Where: `index.html`
+
+**#690 Audit issue 973: the share of match tiebreaks of a group**  
+Before: An impossible share of match tiebreaks would be accepted from the server.  
+Now: It lies between 0 and 1. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#691 Audit issue 982: the note about the DQ badge**  
+Before: The badge "past meetings: none recent" also comes when they met once, or when every meeting was exactly on the line.  
+Now: It says that two decided meetings are needed. Words of one tennis note.  
+Where: `LOCKED-NOTES.md`
+
+**#692 Audit issue 983: a first set whose games do not fit the count of sets**  
+Before: Bets on the first set are settled at the first look even when the live feed contradicts itself (one set over, but 0:0 in sets).  
+Now: Its bets wait for the final. Only tennis has this part.  
+Where: `index.html`
+
+**#693 Audit issue 984: the look at the market names when a match gave no answer**  
+Before: A test page for Cloudbet says "ok" though some matches did not answer.  
+Now: It is told, and only matches that were read are counted. Only tennis has this route.  
+Where: `worker/tennis-worker.js`
+
+**#694 Audit issue 996: the chance of a push on a whole line that moved**  
+Before: When a pick moves to a whole line, the chance of a push is saved as 0, so it looks a little stronger.  
+Now: It is left empty, because it is not known. American football and baseball store one chance without a push.  
+Where: `index.html`
+
+**#695 Audit issue 998: the list of results when several bets wait for the same match**  
+Before: The second source's list is asked once per pick instead of once per match.  
+Now: It is read once. Only tennis has this part.  
+Where: `index.html`
+
+**#696 Audit issue 999: a start time that is stored as a word**  
+Before: A pick with a date saved as text would never be settled. The engine saves numbers.  
+Now: It is read as a number in settling too. Only tennis has this part.  
+Where: `index.html`
+
+**#697 Audit issue 1000: how many picks could not be sent**  
+Before: After a broken connection, the number of picks not saved can be told too high.  
+Now: Only those that are really not sent are counted. Only tennis has this part.  
+Where: `index.html`
+
+**#698 Audit issue 1003: the check after saving**  
+Before: The self-check says "saved = shown" though the storage has extra picks.  
+Now: It also sees picks that are stored but no longer here. Only tennis has this part.  
+Where: `index.html`
+
+**#699 Audit issue 1009: lean picks in the numbers of the tracker**  
+Before: The count above the list treats hidden "lean" picks in two ways.  
+Now: They are in no count. The other engines count them apart already.  
+Where: `index.html`
+
+**#700 Audit issue 1011: how many matches the server names for one category**  
+Before: When the list of predictions is full, the oldest in the list goes, which is not always the oldest match.  
+Now: Only its own. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#701 Audit issue 1012: the same match twice in one answer**  
+Before: The same match can be saved twice when it was moved past midnight.  
+Now: It is one row. Only tennis has this part.  
+Where: `engine/tn-app-v2.js`
+
+**#702 Audit issue 1013: the league window opens at the league that is chosen**  
+Before: The league list opens a little too low.  
+Now: The league stands in sight. Football chooses its league with a normal list.  
+Where: `index.html`
+
+**#703 Audit issue 1014: the learning page when the past matches can not be read**  
+Before: A broken number in the ratings file would stop the whole Learning page.  
+Now: The rest is still shown. Only tennis has this part.  
+Where: `engine/tn-app-v2.js`
+
+**#704 Audit issue 1015: a change of the bend from the past matches**  
+Before: A change of the calibration from the past is not in the change list.  
+Now: It stands in the list of changes. Only tennis has this part.  
+Where: `engine/tn-app-v2.js`
+
+**#705 Audit issue 1016: a pick whose chance is no chance**  
+Before: Auto Parlay would take a chance above 100%. The engine makes none.  
+Now: It is not taken in Auto Parlay. American football and baseball looked at it already.  
+Where: `index.html`
+
+**#706 Audit issue 1017: a word in the place of a grade**  
+Before: A made-up grade as "Banana" would count as B.  
+Now: It is no grade. Football has no such choice.  
+Where: `index.html`
+
+**#707 Audit issue 1022: picks from the time when prices were kept**  
+Before: Old saved picks on the server still hold prices from long ago. Nothing shows them.  
+Now: The prices are taken out of the stored rows, and of a deleted pick only the mark stays. American football, baseball and football have no such fields in their rows; basketball and ice hockey keep their picks in another way.  
+Where: `worker/backend.js`
+
+**#708 Audit issue 1025: two passes of the server at the same moment**  
+Before: Two background passes at the same time do the work twice.  
+Now: The second one leaves again. In the other engines a pass writes each file only when nobody wrote in between.  
+Where: `worker/backend.js`
+
+**#709 Audit issue 1028: new ratings that come in while a match is asked for**  
+Before: If saving the ratings stops halfway, old and new ratings are mixed until the next time.  
+Now: Either the old set or the new one is served, never a mix. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#710 Audit issue 1029: a stored list of matches with a broken time**  
+Before: A damaged list of lines would never be made new.  
+Now: It is read anew. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#711 Audit issue 1031: the gain of a learnt edge**  
+Before: A rounded number can pass a limit it just misses.  
+Now: The rules look at the real number, only the text is rounded. American football and baseball learn a chance between fixed steps.  
+Where: `worker/edge-learn.js`
+
+**#712 Audit issue 1033: a notice when every phone has it switched off**  
+Before: The message log shows a message that was sent to nobody.  
+Now: Nothing is written down as sent.  
+Where: `worker/push.js`
+
+**#713 Audit issue 1039: a list of the store that breaks off**  
+Before: If the storage gives half a list, it is taken as whole.  
+Now: Half a list is no list. Basketball, ice hockey and football count such a list as not whole, or read no list.  
+Where: `worker/store.js`
+
+**#714 Audit issue 1045: the stored count of server requests**  
+Before: A damaged usage number could pause the background work for a short while.  
+Now: It is only used when it is a real count of today.  
+Where: `worker/usage.js`
+
+**#715 Audit issue 1048: the reason of a ready prediction**  
+Before: A long reason is cut in the middle of a sentence when it is shown again.  
+Now: It is kept whole. Only tennis has this part.  
+Where: `engine/tn-app-v2.js`

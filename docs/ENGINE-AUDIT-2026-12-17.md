@@ -1,5 +1,7 @@
 # Tennis calculation engine audit — fixes (17 Dec 2026)
 
+> Old report of 17 December 2026, kept for the record. Much of it changed since: how it works today stands in the code, `LOCKED-NOTES.md` and on the Learning page.
+
 | # | Issue | Fix | Where |
 |---|---|---|---|
 | 1 | Game-share log-odds used as the hold-logit gap (favourites under-rated) | exact conversion `TNEngine.gapForShareLogit`, standard error by the local slope; `k1` / `opp` removed | engine/tn-engine.js, engine/tn-app-v2.js `tnV2Strength` |

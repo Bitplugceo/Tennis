@@ -83,6 +83,8 @@ async function pushSendAll(env, st, cfg, msg, settled) {
     let code = 0; try { code = await pushSendOne(s, msg, vapid, cfg.subject); } catch (e) { code = -1; }
     res.push(code); codes.set(s.endpoint, code);
   }
+  /* LOCKED NOTE #712: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (!res.length) return { sent: 0, subs: subs.length }; /* every phone has this kind switched off: nothing was sent, so nothing is written down */
   const gone = (s) => codes.get(s.endpoint) === 404 || codes.get(s.endpoint) === 410;
   await pushChange(env, (x) => {
     x.subs = (x.subs || []).filter((s) => !gone(s)).map((s) => codes.has(s.endpoint) ? Object.assign(s, { lastCode: codes.get(s.endpoint), lastAt: Date.now() }) : s); x.sentAt = Date.now();

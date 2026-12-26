@@ -125,17 +125,18 @@ async function keysRoute(url, env) {
   if (!realDay(d)) return json({ ok: false, error: "bad_date" }, 400);
   const fx = await fixturesFor(env, [d]);
   const ids = fx.events.filter((e) => !/\//.test(String(e.home && e.home.name) + String(e.away && e.away.name))).slice(0, limit).map((e) => e.id);
-  const keys = {};
+  const keys = {}, errors = fx.errors.slice(); let read = 0;
   for (const id of ids) {
     /* LOCKED NOTE #604: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-    const ev = await cbGet(env, "/events/" + encodeURIComponent(id), FRESH.event); if (!ev.body) continue;
+    /* LOCKED NOTE #693: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const ev = await cbGet(env, "/events/" + encodeURIComponent(id), FRESH.event); if (!ev.body) { errors.push({ event: String(id), error: ev.error || "no_answer" }); continue; } read++; /* a match that gave no answer is told */
     const m = mapEvent(ev.body);
     m.lines.forEach((l) => { const k = l.cbKey; keys[k] = keys[k] || { classifiedAs: {}, events: 0, exampleSub: l.sub, verified: l.verified }; keys[k].classifiedAs[l.tnKey] = (keys[k].classifiedAs[l.tnKey] || 0) + 1; });
     /* LOCKED NOTE #544: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     Object.keys(m.unclassified).forEach((k) => { if (!keys[k]) keys[k] = { classifiedAs: {}, events: 0 }; if (!keys[k].unclassified) keys[k].unclassified = m.unclassified[k]; });
     Object.keys(ev.body.markets || {}).forEach((k) => { if (keys[k]) keys[k].events++; });
   }
-  return json({ ok: !fx.errors.length || fx.events.length > 0, build: BUILD, date: d, eventsChecked: ids.length, errors: fx.errors, keys, note: "Check each classification by hand on cloudbet.com, then add verified pairs to VERIFIED_KEYS in worker/cloudbet-map.js." });
+  return json({ ok: (!fx.errors.length || fx.events.length > 0) && (!ids.length || read > 0), build: BUILD, date: d, eventsChecked: read, errors, keys, note: "Check each classification by hand on cloudbet.com, then add verified pairs to VERIFIED_KEYS in worker/cloudbet-map.js." });
 }
 
 export default {

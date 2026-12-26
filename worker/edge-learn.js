@@ -41,7 +41,8 @@ export function pairedGain(rows, b, a) {
   const m = d.reduce((x, y) => x + y, 0) / n, v = n > 1 ? d.reduce((x, y) => x + (y - m) * (y - m), 0) / (n - 1) : 0, se = Math.sqrt(v / n);
   /* LOCKED NOTE #557: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   const z = se > 0 ? m / se : m > 0 ? Infinity : m < 0 ? -Infinity : 0, p = 0.5 * erfc(z / Math.SQRT2);
-  return { n, mean: round4(m), p: round4(p) };
+  /* LOCKED NOTE #711: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  return { n, mean: m, p }; /* the real numbers: the rules look at these, only the text is rounded */
 }
 export function edgeGrid(R) {
   R = R || R0; const out = [];
@@ -82,9 +83,9 @@ export function tuneEdge(rows, prev, now, R) {
   if (best === cur) return { state: Object.assign(state, { status: "kept (none of " + cands.length + " values beat " + pts(cur) + " on the older 70%)" }), log: null, n };
   const tb = scoreAt(test, best), tc = scoreAt(test, cur), g = pairedGain(test, best, cur);
   if (tb.k < R.minTestPlays || !(tb.u > tc.u)) return { state: Object.assign(state, { status: "kept (" + pts(best) + " did not beat " + pts(cur) + " on the newest 30%)" }), log: null, n };
-  if (!(g.mean >= R.minGain) || !(g.p <= R.alpha)) return { state: Object.assign(state, { status: "kept (" + pts(best) + " beat " + pts(cur) + " on the newest 30% by " + g.mean + " points a row, p=" + g.p + ": not proven; needs >= " + R.minGain + " and p <= " + R.alpha + ")" }), log: null, n };
+  if (!(g.mean >= R.minGain) || !(g.p <= R.alpha)) return { state: Object.assign(state, { status: "kept (" + pts(best) + " beat " + pts(cur) + " on the newest 30% by " + round4(g.mean) + " points a row, p=" + round4(g.p) + ": not proven; needs >= " + R.minGain + " and p <= " + R.alpha + ")" }), log: null, n };
   return { state: Object.assign(state, { v: best, prev: cur, changedAt: now, rolledBack: false, status: best > cur ? "raised" : "lowered" }), n,
-    log: { action: best > cur ? "raised" : "lowered", from: cur, to: best, reason: `${n} settled rows (${n - plays} NO PLAY), ${cands.length} values tried. Older 70%: ${bestU.u} points at ${pts(best)} vs ${scoreAt(train, cur).u} at ${pts(cur)}. Newest 30%: ${tb.u} vs ${tc.u} (gain ${g.mean} a row, p=${g.p})` } };
+    log: { action: best > cur ? "raised" : "lowered", from: cur, to: best, reason: `${n} settled rows (${n - plays} NO PLAY), ${cands.length} values tried. Older 70%: ${bestU.u} points at ${pts(best)} vs ${scoreAt(train, cur).u} at ${pts(cur)}. Newest 30%: ${tb.u} vs ${tc.u} (gain ${round4(g.mean)} a row, p=${round4(g.p)})` } };
 }
 export function tuneAll(rows, prev, now, R) {
   R = R || R0; const groups = new Map(), seen = new Set();

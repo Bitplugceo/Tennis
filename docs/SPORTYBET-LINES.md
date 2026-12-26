@@ -1,5 +1,7 @@
 # SportyBet lines and booking for the tennis engine
 
+> Old report of 17 December 2026, kept for the record. Much of it changed since: how it works today stands in the code, `LOCKED-NOTES.md` and on the Learning page.
+
 Date: 17 Dec 2026. This page covers where the tennis engine gets its lines and how it books them. It also covers how it keeps SportyBet's request count low and steady however many matches you predict.
 
 ## The idea in one line
