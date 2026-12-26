@@ -10,10 +10,10 @@ const SAME = {
   "line-watch.js": "b8c9be19a69b4814",
   "match-open.js": "7376bca256a65fca",
   "one-rule.js": "2530751c344bb8cc",
-  "phone-room.js": "09d40b5cc04d2981",
+  "phone-room.js": "b0ef6d65989e13b4",
   "raid.js": "d448db97e354242f",
   "slip-book.js": "50d2b4f099f8ec6a",
-  "table-view.js": "c8bd25c89998c1af",
+  "table-view.js": "c13048789523f4a9",
 };
 const dir = new URL("../shared/", import.meta.url), print = (f) => createHash("sha256").update(fs.readFileSync(new URL(f, dir))).digest("hex").slice(0, 16), here = fs.readdirSync(dir).filter((f) => f in SAME); let bad = 0;
 if (process.argv.includes("--show")) { here.forEach((f) => console.log(`  "${f}": "${print(f)}",`)); process.exit(0); }

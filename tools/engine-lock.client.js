@@ -82,13 +82,21 @@
     var u2 = core + (core.indexOf("?") >= 0 ? "&" : "?") + "lk=" + encodeURIComponent(t) + frag;
     return typeof input === "string" || !input || !input.url ? u2 : new Request(u2, input);
   }
+  /* a request of the page itself that has no limit of its own is given up after a minute and a half: one that hangs would hold up every later one of its kind */
+  function limited(input, init) {
+    if (init && init.signal || typeof input !== "string" || typeof AbortController !== "function") return init;
+    var c = new AbortController(); setTimeout(function () { var e = new Error("no answer in time"); e.name = "TimeoutError"; try { c.abort(e); } catch (_e) { } }, 90000);
+    return Object.assign({}, init, { signal: c.signal });
+  }
   window.fetch = function (input, init) {
     var u = workerUrl(input); if (!u) return nf.apply(this, arguments);
     var self = this;
     function run() {
-      if (mode === "legacy") return nf.call(self, input, init);
+      var lim = limited(input, init);
+      if (mode === "legacy") return nf.call(self, input, lim);
       var used = tok();
-      return nf.call(self, withTok(input, u, used), init).then(function (res) {
+      /* LOCKED NOTE #456: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      return nf.call(self, withTok(input, u, used), lim).then(function (res) {
         if (!res || res.status !== 401) return res;
         return res.clone().json().catch(function () { return null; }).then(function (j) {
           if (!j || j.error !== "pin_required") return res;
@@ -103,6 +111,9 @@
   function ended() { if (mode === "checking" || open()) return; var o = document.getElementById("engineLockOverlay"); if (!o || o.classList.contains("hidden")) show("Your unlock expired — enter your PIN"); }
   setInterval(ended, 15000);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) ended(); });
+  /* unlocked in another tab: this one opens too */
+  /* LOCKED NOTE #448: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  window.addEventListener("storage", function (e) { if (e.key !== KEY || !tok()) return; var o = document.getElementById("engineLockOverlay"); if (o && !o.classList.contains("hidden")) hide(); });
   /* [status, answer] of the lock server, or a fault after 15 seconds without one */
   function ask(path, init) {
     return new Promise(function (res, rej) {
@@ -142,6 +153,7 @@
         if (j && (j.locked || j.retryInMs > 0)) { if (er) er.textContent = "Too many wrong PINs — try again in " + Math.ceil(Number(j.retryInMs || 0) / 1000) + "s"; return; }
         if (j && j.wrong) { if (er) er.textContent = "Wrong PIN" + (j.triesLeft != null ? " (" + j.triesLeft + " tries before a wait)" : ""); return; }
         /* LOCKED NOTE #20: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+        if (j && j.error === "pin_not_4_to_8_digits") { if (er) er.textContent = "The PIN saved on the server is not 4 to 8 digits. Save a new one, then try again"; return; }
         if (j && j.error) { if (er) er.textContent = "The lock server can't check your PIN right now — try again in a minute"; return; }
         if (er) er.textContent = s === 429 ? "Server is rate-limited — wait a minute and press Unlock again" : "Can't reach the lock server — check your connection and try again";
       })

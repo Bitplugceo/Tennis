@@ -71,7 +71,9 @@ async function sportyRoute(sub, request, url, env, ctx, json) {
     /* LOCKED NOTE #187: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     const ids = askedIds.filter((x) => /^sr:match:\d{1,12}$/.test(x)).slice(0, 25), missing = askedIds.filter((x) => !ids.includes(x));
     const events = [];
-    for (const id of ids) { const e = srLiveEvent(await srMatch(id, 30), id); if (e) events.push(e); else missing.push(id); }
+    /* six at a time: one after the other a full page of matches took longer than the phone waits */
+    /* LOCKED NOTE #422: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    for (let i = 0; i < ids.length; i += 6) (await Promise.all(ids.slice(i, i + 6).map(async (id) => [id, srLiveEvent(await srMatch(id, 30), id)]))).forEach(([id, e]) => { if (e) events.push(e); else missing.push(id); });
     return sb({ tournaments: events.length ? [{ id: "sportradar", name: "in-play (Sportradar)", events }] : [] }, { source: "Sportradar match_info", at: Date.now(), asked: ids.length, missing });
   }
 
@@ -338,7 +340,8 @@ export async function settleStored(env) {
   const srRow = async (id) => { if (srRows.has(id)) return srRows.get(id); if (!turn.has(id)) return null; srUsed++; const r = srRowOf(await srMatch(id, 600), id); srRows.set(id, r); return r; };
   let opt = null; const optOf = async () => opt || (opt = { mtbPossible: mtbPossibleOf(((await getJson(env, "derived.json", null)).value || {}).cats) });
   for (const x of pending) { const rows = await loadDays(env, daysAround(Number(x.p.eventDate)), memo); const own = rows.get(x.p.eventId), row = usable(own) ? own : Number(x.p.eventDate) < now - 45 * 60e3 ? await srRow(x.p.eventId) : null; const s = settleFromRow(x.p, row, row && isRetiredStatus(row.st) ? await optOf() : null); if (s) verdicts.set(x.sig, s); }
-  if (verdicts.size) await writeRows(env, PK.kind, pending.filter((x) => verdicts.has(x.sig)), PK.key, PK.time, (r, x) => { const s = verdicts.get(x.sig); if (!r || !s || r.status !== "pending") { settled.delete(x.sig); return undefined; } r.status = s.status; r.actual = s.actual; if (s.score) r.score = s.score; r.settled = Date.now(); r.note = s.note; r.by = "worker"; settled.set(x.sig, pushItemOf(r.p, s.status, s.actual)); return r; });
+  /* LOCKED NOTE #420: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (verdicts.size) await writeRows(env, PK.kind, pending.filter((x) => verdicts.has(x.sig)), PK.key, PK.time, (r, x) => { const s = verdicts.get(x.sig); if (!r || !s || r.status !== "pending" || !sameBet(r.p, x.p)) { settled.delete(x.sig); return undefined; } /* the result of the old line never goes to a pick that was moved meanwhile */ r.status = s.status; r.actual = s.actual; if (s.score) r.score = s.score; r.settled = Date.now(); r.note = s.note; r.by = "worker"; settled.set(x.sig, pushItemOf(r.p, s.status, s.actual)); return r; });
   const results = new Map();
   for (const x of open) { const rows = await loadDays(env, daysAround(Number(x.start)), memo); const own = rows.get(x.eventId), r = ledgerResultOf(usable(own) ? own : await srRow(x.eventId)); if (r) results.set(x.eventId, r); }
   if (results.size) await writeRows(env, LG.kind, open.filter((x) => results.has(x.eventId)), LG.key, LG.time, (r, x) => { if (!r || r.result) { resultIds.delete(x.eventId); return undefined; } r.result = results.get(r.eventId); r.resAt = Date.now(); resultIds.add(x.eventId); return r; });
@@ -496,9 +499,11 @@ async function srDayCompact(env, date) {
   if (got && Array.isArray(got.games) && now - Number(got.at || 0) < 3 * 3600e3) return got.games;
   try {
     const r = await fetch(GISMO + "sport_matches/5/" + date + "/1", { headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0", Referer: "https://www.sportybet.com/" } });
-    if (r.ok) { const games = srCompactDay(await r.json()); if (games.length) { await putJson(env, k, { at: now, games }); return games; } }
+    /* an empty day counts only when the list itself came: a broken answer is empty too */
+    /* LOCKED NOTE #436: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (r.ok) { const j = await r.json(), games = srCompactDay(j); if (games.length || Array.isArray(j && j.doc && j.doc[0] && j.doc[0].data && j.doc[0].data.sport && j.doc[0].data.sport.realcategories)) { await putJson(env, k, { at: now, games }); return games; } }
   } catch (_e) {}
-  return got && Array.isArray(got.games) ? got.games : [];
+  return got && Array.isArray(got.games) && now - Number(got.at || 0) < 24 * 3600e3 ? got.games : [];
 }
 export async function cbFallbackStep(env, meta, snap, cb, now) {
   const age = snapshotAgeMs(snap, now), out = { snapshotAgeMin: Number.isFinite(age) ? Math.round(age / 60e3) : null, keyed: !!(cb && cb.keyed) };
@@ -610,7 +615,7 @@ export async function backendRoute(request, url, env, ctx, json) {
   if (p === "/tn/picks") return picksRoute(request, url, env, json);
   if (p === "/tn/ledger") return ledgerRoute(request, url, env, json);
   if (p === "/tn/predictions") return predictionsRoute(env, json);
-  if (p === "/tn/league-trust") return hasStore(env) ? json(await leagueTrustGet(env)) : json({ ok: false, error: "no_store" }, 503);
+  if (p === "/tn/league-trust") return hasStore(env) ? json(Object.assign({}, await leagueTrustGet(env), { edges: await edgeLearnGet(env) /* both or none */ })) : json({ ok: false, error: "no_store" }, 503);
   if (p === "/tn/min-edge") return hasStore(env) ? json(await edgeLearnGet(env)) : json({ ok: false, error: "no_store" }, 503);
   if (p === "/tn/fast") return fastRoute(request, url, env, json);
   if (p === "/tn/pool") return poolRoute(request, url, env, json);

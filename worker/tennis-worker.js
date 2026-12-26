@@ -47,7 +47,8 @@ async function cbGet(env, path, freshMs) {
   let body; try { body = JSON.parse(text); } catch (_e) { return (await staleOf(hit, path)) || { error: "cloudbet_not_json" }; }
   /* LOCKED NOTE #207: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   if (!cbShapeOk(path, body)) return (await staleOf(hit, path)) || { error: "cloudbet_unexpected_shape" };
-  await cache.put(ck, new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", "X-At": String(Date.now()), "Cache-Control": "max-age=1800" } }));
+  /* LOCKED NOTE #451: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  try { await cache.put(ck, new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", "X-At": String(Date.now()), "Cache-Control": "max-age=1800" } })); } catch (_e) { /* the answer is good, also when it can not be kept */ }
   return { body, cached: false, ageMs: 0 };
 }
 

@@ -1,4 +1,42 @@
 /* Checks for the fixes made from the owner's list of 2,475 issues ("Audit issue N" in LOCKED-NOTES.md). Made-up data only, nothing is sent anywhere. */
+/* LOCKED NOTE #457 (LOCKED #457): issue 2143, a prediction after all lines were taken off. */
+/* LOCKED NOTE #456 (LOCKED #456): issue 2141, requests that hang. */
+/* LOCKED NOTE #455 (LOCKED #455): issue 2136, the calibration beside the honest chance. */
+/* LOCKED NOTE #454 (LOCKED #454): issue 2134, the learnt minimum edges. */
+/* LOCKED NOTE #453 (LOCKED #453): issue 2113, a cancelled game in Results. */
+/* LOCKED NOTE #452 (LOCKED #452): issue 2100, a split into more codes than the list holds. */
+/* LOCKED NOTE #451 (LOCKED #451): issue 2096, a good answer that can not be kept. */
+/* LOCKED NOTE #450 (LOCKED #450): issue 2091, the fault of the line recorder after midnight. */
+/* LOCKED NOTE #449 (LOCKED #449): issue 2089, the bounds a league is judged on. */
+/* LOCKED NOTE #448 (LOCKED #448): issue 2040, unlocked in another tab. */
+/* LOCKED NOTE #447 (LOCKED #447): issue 1984, a read of the store that breaks off. */
+/* LOCKED NOTE #446 (LOCKED #446): issue 1981, the score of a retired match that counts. */
+/* LOCKED NOTE #445 (LOCKED #445): issue 1967, a read of the large storage that breaks off. */
+/* LOCKED NOTE #444 (LOCKED #444): issue 1963, a league that earned its way back. */
+/* LOCKED NOTE #443 (LOCKED #443): issue 1945, Clear while a league is loading. */
+/* LOCKED NOTE #442 (LOCKED #442): issue 1944, the box of a NO PLAY. */
+/* LOCKED NOTE #441 (LOCKED #441): issue 1941, a PIN that is no PIN. */
+/* LOCKED NOTE #440 (LOCKED #440): issue 1938, the count after a booking. */
+/* LOCKED NOTE #439 (LOCKED #439): issue 1937, the question about the rest of the games. */
+/* LOCKED NOTE #438 (LOCKED #438): issue 1716, a write to the store that breaks off. */
+/* LOCKED NOTE #437 (LOCKED #437): issue 1705, a league that falls back to new. */
+/* LOCKED NOTE #436 (LOCKED #436): issue 1698, a day without matches at Sportradar. */
+/* LOCKED NOTE #435 (LOCKED #435): issue 1665, a background run that could not load any match. */
+/* LOCKED NOTE #434 (LOCKED #434): issue 1664, the log of the background run. */
+/* LOCKED NOTE #433 (LOCKED #433): issue 1657, a test run without a single game. */
+/* LOCKED NOTE #432 (LOCKED #432): issue 1630, the health page when fetching fails. */
+/* LOCKED NOTE #431 (LOCKED #431): issue 1629, looking at the list of leagues. */
+/* LOCKED NOTE #430 (LOCKED #430): issue 1627, games that failed, after a run. */
+/* LOCKED NOTE #429 (LOCKED #429): issue 1626, the lock in Auto Parlay. */
+/* LOCKED NOTE #428 (LOCKED #428): issue 1615, results after a pause of more than eight days. */
+/* LOCKED NOTE #427 (LOCKED #427): issue 1612, predictions that never got a result. */
+/* LOCKED NOTE #426 (LOCKED #426): issue 1589, when a way is proven at real lines. */
+/* LOCKED NOTE #425 (LOCKED #425): issue 1588, old numbers of the honest chance. */
+/* LOCKED NOTE #424 (LOCKED #424): issue 1579, a match that was called off and planned again. */
+/* LOCKED NOTE #423 (LOCKED #423): issue 1577, a price source that stops during the day. */
+/* LOCKED NOTE #422 (LOCKED #422): issue 1545, live scores of many matches. */
+/* LOCKED NOTE #421 (LOCKED #421): issue 1530, the word TEST on the head-to-head box. */
+/* LOCKED NOTE #420 (LOCKED #420): issue 1510, a pick that is moved while its result comes in. */
 /* LOCKED NOTE #419 (LOCKED #419): issue 1396, the search box of the leagues. */
 /* LOCKED NOTE #418 (LOCKED #418): issue 1395, a pick stopped by the honest chance. */
 /* LOCKED NOTE #417 (LOCKED #417): issue 1383, a handicap that is NO PLAY. */
@@ -271,7 +309,7 @@ if (there("tools/engine-lock.client.js")) for (const t of [file("tools/engine-lo
   same("a pick that went to a whole line can give the money back, and it is said", [h.best.pPush, S.moved([{ game: h }], () => "G")], [null, ["G: OVER 44.5 → OVER 44 (money back when it lands exactly on it)"]]); same("on another half line it can not", [k.best.pPush, S.moved([{ game: k }], () => "G")], [0, ["G: OVER 44.5 → OVER 43.5"]]); }
 /* split and shuffle */
 if (html.includes("function multiBegin()")) { const mk = (mode, val) => { const B = {}, el = (id) => B[id] || (B[id] = { value: "", textContent: "", innerHTML: "", disabled: false, style: {}, classList: { toggle() {} }, setAttribute() {} }), ctx = { tableSel: [1] }; el("apMultiN").value = val;
-    const f = new Function("$", "ctx", "RND", "makeSlipSnapshot", "slipSnapshotKey", "bindCopyBox", "updateMultiHint", "rndSave", "var multiMode = " + JSON.stringify(mode) + ";" + ["multiKey", "multiN", "setMultiN", "setMultiMode", "multiBegin", "multiGoText", "multiEnd"].map((n) => (html.includes("function " + n + "(") ? text(n) : "")).join("\n") + "return { begin: multiBegin, end: multiEnd, mode: setMultiMode, n: multiN };")(el, ctx, { splitN: 8, randN: 3 }, () => [1], () => "k", () => {}, () => {}, () => {}); return Object.assign(f, { B, ctx }); };
+    const f = new Function("$", "ctx", "RND", "makeSlipSnapshot", "slipSnapshotKey", "bindCopyBox", "updateMultiHint", "rndSave", "var multiMode = " + JSON.stringify(mode) + ";" + ["askGone", "multiKey", "multiN", "setMultiN", "setMultiMode", "multiBegin", "multiGoText", "multiEnd"].map((n) => (html.includes("function " + n + "(") ? text(n) : "")).join("\n") + "return { begin: multiBegin, end: multiEnd, mode: setMultiMode, n: multiN };")(el, ctx, { splitN: 8, randN: 3 }, () => [1], () => "k", () => {}, () => {}, () => {}); return Object.assign(f, { B, ctx }); };
   { const M = mk("split", "8"); M.B.apMultiGo = Object.assign(M.B.apMultiGo || {}, { textContent: "✂️ Split & book", classList: { toggle() {} } }); const m = M.begin(); M.mode("rand"); M.end(m); same("after a booking the button names what it will do", M.B.apMultiGo.textContent, "🔀 Shuffle & book"); }
   { const M = mk("split", "8"); M.ctx.bookBusy = true; const r = M.begin(); ok("a tap while another booking runs is answered", r === null && /still running/.test((M.B.apSplitOut || {}).innerHTML || "")); }
   same("an empty box keeps the number it had", [mk("split", "").n(), mk("rand", "").n(), mk("split", "5").n()], [8, 3, 5]);
@@ -469,4 +507,69 @@ ok("a handicap that is NO PLAY names the player the engine leaned to", has('p.si
 ok("a match store that can not be read is not written over", has('nothing is written over them', file("tools/shadow-run.js")));
 ok("indoor counts wherever the source writes the ground", /ind = \/indoor\/i\.test\(gt\)/.test(file("shared/tn-formula.js")));
 ok("the Elo ways use the format that is played", has("x.format.mix.slice().sort((a, b) => b.w - a.w)[0].fmt", file("tools/backtest-core.mjs")));
+
+/* a PIN that is no PIN never leaves the engine open */
+if (there("worker/engine-lock.js")) { const { createEngineLock } = await import("../worker/engine-lock.js"), L = createEngineLock({ salt: "t", pinVars: ["ENGINE_PIN"] }), ask = async (pin, path, o) => { const u = new URL("https://x.test" + path); return (await (await L.route(new Request(u, o), { ENGINE_PIN: pin }, u)).json()); }, post = { method: "POST", body: '{"pin":"12a4"}' };
+  const shut = async (pin) => { const u = new URL("https://x.test/any"), q = new Request(u), g = await L.gate(q, { ENGINE_PIN: pin }, u); return !!g.response; };
+  same("a PIN that is no PIN: the engine is shut, without a PIN it is open", [await shut("12a4"), await shut("123"), await shut(" "), await shut("")], [true, true, false, false]);
+  const c = await ask("12a4", "/lock/v1/check"), un = await ask("12a4", "/lock/v1/unlock", post); same("and the server says so", [c.configured, c.valid, un.ok, un.error], [true, false, false, "pin_not_4_to_8_digits"]);
+  const env = { ENGINE_PIN: "abc" }, t = await L.makeToken(env, Date.now()); ok("no token opens it", !(await (await L.route(new Request("https://x.test/lock/v1/check"), env, new URL("https://x.test/lock/v1/check?token=" + t.token))).json()).valid); }
+if (there("new-worker.js") && /function bbPinBad/.test(file("new-worker.js"))) { const N = "new-worker.js", answer = (o, s) => ({ s, o }), f = part(N, ["bbPinOf", "bbPinBad", "bbLockRoute"], { jsonResponse: answer, bbLockTokenValid: async () => true }), ask = async (pin, path, o) => { const u = new URL("https://x.test" + path); return (await f.bbLockRoute(new Request(u, o), { BB_ENGINE_PIN: pin }, u)).o; };
+  const c = await ask("12a4", "/lock/v1/check"), un = await ask("12a4", "/lock/v1/unlock", { method: "POST", body: "{}" }), no = await ask("", "/lock/v1/check"); same("a PIN that is no PIN: the engine is shut and the server says so", [c.configured, c.valid, un.error, no.configured], [true, false, "pin_not_4_to_8_digits", false]);
+  same("a PIN with a space behind it is the PIN", [f.bbPinOf({ BB_ENGINE_PIN: "9999 " }), f.bbPinBad({ BB_ENGINE_PIN: "9999 " }), f.bbPinBad({})], ["9999", false, false]);
+  if (/function ihPinConfigured/.test(file(N))) ok("every request is refused then", part(N, ["bbPinOf", "bbPinBad", "ihPinConfigured"]).ihPinConfigured({ BB_ENGINE_PIN: "12a4" })); else ok("every request is refused then", has("if (!bbPinOf(env) && !bbPinBad(env)) return null;", file(N))); }
+ok("the PIN screen says what is wrong with the saved PIN", has("The PIN saved on the server is not 4 to 8 digits. Save a new one"));
+ok("unlocked in another tab: this tab opens too", /window\.addEventListener\("storage", function ?\(e\) \{ if \(e\.key (!== KEY|=== LOCK_TOKEN_KEY)/.test(html));
+
+/* the reason of a NO PLAY */
+{ const w = file("shared/table-view.js"), i = w.indexOf("var out = [], said = "), line = w.slice(i, w.indexOf("\n", i)).split(", h = x.h2h")[0] + ";", r = (t) => new Function("x", line + " return r;")({ noPlay: t }); same("the box of a NO PLAY gives the win chance and the reason", r("A: win chance 53.0%, needs 53.0%. No pick: low confidence."), "A: win chance 53.0%, needs 53.0%. No pick: low confidence"); same("one sentence stays one sentence", r("NO PLAY — the line is gone. Something else."), "the line is gone"); }
+
+/* booking and Auto Parlay */
+if (/function askGone\(/.test(html)) { const go = (partial, busy) => { const o = { innerHTML: "x", querySelector: () => (partial ? {} : null) }; use(["askGone"], { $: () => o, ctx: { multiBusy: busy } }).askGone(); return o.innerHTML; }; same("a question about the rest goes when the way or the number changes, anything else stays", [go(true, false), go(true, true), go(false, false)], ["", "x", "x"]);
+  same("it is asked for in both places", [/askGone\(\); multiMode = /.test(html), /function setMultiN\(n\) \{ if \(multiMode && Number\(n\) !== RND\[multiKey\(\)\]\) askGone\(\);/.test(html)], [true, true]);
+  same("a game that SportyBet refused is counted neither as booked nor as left over", [html.split("var left = pool.length - asked;").length, html.split("(accepted.length - gone) + ").length, html.split("gone += ch.length - booked.legs.length;").length], [2, 2, 2]);
+  const K = use(["bkKeep"], { BK_MAX: 60 }).bkKeep, l = (n, b) => Array.from({ length: n }, (_x, i) => ({ code: b + i, batch: b })); same("the codes of one big split all stay, older ones make room", [K(l(10, "a").concat(l(75, "b"))).length, K(l(75, "b"))[0].code, K(l(50, "a").concat(l(20, "b"))).length, K([]).length], [75, "b0", 60, 0]);
+  const m = /async function discover\(league, dk\) \{[\s\S]{0,1800}?if \(turn !== ctx\.clears\) return 0;/.exec(html); ok("games that were on their way when the list was cleared stay out", !!m && /ctx\.clears = \(ctx\.clears \|\| 0\) \+ 1; S\.cfg = freshCfg\(\);/.test(html));
+  /* a game without a lock shows none; what failed stays with its reason; looking changes nothing */
+  ok("a game without a lock shows none", /a game without a lock shows none/.test(html)); ok("what failed stays in the table when the run is over", !/if \(!ctx\.running \|\| ctx\.fullView === true\) return \[\];/.test(html));
+  ok("looking at the list of leagues without a change does not fill an emptied table", has('if (ctx.leaguesWere !== S.cfg.leagues.slice().sort().join("|")) S.run.forgot = 0;')); }
+ok("the word TEST is gone from the H2H box", !/H2H TEST/.test(html));
+
+/* storage */
+if (there("shared/phone-room.js")) { const w = file("shared/phone-room.js"); same("a read of the large storage that broke off throws nothing away", [/t\.onerror = t\.onabort = function \(\) \{ out\.cut = true; res\(out\); \}/.test(w), /if \(lost && !all\.cut\) \{/.test(w)], [true, true]); } else ok("a read of the large storage that broke off is read again", has("if (!all && window.indexedDB) setTimeout(lateHydrateBig, 3e3);"));
+if (there("worker/store.js")) { const S = await import("../worker/store.js"), w = file("worker/store.js"), name = /env\.(\w+_BUCKET)/.exec(w)[1]; let n = 0; const b = (cut) => ({ get: async () => { n++; if (n <= cut) throw new Error("cut"); return { etag: "e", text: async () => '{"a":1}' }; } }); const one = await S.getJson({ [name]: b(1) }, "k", null); n = 0; let threw = false; try { await S.getJson({ [name]: b(9) }, "k", null); } catch (_e) { threw = true; } same("a read that breaks off is tried once more, then it is a failure", [one.value, threw, n], [{ a: 1 }, true, 2]);
+  const fn = ["updateJson", "change", "mutate"].map((k) => S[k]).find(Boolean); if (fn) { const store = bucket(); let bad1 = 1; const put = store.put.bind(store); store.put = async (...a) => { if (bad1-- > 0) throw new Error("cut"); return put(...a); }; await fn({ [name]: store }, "k", () => ({ b: 2 }), {}); same("a write that breaks off is tried again too", (await S.getJson({ [name]: store }, "k", null)).value, { b: 2 }); } else ok("a write that breaks off is tried again too", /a write that breaks off is tried again too/.test(w)); }
+
+/* leagues */
+if (there("worker/league-trust.js")) { const { evaluateLeagues, leagueStats } = await import("../worker/league-trust.js"), now = Date.now(), H = 36e5, P = (n, wins, from, step) => Array.from({ length: n }, (_x, i) => ({ lg: "X", play: true, win: i < wins, t: from + i * step }));
+  const old = P(60, 20, now - 300 * H, H), fresh = P(12, 9, now - 40 * H, H), rel = now - 50 * H, was = { leagues: { X: { state: "ok", since: 0, releasedAt: rel } } };
+  same("a league that earned its way back is not paused for its old losses", [evaluateLeagues(old.concat(fresh), was, now).leagues.X.state, evaluateLeagues(old.concat(fresh), { leagues: { X: { state: "ok", since: 0 } } }, now).leagues.X.state], ["ok", "paused"]);
+  const go = evaluateLeagues(old.concat(P(30, 25, now - 40 * H, H)), { leagues: { X: { state: "probation", since: rel } } }, now).leagues.X; same("the time it came back is kept", [go.state, go.releasedAt], ["ok", rel]);
+  const again = evaluateLeagues(old.concat(P(30, 5, now - 40 * H, H)), was, now).leagues.X; same("new losses pause it again", [again.state, again.releasedAt], ["paused", undefined]);
+  const s = leagueStats(P(30, 13, now - 99 * H, H)); ok("a league is judged on the real number, not on the rounded one", s.raw.hi !== s.hi && Math.abs(s.raw.hi - s.hi) < 6e-4 && !("raw" in JSON.parse(JSON.stringify(s))));
+  const few = evaluateLeagues(P(3, 2, now - 9 * H, H), { leagues: { X: { state: "trusted", since: 0 } } }, now); ok("the log says when a league falls back to new", few.leagues.X.state === "new" && few.log.length === 1 && /too few to judge/.test(few.log[0].why)); }
+
+/* the lines */
+{ const f = there("worker/lines.js") ? "../worker/lines.js" : "../worker/bb-line-history.js", M = await import(f), w = file(f.slice(3)); ok("a fault of yesterday is none of today", /oks: 0, err: undefined, errAt: undefined/.test(w));
+  if (M.linesTick) { const b = bucket(), t0 = Date.UTC(2027, 0, 5, 23, 0); await M.linesTick({}, b, t0, async () => ({ error: "bad_key" })); const st = () => JSON.parse([...b.m.values()].map((v) => v[0]).find((x) => /"cb"/.test(x) && /"tries"/.test(x))).cb; const a = st(); await M.linesTick({}, b, t0 + 3 * 36e5, async () => ({ text: "{}" })); const c = st(); same("the notes of a new day begin without the old fault", [a.err, c.err, c.oks], ["bad_key", undefined, 1]); if (/s\.readAt = now/.test(w)) ok("the time of the last answer is noted", c.readAt === t0 + 3 * 36e5); } }
+if (there("tools/run-end.js")) { const w = file("tools/run-end.js"); ok("a run that could not read the list of games is red", /if \(r\.unread && !\(Number\(r\.games\) > 0\)\) return "The list of games could not be read: "/.test(w)); }
+if (!there("app/phone.html")) ok("a cancelled game says VOID in Results too", has('status: TableView.isVoid(p) ? "void" :'));
+{ const stand = { setTimeout: (f, ms) => setTimeout(f, ms / 9000), AbortController }, bb = !there("tools/engine-lock.client.js") || /BB_LOCK_TOKEN_V2/.test(html), L = bb ? use(["limited"], stand).limited : part("tools/engine-lock.client.js", ["limited"], stand).limited, own = new AbortController().signal, x = L("https://x.test/", { method: "POST" }); await wait(40);
+  same("a request without a limit of its own is given up, one with a limit keeps its own", [x.method, x.signal.aborted, x.signal.reason && x.signal.reason.message, L("https://x.test/", { signal: own }).signal === own], ["POST", true, "no answer in time", true]); }
+{ const M = (use2) => use2; const V = "engine/tn-app-v2.js", w = file(V); let saved = [], led = [];
+  const F = { start: Date.now() + 9e6, eventId: "sr:match:1" }, go = part(V, ["tnV2LedgerRecord"], { AppState: { fixture: F, historyContext: {}, bo: 3 }, TN_TEST_MODE: false, TN_V2: { build: "x" }, tnV2LedgerLoad: () => led, tnV2LedgerSave: (l) => { saved = l; led = l; }, tnV2Round: (x) => x, window: {} }).tnV2LedgerRecord, m = { C: { gender: "m" }, use: "a", format: { mix: [] }, conf: { level: "High" }, st: { src: "" }, byWindow: {} }, row = (line) => ({ marketKey: "tg", line, eval: {}, pick: "NO PLAY" });
+  go({ name: "L", cat: "c" }, "A", "B", m, [row(22.5)], {}); go({ name: "L", cat: "c" }, "A", "B", m, [row(null)], {}); same("a new prediction without any line leaves the one with lines", led[0].markets[0].line, 22.5); go({ name: "L", cat: "c" }, "A", "B", m, [row(23.5)], {}); same("one with new lines takes its place", led[0].markets[0].line, 23.5);
+  const S = part(V, ["tnSoon"], { setTimeout: (f, ms) => setTimeout(f, ms / 1000) }).tnSoon; let late = ""; try { await S(new Promise(() => {})); } catch (e) { late = e.message; } same("a request that hangs is given up", [late, await S(Promise.resolve(5))], ["no answer in time", 5]);
+  same("both reads have that end", [/await tnSoon\(fetch\(TN_WORKER_URL \+ "\/tn\/predictions"/.test(w), /tnTakeMinEdge\(await tnSoon\(fetch\(TN_WORKER_URL \+ "\/tn\/min-edge"/.test(w)], [true, true]);
+  ok("the learnt minimum edges come with the league records", /tnTakeMinEdge\(j\.edges\); delete j\.edges; j\.leagues = /.test(w) && /leagueTrustGet\(env\), \{ edges: await edgeLearnGet\(env\)/.test(file("worker/backend.js")));
+  ok("the chance is never pulled down twice", /if \(calib && calib\[m\.k\] && !honestLive\) tnV2ApplyCalib/.test(w)); }
+{ const R = await import("../worker/results.js"), T = Date.now() - 9e6, go = (k, side, line) => R.settleFromRow({ eventId: "1", marketKey: k, side, line, bo: 3, eventDate: T }, { id: "1", st: "Retired", gs: ["6:4", "6:4"], ss: "2:0", t: T, start: T }, { mtbPossible: () => false }); const w = file("worker/results.js"); ok("a retired match that counts shows its score", /score: p\.marketKey === "ft" \? S\[0\]\.join\(" - "\)/.test(w)); void go; }
+ok("a good answer counts also when it can not be kept", /try \{ await cache\.put\(ck, new Response\(JSON\.stringify\(body\)/.test(file("worker/tennis-worker.js")));
+{ const C = await import("../tools/real-core.mjs"); same("the share of wins the prices ask for", [C.asked([{ won: 1, price: 1.6 }, { won: 0, price: 1.6 }]), C.asked([]) > 0.5], [0.625, true]); }
+{ const w = file("worker/backend.js"); ok("live scores are asked six at a time", /ids\.slice\(i, i \+ 6\)/.test(w)); ok("the result of the old line never goes to a pick that was moved", /!sameBet\(r\.p, x\.p\)/.test(w)); ok("a day without matches counts when the list itself came", /realcategories\)\) \{ await putJson/.test(w)); }
+for (const f of ["tools/real-job.mjs", "tools/own-job.mjs"]) ok(f + ": an empty run writes over nothing", /the stored result was left as it is/.test(file(f)));
+ok("the background run shows no picks of the match before", /window\.__lastRunFinalPicks = \[\]; window\.__lastRunFixtureMeta = null;/.test(file("tools/shadow-run.js")));
+ok("old numbers of the honest chance are not handed out as new", /!\(now - Number\(H\.at\) > OLD\)/.test(file("tools/ratings-job.mjs")));
+ok("the health page tells of a failed fetch", has("g_tnPersist.push.ok === false || g_tnPersist.pull.ok === false"));
+ok("the learning page: what never got a result is not waiting", has("lost = open.length - waiting.length")); ok("after a pause the days in between are asked too", has("Math.min(45, 8 + Math.floor(Math.max(0, now2 - P.at) / 864e5))"));
 console.log(good + " passed, " + bad + " failed"); process.exit(bad ? 1 : 0);

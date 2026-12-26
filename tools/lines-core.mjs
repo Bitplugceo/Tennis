@@ -148,7 +148,8 @@ export function foldPiece(st, piece) {
     if (piece.src === "sr") {
       const x = gameAt(st, String(g.i), g.t); x.t = g.t; if (g.h[0]) { x.hn = g.h; x.an = g.a; } if (!x.h) { x.h = g.h[0]; x.a = g.a[0]; x.l = g.l; x.c = g.c; x.li = g.li; }
       for (const k of ["hi", "ai", "si", "w", "ng", "bo"]) if (g[k] != null) x[k] = g[k];
-      if (VOID.has(g.s)) { x.void = g.s; delete x.r; delete x.st; } else if (g.r && (ENDED.has(g.s) || g.ms === "result")) { x.r = { s: g.s, r: g.r, ft: g.ft, p: g.p, ot: g.ot, at: piece.at }; delete x.st; delete x.void; } else if (!x.r) x.st = [g.s, g.ms || null, piece.at];
+      /* LOCKED NOTE #424: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      if (VOID.has(g.s)) { x.void = g.s; delete x.r; delete x.st; } else if (g.r && (ENDED.has(g.s) || g.ms === "result")) { x.r = { s: g.s, r: g.r, ft: g.ft, p: g.p, ot: g.ot, at: piece.at }; delete x.st; delete x.void; } else { if (g.t > piece.at) { delete x.void; delete x.r; } /* planned again for later: it is no longer called off or over */ if (!x.r && !x.void) x.st = [g.s, g.ms || null, piece.at]; }
       used++; continue;
     }
     if (!(g.t > piece.at)) continue;

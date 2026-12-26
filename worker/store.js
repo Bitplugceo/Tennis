@@ -4,10 +4,11 @@ export function hasStore(env) { return !!(env && env.BRAIN_BUCKET && typeof env.
 
 export async function getJson(env, key, dflt) {
   if (!hasStore(env)) return { value: dflt, etag: null };
-  const o = await env.BRAIN_BUCKET.get(PREFIX + key);
-  if (!o) return { value: dflt, etag: null };
+  /* a read that breaks off is tried once more */
+  /* LOCKED NOTE #447: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  let o, text; for (let i = 0; ; i++) try { o = await env.BRAIN_BUCKET.get(PREFIX + key); if (!o) return { value: dflt, etag: null }; text = await o.text(); break; } catch (e) { if (i) throw e; }
   /* LOCKED NOTE #133: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-  const text = await o.text(); /* a read that breaks off is a failure, never an empty file */
+  /* a read that breaks off is a failure, never an empty file */
   try { return { value: JSON.parse(text), etag: o.etag || null }; } catch (_e) { return { value: dflt, etag: o.etag || null, unreadable: true, raw: text }; }
 }
 export async function putJson(env, key, value, onlyIf) {
@@ -18,6 +19,7 @@ export async function putJson(env, key, value, onlyIf) {
 }
 export async function update(env, key, dflt, fn) {
   for (let attempt = 0; attempt < 5; attempt++) {
+    /* LOCKED NOTE #438: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     let cur; try { cur = await getJson(env, key, typeof dflt === "function" ? dflt() : JSON.parse(JSON.stringify(dflt))); } catch (e) { if (attempt < 4) continue; throw e; }
     if (cur.unreadable) {
       /* Design: The bytes of a file that can not be read are kept once, under a name made from the bytes, so trying again adds no more copies. A file of picks also holds
@@ -31,7 +33,7 @@ export async function update(env, key, dflt, fn) {
     const out = await fn(cur.value);
     if (out === false) return cur.value;
     const next = out === undefined ? cur.value : out;
-    const put = await putJson(env, key, next, cur.etag ? { etagMatches: cur.etag } : { etagDoesNotMatch: "*" }); /* the first write too: two at once must not take each other's place */
+    let put; try { put = await putJson(env, key, next, cur.etag ? { etagMatches: cur.etag } : { etagDoesNotMatch: "*" }); } catch (e) { if (attempt < 4) continue; throw e; } /* a write that breaks off is tried again too */ /* the first write too: two at once must not take each other's place */
     if (put) return next;
   }
   throw new Error("store_conflict:" + key);

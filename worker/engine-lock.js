@@ -11,6 +11,8 @@ export function createEngineLock(opt) {
   const bucket = (env) => (opt && typeof opt.bucket === "function" ? opt.bucket(env) : env && env.BRAIN_BUCKET) || null;
   const passed = new WeakSet();
   const pinOf = (env) => { for (const k of vars) { const v = String(env && env[k] || "").trim(); if (/^\d{4,8}$/.test(v)) return v; } return ""; };
+  /* a PIN is saved but it is no PIN (not 4 to 8 digits): the engine stays shut and says so, it never stands open without a word */
+  const badPin = (env) => !pinOf(env) && vars.some((k) => String(env && env[k] || "").trim() !== "");
   const keyVar = (opt && opt.keyVar) || "ENGINE_LOCK_KEY", keyStore = opt && typeof opt.keyStore === "function" ? opt.keyStore : null;
   let storedKey = null;
   async function key(env) {
@@ -30,10 +32,11 @@ export function createEngineLock(opt) {
   }
   async function route(request, env, url) {
     if (!url.pathname.startsWith("/lock/v1/")) return null;
-    const now = Date.now(), configured = !!pinOf(env);
-    if (url.pathname === "/lock/v1/check") return configured ? J({ ok: true, configured: true, valid: await valid(env, url.searchParams.get("token"), now) }) : J({ ok: true, configured: false });
+    const now = Date.now(), bad = badPin(env), configured = bad || !!pinOf(env);
+    if (url.pathname === "/lock/v1/check") return configured ? J({ ok: true, configured: true, valid: !bad && await valid(env, url.searchParams.get("token"), now) }) : J({ ok: true, configured: false });
     if (url.pathname !== "/lock/v1/unlock" || request.method !== "POST") return J({ ok: false, error: "not_found" }, 404);
     if (!configured) return J({ ok: false, configured: false });
+    if (bad) return J({ ok: false, configured: true, error: "pin_not_4_to_8_digits" }, 503);
     let body = null; try { body = JSON.parse((await request.text()).slice(0, 200)); } catch (_e) { body = null; }
     const pin = String(body && body.pin || ""), ip = request.headers.get("CF-Connecting-IP") || "unknown", B = bucket(env);
     const failKey = "lock/v1/fails/" + (await sha256Hex(salt + "-lock|" + ip)).slice(0, 32);
@@ -66,11 +69,12 @@ export function createEngineLock(opt) {
   async function gate(request, env, url) {
     let lk = url.searchParams.get("lk");
     if (lk !== null) { url = new URL(url.toString()); url.searchParams.delete("lk"); request = new Request(url.toString(), request); }
-    if (!pinOf(env) || request.method === "OPTIONS" || url.pathname.startsWith("/lock/v1/") || url.pathname === "/health") { passed.add(request); return { request, url }; }
+    if (!pinOf(env) && !badPin(env) || request.method === "OPTIONS" || url.pathname.startsWith("/lock/v1/") || url.pathname === "/health") { passed.add(request); return { request, url }; }
     const tok = String(lk || request.headers.get("X-Engine-Proxy-Token") || "");
-    if (tok && await valid(env, tok, Date.now())) { passed.add(request); return { request, url }; }
+    /* LOCKED NOTE #441: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (tok && pinOf(env) && await valid(env, tok, Date.now())) { passed.add(request); return { request, url }; }
     return { response: J({ ok: false, error: "pin_required", locked: true }, 401) };
   }
-  const allowed = (request, env) => !pinOf(env) || passed.has(request);
-  return { pinOf, configured: (env) => !!pinOf(env), route, gate, valid, makeToken, allowed };
+  const allowed = (request, env) => !pinOf(env) && !badPin(env) || passed.has(request);
+  return { pinOf, configured: (env) => badPin(env) || !!pinOf(env), route, gate, valid, makeToken, allowed };
 }

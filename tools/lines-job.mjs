@@ -13,7 +13,10 @@ export const scoreDays = (now, first) => (first || new Date(now).getUTCHours() %
 export function trouble(state, seen, now) {
   const last = Math.max(0, ...Object.values((state && state.last) || {}).map(Number)), cb = (state && state.cb) || {};
   if (!last || now - last > 3 * HOUR) return "the recorder stands still (last read " + (last ? Math.round((now - last) / 60e3) + " min ago" : "never") + ")";
-  if (!seen.cb.pieces && (Number(cb.errAt) || 0) > (Number(cb.okAt) || 0) && !(cb.oks > 0)) return /40[13]/.test(cb.err) ? "Cloudbet refuses the key of this repository (" + cb.err + "): put a new key under Settings, Secrets and variables, Actions" : "Cloudbet let no read through (" + cb.err + ")";
+  const good = Math.max(Number(cb.okAt) || 0, Number(cb.readAt) || 0);
+  /* no answer for three hours is a fault, also on a day that began well; an answer without games is an answer */
+  /* LOCKED NOTE #423: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (!seen.cb.pieces && (Number(cb.errAt) || 0) > good && (cb.readAt ? now - good > 3 * HOUR : !(cb.oks > 0))) return /40[13]/.test(cb.err) ? "Cloudbet refuses the key of this repository (" + cb.err + "): put a new key under Settings, Secrets and variables, Actions" : "Cloudbet let no read through (" + cb.err + ")";
   /* LOCKED NOTE #258: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   return seen.sr.pieces ? null : "no score list was read";
 }

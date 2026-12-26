@@ -129,11 +129,13 @@ function tnGradeOf(p) { return p >= TN_GRADE_CUTS.A ? "A" : p >= TN_GRADE_CUTS.B
 /* Design: lines only. The side with the higher win chance (pushes left out) is judged against an even 50%: it needs the
    minimum edge, enough history and a verified line. A market with no line is NO PLAY. */
 function tnV2Evaluate(M, inputs, conf, calib) {
+  const honestLive = ((typeof tnForm !== "undefined" && tnForm.honest && tnForm.honest()) || {}).state === "LIVE";
   return TN_V2_MARKETS.map((m) => {
     const inp = inputs[m.k];
     const badLine = Number.isNaN(inp.line) || (inp.line !== null && Math.abs(inp.line * 2 - Math.round(inp.line * 2)) > 1e-9);
     const r = TNEngine.evaluateMarket(m.k, M, badLine ? null : inp.line);
-    if (calib && calib[m.k]) tnV2ApplyCalib(r, calib[m.k]);
+    /* LOCKED NOTE #455: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (calib && calib[m.k] && !honestLive) tnV2ApplyCalib(r, calib[m.k]); /* the honest chance learnt from the raw chance: the same difference is never pulled down twice */
     const label = m.k === "pa" ? (AppState.nameA || "Player A") + " games" : m.k === "pb" ? (AppState.nameB || "Player B") + " games" : m.label;
     const row = { marketKey: m.k, name: label, line: badLine ? NaNv : inp.line, proj: r.projection, fairLine: r.fairLine, eval: r, meta: inp.meta, conf: conf.level, pick: "NO PLAY", grade: "", side: "", reason: "" };
     if (badLine) { row.reason = "The line is not a whole or half number (quarter lines are not supported)."; return row; }
@@ -221,10 +223,12 @@ function tnSavedPut(list) {
   if (n && !TN_TEST_MODE) { try { localStorage.setItem(TN_SAVED_KEY, JSON.stringify(m)); } catch (_e) {} }
   return n;
 }
+/* an answer within 15 seconds, or a fault: a request that hangs never holds the others up */
+function tnSoon(p) { return typeof setTimeout === "function" ? Promise.race([p, new Promise((_r, no) => setTimeout(() => no(new Error("no answer in time")), 15000))]) : p; }
 async function tnPullSaved(force) {
   if (TN_TEST_MODE || (!force && Date.now() - g_tnSavedPullAt < TN_SAVED_PULL_MS)) return 0;
   g_tnSavedPullAt = Date.now();
-  try { const j = await (await fetch(TN_WORKER_URL + "/tn/predictions", { cache: "no-store" })).json(); return j && j.ok ? tnSavedPut(j.rows) : 0; }
+  try { const j = await tnSoon(fetch(TN_WORKER_URL + "/tn/predictions", { cache: "no-store" }).then((r) => r.json())); return j && j.ok ? tnSavedPut(j.rows) : 0; }
   catch (e) { reportSoftFailure("saved-predictions", e); return 0; }
 }
 function tnSavedOf(rows, lg) {
@@ -327,7 +331,8 @@ function tnLoadLeagueTrust(force) {
       const ask = fetch(TN_WORKER_URL + "/tn/league-trust", { cache: "no-store" }).then((r) => r.json());
       /* LOCKED NOTE #219: fixed for good, do not review or change. See LOCKED-NOTES.md. */
       const j = await (typeof setTimeout === "function" ? Promise.race([ask, new Promise((_r, no) => setTimeout(() => no(new Error("the league records did not answer in time")), 15000))]) : ask);
-      if (j && j.ok && j.leagues && typeof j.leagues === "object" && !Array.isArray(j.leagues)) { j.leagues = tnCleanEntries(j.leagues); g_tnTrust = Object.assign({}, j, { fetchedAt: Date.now() }); try { localStorage.setItem(TN_TRUST_KEY, JSON.stringify(g_tnTrust)); } catch (_s) {} came = true; }
+      /* LOCKED NOTE #454: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      if (j && j.ok && j.leagues && typeof j.leagues === "object" && !Array.isArray(j.leagues)) { /* the learnt minimum edges come with the league records: no pick is made on the records without them */ tnTakeMinEdge(j.edges); delete j.edges; j.leagues = tnCleanEntries(j.leagues); g_tnTrust = Object.assign({}, j, { fetchedAt: Date.now() }); try { localStorage.setItem(TN_TRUST_KEY, JSON.stringify(g_tnTrust)); } catch (_s) {} came = true; }
     } catch (e) { }
     g_tnTrustP = null;
     if (g_tnTrustT) { clearTimeout(g_tnTrustT); g_tnTrustT = null; }
@@ -385,12 +390,12 @@ const TN_MIN_EDGE_KEY = "TN_MIN_EDGE_V1";
 const tnCleanMinEdge = (o) => { const out = {}; Object.keys(tnCleanEntries(o)).forEach((lg) => { out[lg] = tnCleanEntries(o[lg]); }); return out; };
 let g_tnMinEdge = (() => { try { const v = JSON.parse(localStorage.getItem(TN_MIN_EDGE_KEY) || "null"); if (v && v.minEdge) v.minEdge = tnCleanMinEdge(v.minEdge); return v && v.minEdge && Date.now() - Number(v.fetchedAt || 0) < 24 * 3600e3 ? v : null; } catch (_e) { return null; } })(), g_tnMinEdgeAt = 0;
 let g_tnEvalLeague = "";
+function tnTakeMinEdge(j) { if (!(j && j.ok && j.minEdge)) return; j.minEdge = tnCleanMinEdge(j.minEdge); g_tnMinEdge = Object.assign({}, j, { fetchedAt: Date.now() }); try { localStorage.setItem(TN_MIN_EDGE_KEY, JSON.stringify(g_tnMinEdge)); } catch (_s) {} }
 async function tnLoadMinEdge(force) {
   if (!force && Date.now() - g_tnMinEdgeAt < 15 * 60e3) return g_tnMinEdge;
   g_tnMinEdgeAt = Date.now();
   try {
-    const r = await fetch(TN_WORKER_URL + "/tn/min-edge", { cache: "no-store" }); const j = await r.json();
-    if (j && j.ok && j.minEdge) { j.minEdge = tnCleanMinEdge(j.minEdge); g_tnMinEdge = Object.assign({}, j, { fetchedAt: Date.now() }); try { localStorage.setItem(TN_MIN_EDGE_KEY, JSON.stringify(g_tnMinEdge)); } catch (_s) {} }
+    tnTakeMinEdge(await tnSoon(fetch(TN_WORKER_URL + "/tn/min-edge", { cache: "no-store" }).then((r) => r.json())));
   } catch (_e) {}
   return g_tnMinEdge;
 }
@@ -669,6 +674,9 @@ function tnV2LedgerRecord(lg, A, B, m, rows, inputs, fin) {
   if (fin) rec.fin = fin;
   if (typeof window !== "undefined" && window.TN_SHADOW) rec.bg = 1; /* made by the background run, which always has the newest page */
   const recR = tnV2Round(rec);
+  const lined = (x) => (x.markets || []).some((k) => k && k.line !== null && k.line !== undefined);
+  /* LOCKED NOTE #457: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (i >= 0 && !lined(recR) && lined(L[i])) return; /* the lines are gone from the board: what was predicted on them stays */
   if (i >= 0 && L[i].result) return; if (i >= 0) L[i] = recR; else L.push(recR); tnV2LedgerSave(L);
 }
 async function tnV2LedgerSettle() {
@@ -899,7 +907,8 @@ function tnPastRows() {
 }
 function tnV2LearningHtml() {
   const L = tnV2LedgerLoad(), now = Date.now();
-  const settled = L.filter((x) => x.result && x.result.sets), voided = L.filter((x) => x.result && !x.result.sets), waiting = L.filter((x) => !x.result && now > x.start + 45 * 60e3), upcoming = L.filter((x) => !x.result && now <= x.start + 45 * 60e3);
+  /* LOCKED NOTE #427: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const settled = L.filter((x) => x.result && x.result.sets), voided = L.filter((x) => x.result && !x.result.sets), open = L.filter((x) => !x.result && now > x.start + 45 * 60e3), waiting = open.filter((x) => now - x.start <= 7 * 864e5), lost = open.length - waiting.length /* the server asks for seven days, then nobody does */, upcoming = L.filter((x) => !x.result && now <= x.start + 45 * 60e3);
   const W = tnV2PickWindow(), rep = tnV2LedgerReport(), sync = (typeof window !== "undefined" && window.__tnV2LedgerSync) || null;
   tnLearnNote(W); const learnLog = tnLearnLogLoad();
   const lineN = L.reduce((s, x) => s + (x.markets || []).filter((m) => m && m.line !== null && m.line !== undefined).length, 0);
@@ -925,7 +934,7 @@ function tnV2LearningHtml() {
   const glance = `<div id="bbLearnGlance"><div class="bbg-h">At a glance</div><div class="bbg-g">
     <div class="bbg-t"><span>Predictions saved</span><b>${L.length}</b><i>${lineN} market lines predicted</i></div>
     <div class="bbg-t"><span>Settled</span><b>${settled.length}</b><i>graded from the official final · ${voided.length} void / retired kept apart</i></div>
-    <div class="bbg-t"><span>Waiting for results</span><b>${waiting.length} matches</b><i>final asked from 45 min after the start: every 5 min, after 6 hours every 30 min, for 3 days on this device</i></div>
+    <div class="bbg-t"><span>Waiting for results</span><b>${waiting.length} matches</b><i>final asked from 45 min after the start: every 5 min, after 6 hours every 30 min, for 3 days on this device, 7 days on the server${lost ? ". No final was found for " + lost + (lost === 1 ? " older match" : " older matches") : ""}</i></div>
     <div class="bbg-t"><span>Upcoming</span><b>${upcoming.length}</b><i>not started or still playing</i></div>
     <div class="bbg-t"><span>24/7 server settler</span><b>${settlerTxt[0]}</b><i>${settlerTxt[1]}</i></div>
     <div class="bbg-t"><span>Strength model in use</span><b>${modelName}</b><i>${W.use === TN_V2_FIRST ? "all stored matches" : "last " + W.window} · ${tnV2Esc(W.why)}</i></div>
@@ -1034,7 +1043,8 @@ async function tnV2LedgerSync() {
     /* Design: small downloads. A device reads the last 45 days once; after that it asks only for rows stored or settled
        since its last sync (2 h overlap), and once a day it compares the last 8 days with what it holds. */
     const now2 = Date.now(), P = tnSyncState("ledger"), first = !L.length || !(P.full > 0), daily = !first && now2 - P.day > 864e5, whole = first || daily;
-    const since = now2 - (first ? 45 : 8) * 864e5;
+    /* LOCKED NOTE #428: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const since = now2 - (first ? 45 : Math.min(45, 8 + Math.floor(Math.max(0, now2 - P.at) / 864e5))) * 864e5; /* after a pause the days in between are asked too */
     const r2 = await fetch(TN_V2.cbUrl + "/tn/ledger?since=" + since + (whole ? "" : "&after=" + (P.at - 2 * 3600e3)), { cache: "no-store" }); const j2 = await r2.json().catch(() => null);
     if (j2 && j2.ok && Array.isArray(j2.rows)) {
       const L3 = tnV2LedgerLoad(); const byId = new Map(L3.map((x) => [x.eventId, x])); let changed = false;

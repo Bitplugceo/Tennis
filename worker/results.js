@@ -120,7 +120,8 @@ export function settleRetiredRow(p, row, opt) {
   } else return null;
   if (!decided) return voidIt("line not passed");
   const status = gradeOf(p, a); if (!status) return null;
-  return { status, actual: a, note: "retired (" + score + "): line already passed" };
+  /* LOCKED NOTE #446: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  return { status, actual: a, score: p.marketKey === "ft" ? S[0].join(" - ") : S.reduce((t, x) => t + x[0], 0) + " - " + S.reduce((t, x) => t + x[1], 0), note: "retired (" + score + "): line already passed" };
 }
 export const STATIC_MTB_CATS = { "ITF": 0.2158, "Davis Cup": 0.0345, "ITF Men": 0.2941 };
 export function mtbPossibleOf(derivedCats) {

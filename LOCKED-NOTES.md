@@ -2098,3 +2098,193 @@ Where: `engine/tn-app-v2.js`
 Before: The search box says "league or country", but a country is not always found.  
 Now: It says what it finds: league or tournament. The match list of tennis tells no country. In the others the country stands in the name of the league.  
 Where: `index.html`
+
+**#420 Audit issue 1510: a pick that is moved while its result comes in**  
+Before: If a pick moves at the very moment the server settles it, the result of the old line can be put on the new one.  
+Now: The result of the old line never goes to the new one. Basketball, ice hockey and football do not settle picks on the server this way.  
+Where: `worker/backend.js`
+
+**#421 Audit issue 1530: the word TEST on the head-to-head box**  
+Before: The heading still says "H2H TEST", though these boxes count in the prediction. The same in all five engines.  
+Now: It is called H2H: these games count in the prediction.  
+Where: `index.html`
+
+**#422 Audit issue 1545: live scores of many matches**  
+Before: Live scores for many matches are asked one by one, so with 25 matches the phone can give up waiting.  
+Now: They are asked six at a time. The other engines get the live scores of a whole day in one answer.  
+Where: `worker/backend.js`
+
+**#423 Audit issue 1577: a price source that stops during the day**  
+Before: If Cloudbet's key stops working during the day, there is no alarm until the next day.  
+Now: No good answer for three hours is said the same day. The same cause as issue 2115. Basketball and football say it already.  
+Where: `tools/lines-job.mjs`
+
+**#424 Audit issue 1579: a match that was called off and planned again**  
+Before: A match that was called off and then planned again stays "void" in the line history until it is over.  
+Now: It is open again as soon as the board shows it for later. Football has the same fault, but there the file is a locked input: it waits for the word of the owner.  
+Where: `tools/lines-core.mjs`
+
+**#425 Audit issue 1588: old numbers of the honest chance**  
+Before: If the job for the honest chance stops, its old numbers go on for ever as if they were new.  
+Now: What was not renewed for two weeks is not handed out. The others hand it out in another way, with its own age.  
+Where: `tools/ratings-job.mjs`
+
+**#426 Audit issue 1589: when a way is proven at real lines**  
+Before: A way can be called "proven" at real lines though the real prices would lose money.  
+Now: It must win more often than the prices taken ask for. Only tennis has this test.  
+Where: `tools/real-core.mjs`
+
+**#427 Audit issue 1612: predictions that never got a result**  
+Before: A prediction without a result stays "waiting" for ever, though the engine gave up after 3 days.  
+Now: After seven days they are counted as not found, not as waiting. Only tennis has this line on its learning page.  
+Where: `engine/tn-app-v2.js`
+
+**#428 Audit issue 1615: results after a pause of more than eight days**  
+Before: If you do not open the app for more than 8 days, results of older predictions never reach your phone.  
+Now: The days in between are asked too, up to 45. Only tennis fetches its learning list this way.  
+Where: `engine/tn-app-v2.js`
+
+**#429 Audit issue 1626: the lock in Auto Parlay**  
+Before: In Auto Parlay the first pick of every match shows the lock 🔒, also when the engine gave that match no lock.  
+Now: A game without a lock shows none. Football has no lock pick.  
+Where: `index.html`
+
+**#430 Audit issue 1627: games that failed, after a run**  
+Before: When a run is over, the matches that failed disappear from the table, and you do not see why.  
+Now: They stay in the table with their reason. American football and baseball had this right already; football has no such run.  
+Where: `index.html`
+
+**#431 Audit issue 1629: looking at the list of leagues**  
+Before: After "Forget", opening and closing the league list without a change fills the table again.  
+Now: Without a change it does not fill a table that was emptied. Football has no such button.  
+Where: `index.html`
+
+**#432 Audit issue 1630: the health page when fetching fails**  
+Before: The health page says all is well when fetching from the server fails.  
+Now: A failed fetch from the server is shown. The others had this right already.  
+Where: `index.html`
+
+**#433 Audit issue 1657: a test run without a single game**  
+Before: An empty run of the real-lines test writes over the good result of before.  
+Now: It leaves the stored result as it is and ends red. The others have no such run. In tennis the test on its own matches does the same.  
+Where: `tools/real-job.mjs`
+
+**#434 Audit issue 1664: the log of the background run**  
+Before: In the log of the background run, a match without a prediction shows the picks of the match before it. The saved picks are right.  
+Now: A match without a prediction shows no picks of the match before it. The others had this right already.  
+Where: `tools/shadow-run.js`
+
+**#435 Audit issue 1665: a background run that could not load any match**  
+Before: The background run ends green when it could not load any match.  
+Now: It ends red and says why. Football has another run, which says it already.  
+Where: `tools/run-end.js`
+
+**#436 Audit issue 1698: a day without matches at Sportradar**  
+Before: When Sportradar answers "no matches that day", the old list is still used.  
+Now: An empty list counts when the list itself came; an old list goes after a day. Only tennis reads this list on its server.  
+Where: `worker/backend.js`
+
+**#437 Audit issue 1705: a league that falls back to new**  
+Before: When a league falls back to "new", the log does not say so.  
+Now: The log says so, with the reason. The others keep no such state.  
+Where: `worker/league-trust.js`
+
+**#438 Audit issue 1716: a write to the store that breaks off**  
+Before: A failed read is tried again, a failed write is not, so one hiccup can lose a whole update.  
+Now: It is tried again, like a read. Basketball has no such write.  
+Where: `worker/store.js`
+
+**#439 Audit issue 1937: the question about the rest of the games**  
+Before: True: the old button "Book the remaining 3" stays there after you switch to Split and can then book another number than it says.  
+Now: It goes when the way or the number is changed. Football does not book splits.  
+Where: `index.html`
+
+**#440 Audit issue 1938: the count after a booking**  
+Before: True: when SportyBet refuses a game during the booking, the message still counts it. The codes themselves are right, the numbers in the text are not.  
+Now: A game that SportyBet refused is counted neither as booked nor as left over. Football does not book splits.  
+Where: `index.html`
+
+**#441 Audit issue 1941: a PIN that is no PIN**  
+Before: True and it matters: a PIN secret that is set but not 4 to 8 digits (a letter, a space inside, 3 digits) counts as "no PIN", so the engine stands open and says nothing.  
+Now: When the saved PIN is not 4 to 8 digits the engine stays shut and says so; a space around a good PIN does no harm.  
+Where: `worker/engine-lock.js`
+
+**#442 Audit issue 1944: the box of a NO PLAY**  
+Before: True and you can see it: tap a NO PLAY in tennis and the box shows the win chance but leaves out the real reason ("low confidence", "line not yet verified").  
+Now: It gives the win chance and also the reason.  
+Where: `shared/table-view.js`
+
+**#443 Audit issue 1945: Clear while a league is loading**  
+Before: True: tap Clear while a league is being loaded and its games come back into the cleared list.  
+Now: The games that were on their way stay out. Football has no such list.  
+Where: `index.html`
+
+**#444 Audit issue 1963: a league that earned its way back**  
+Before: A league that has just earned its way back is paused again at the next check, for its old losses.  
+Now: It is judged on what it did since then. Basketball, ice hockey and football count from the release already.  
+Where: `worker/league-trust.js`
+
+**#445 Audit issue 1967: a read of the large storage that breaks off**  
+Before: True: if the big storage breaks off in the middle of reading, right after the small note was lost, the values it did not reach are thrown away for good. It is rare, but what is lost does not come back.  
+Now: Nothing is thrown away on the strength of a part.  
+Where: `shared/phone-room.js`
+
+**#446 Audit issue 1981: the score of a retired match that counts**  
+Before: A retired match that still counts shows no score in Tracked Picks.  
+Now: It is saved with the result. Only tennis has retired matches.  
+Where: `worker/results.js`
+
+**#447 Audit issue 1984: a read of the store that breaks off**  
+Before: Only one of the two ways to read the store tries again after a hiccup, so a run can fail for nothing.  
+Now: Every read is tried once more. Basketball and ice hockey have no common read: there the request fails and its caller asks again.  
+Where: `worker/store.js`
+
+**#448 Audit issue 2040: unlocked in another tab**  
+Before: True and still live, but small: when you unlock the engine in one tab, another tab that stands on the PIN screen stays there until you load it again. Their text only says how to test it.  
+Now: A tab that stands on the PIN screen opens too.  
+Where: `tools/engine-lock.client.js`
+
+**#449 Audit issue 2089: the bounds a league is judged on**  
+Before: The bounds are rounded before a league is judged: 13 of 30 should pause and does not.  
+Now: The real numbers are judged, the rounded ones are only shown. The others do not round before they judge.  
+Where: `worker/league-trust.js`
+
+**#450 Audit issue 2091: the fault of the line recorder after midnight**  
+Before: After midnight the line recorder still shows yesterday's error as today's.  
+Now: A fault of yesterday is not shown as one of today.  
+Where: `worker/lines.js`
+
+**#451 Audit issue 2096: a good answer that can not be kept**  
+Before: When Cloudbet's answer can not be put in the cache, a good answer is thrown away.  
+Now: It counts all the same. The others had this right already.  
+Where: `worker/tennis-worker.js`
+
+**#452 Audit issue 2100: a split into more codes than the list holds**  
+Before: True: a split into more than 60 codes pushes its own first codes out of the list, and they stand nowhere else. It needs a very big slip.  
+Now: The codes of the newest split all stay. Football does not book splits.  
+Where: `index.html`
+
+**#453 Audit issue 2113: a cancelled game in Results**  
+Before: True and you can see it: a cancelled match says PUSH in Results and VOID in Tracked Picks.  
+Now: It says VOID, like Tracked Picks. The others had this right already.  
+Where: `index.html`
+
+**#454 Audit issue 2134: the learnt minimum edges**  
+Before: True: on a phone that has not read the learned minimum edges yet, or could not read them, the starting edge of 3 points is used. A league that learned a higher need can then give a pick it should not.  
+Now: They come together with the league records, and without those no pick is made. Basketball and ice hockey learn them on the phone itself, football has none.  
+Where: `engine/tn-app-v2.js`
+
+**#455 Audit issue 2136: the calibration beside the honest chance**  
+Before: True: when both the learned calibration and the honest chance are live for a market, the chance is pulled down twice, so good picks can be lost. It can only happen once the honest chance goes live.  
+Now: Once the honest chance is live the other correction rests: the chance is pulled down once. The other engines have one correction.  
+Where: `engine/tn-app-v2.js`
+
+**#456 Audit issue 2141: requests that hang**  
+Before: Partly done: the league records already stop waiting after 15 seconds (locked note 219). The saved predictions and the minimum edges still wait without an end on a bad connection.  
+Now: A request to the engine that has no limit of its own is given up after 90 seconds; the saved predictions and the learnt edges after 15.  
+Where: `tools/engine-lock.client.js`
+
+**#457 Audit issue 2143: a prediction after all lines were taken off**  
+Before: True: when you predict again after the bookmaker took all lines off, the saved prediction with lines is overwritten by an empty one, so the learning loses that match.  
+Now: The one with lines stays. The others keep only predictions with a line.  
+Where: `engine/tn-app-v2.js`

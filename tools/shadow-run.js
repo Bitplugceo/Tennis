@@ -57,14 +57,14 @@ function serve() {
     const slate = await page.evaluate(async ({ day, max, until, resaveMs, fixedAt }) => {
       if (!window.__shadowStart) window.__shadowStart = Date.now();
       await refreshLeagues(); const ls = document.getElementById("leagueSelect"); if (ls) ls.value = "";
-      const r = await loadFixtures(day);
+      const r = await loadFixtures(day); const box = document.getElementById("fetchStatus"), said = box && box.className === "err" ? String(box.textContent || "").trim().slice(0, 160) : "";
       let saved = {}; try { saved = (await (await fetch(TN_WORKER_URL + "/tn/fast")).json()).rows || {}; } catch (_e) {}
       await tnPullSaved(true);
       const now = Date.now(), all = (AppState.fixtures || []).filter((f) => Number(f.start) > now + 30 * 60e3 && Number(f.start) < until);
       const good = (f) => { const lg = TN_LEAGUES[f.lkey], x = tnSavedMap()[f.eventId]; if (x && Number(x.at) < fixedAt && now >= fixedAt) return false; if (x && lg) return !!tnSavedRows(f.ev, lg) && now - Number(x.at) < 4 * 3600e3; return !!(saved[f.eventId] && now - Number(saved[f.eventId].at) < resaveMs); };
       const fresh = all.filter((f) => !good(f));
       const list = fresh.sort((a, b) => a.start - b.start).slice(0, max);
-      return { day, status: r || "", n: (AppState.fixtures || []).length, due: all.length, alreadySaved: all.length - fresh.length,
+      return { day, status: r || "", unread: said && !(AppState.fixtures || []).length && / Partial: /.test(said) ? said : "", n: (AppState.fixtures || []).length, due: all.length, alreadySaved: all.length - fresh.length,
         ready: all.filter((f) => !fresh.includes(f)).map((f) => ({ l: (TN_LEAGUES[f.lkey] || {}).name || "other", t: Number(f.start), at: Number((tnSavedMap()[f.eventId] || {}).at) || 0, names: [f.home, f.away], failed: "", m: ((tnSavedMap()[f.eventId] || {}).r || []).map((z) => ({ p: z.pk ? 1 : 0, w: z.wy })) })), list: list.map((f) => ({ eventId: f.eventId, home: f.home, away: f.away, start: f.start, l: (TN_LEAGUES[f.lkey] || {}).name || "other" })) };
     }, { day, max: left, until: untilOf(Date.now()), resaveMs: RESAVE_MS, fixedAt: FIXED_AT_MS });
     slates.push(slate); left -= slate.list.length; ready.push(...slate.ready);
@@ -73,6 +73,8 @@ function serve() {
       /* LOCKED NOTE #178: fixed for good, do not review or change. See LOCKED-NOTES.md. */
       if (!(Number(f.start) > Date.now() + 30 * 60e3)) { out.push({ match: f.home + " v " + f.away, id: f.eventId, skipped: "starts within 30 minutes" }); console.log(JSON.stringify(out[out.length - 1])); continue; }
       const r = await page.evaluate(async (id) => {
+        /* LOCKED NOTE #434: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+        window.__lastRunFinalPicks = []; window.__lastRunFixtureMeta = null; try { g_tnV2Last = null; } catch (_e) {} /* a match without a prediction must not show those of the one before */
         const sel = document.getElementById("fixtureSelect"); sel.value = id; await onFixtureSelect();
         try { await window.__bbFixtureFetchP; } catch (_e) {}
         if (!AppState.fixture || String(AppState.fixture.eventId) !== String(id)) return { id, skipped: "fixture not selected" };
@@ -127,5 +129,5 @@ function serve() {
   if (!slate.list.length && /error|fail/i.test(String(slate.status))) process.exitCode = 1;
   /* LOCKED NOTE #334: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   /* LOCKED NOTE #336: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-  const fast = sync.fast || {}; if (endRun({ dry: DRY, games: out.filter((x) => !/^starts within/.test(x.skipped || "")).length, errors: out.filter((x) => x.error || /not selected/.test(x.skipped || "")).length, saves: [{ what: "learning rows", made: (sync.ledger || {}).err ? 1 : 0, kept: 0, why: (sync.ledger || {}).err }, { what: "past matches of the players", made: !DRY && pool.error || pool.storedRows && pool.storedRows.ok !== true || pool.storedFit && pool.storedFit.ok !== true ? 1 : 0, kept: 0, why: pool.error || (pool.storedRows || {}).error || (pool.storedFit || {}).error }, { what: "loaded statistics", made: fast.captured, kept: fast.saved, why: fast.error }, { what: "new picks", made: summary.picks, kept: summary.picks - (sync.picksUnsynced || 0), why: "the worker did not take them" }] })) process.exitCode = 1;
+  const fast = sync.fast || {}; if (endRun({ dry: DRY, unread: slates.length && slates.every((x) => x.unread) ? slates[0].unread : "", games: out.filter((x) => !/^starts within/.test(x.skipped || "")).length, errors: out.filter((x) => x.error || /not selected/.test(x.skipped || "")).length, saves: [{ what: "learning rows", made: (sync.ledger || {}).err ? 1 : 0, kept: 0, why: (sync.ledger || {}).err }, { what: "past matches of the players", made: !DRY && pool.error || pool.storedRows && pool.storedRows.ok !== true || pool.storedFit && pool.storedFit.ok !== true ? 1 : 0, kept: 0, why: pool.error || (pool.storedRows || {}).error || (pool.storedFit || {}).error }, { what: "loaded statistics", made: fast.captured, kept: fast.saved, why: fast.error }, { what: "new picks", made: summary.picks, kept: summary.picks - (sync.picksUnsynced || 0), why: "the worker did not take them" }] })) process.exitCode = 1;
 })().catch((e) => { console.error(e); process.exit(1); });

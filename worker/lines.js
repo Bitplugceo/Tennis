@@ -39,7 +39,8 @@ export async function linesTick(env, bucket, now = Date.now(), ask = cloudbet) {
   const last = {}; for (const k of Object.keys(READS)) last[k] = Number(st.last && st.last[k]) || 0;
   const task = linesNext(last, now); if (!task) return { ok: true, task: null, why: "not_due" };
   const today = new Date(now).toISOString().slice(0, 10), s = st.cb = Object.assign({}, st.cb);
-  if (s.day !== today) Object.assign(s, { before: s.day ? [s.day, s.tries, s.oks] : undefined, day: today, tries: 0, oks: 0 });
+  /* LOCKED NOTE #450: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (s.day !== today) Object.assign(s, { before: s.day ? [s.day, s.tries, s.oks] : undefined, day: today, tries: 0, oks: 0, err: undefined, errAt: undefined /* a fault of yesterday is none of today */ });
   /* written before the work: a run that is cut off shows as a try without a success, and is not repeated at once */
   last[task] = now; st.last = last; s.tries = (Number(s.tries) || 0) + 1; s.oks = Number(s.oks) || 0; await bucket.put(key, JSON.stringify(st), JSON_TYPE);
   let n = null, why = null;
@@ -52,7 +53,7 @@ export async function linesTick(env, bucket, now = Date.now(), ask = cloudbet) {
     else { n = text.length; await piece(bucket, "cb", now, '"task":"' + task + '"', text); }
   } catch (e) { n = null; why = String((e && e.message) || e).slice(0, 120); }
   if (n) { s.okAt = now; s.n = n; }
-  if (n !== null) s.oks++; else { s.err = why; s.errAt = now; }
+  if (n !== null) { s.oks++; s.readAt = now; } else { s.err = why; s.errAt = now; }
   await bucket.put(key, JSON.stringify(st), JSON_TYPE);
   return { ok: n !== null, task, n, why };
 }
