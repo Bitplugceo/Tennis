@@ -2583,5 +2583,17 @@
    "#tnLeagueClose{font-size:16px;padding:8px 12px;border:0;color:#111;background:#eef0f4;border-radius:8px}"
   ],
   "test": "tests/league-close-page.test.mjs"
- }
+ },
+{
+ "n": 241,
+ "title": "The app refreshes itself on open",
+ "was": "Opening the home-screen app could show the saved old copy until the owner refreshed by hand.",
+ "now": "On open, and on coming back after a minute away, the app asks for the newest copy and reloads once only if a new version arrived, never while typing. The unlock and settings stay. Changed in all six engines and the VCF page.",
+ "file": "index.html",
+ "has": [
+  "REFRESH-ON-OPEN START",
+  "display-mode: standalone"
+ ],
+ "test": "tests/refresh-on-open.test.mjs"
+}
 ]
