@@ -1205,6 +1205,8 @@ if (there("tools/honest-core.mjs")) ok("a bet of tomorrow and a result that is n
 if (there("tools/lines-core.mjs") && !there("app/phone.html")) { const f = file("tools/lines-core.mjs"), moved = new Function("S", "return " + /const moved = (\(a, b\) => [^\n]*?);\n/.exec(f)[1].replace(/;.*$/, ""))({ MOVE: 0.1 }), a = [1, 21.5, 6000, 22, 0], b = [2, 21.5, 6050, null, 0]; same("the even line that comes or goes is a move", [moved(a, b), moved(b, a), moved(a, [2, 21.5, 6050, 22, 0]), moved(b, [3, 21.5, 6050, null, 0])], [true, true, false, false]); }
 if (there("tools/shadow-run.js")) { ok("a page without its lock counts as shut", /return !L \|\| L\.mode\(\) !== "legacy" && !L\.token\(\);/.test(file("tools/shadow-run.js"))); }
 if (there("shared/edge-lab.js")) { const s = file("shared/edge-lab.js"); ok("a file that was changed by hand says so before it is put back", /root\.confirm\(all\.note \+ "Restore "/.test(s) && /o\.fingerprint !== print\(o\.picks\)\.code/.test(s) && /Number\(o\.version\) > 1/.test(s)); }
+/* a remark meant for the code never stands on the page as text */
+{ const shown = html.replace(/<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " "); ok("no marker of a locked note can be read on the page", !/LOCKED NOTE|\/\*|\*\//.test(shown)); const plain = html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " "); ok("and none stands inside a tag, which it would close", !/<[a-z][^<>]*<!--/i.test(plain)); }
 
 /* batch 17, tennis */
 { const R = await import("../worker/results.js"), S = await import("../worker/shards.js"), E = await import("../worker/edge-learn.js"), U = await import("../worker/usage.js"), T0 = Date.now(), start = T0 + 6 * 36e5;
