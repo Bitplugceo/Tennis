@@ -96,10 +96,10 @@
     var self = this;
     function run() {
       var lim = limited(input, init);
-      if (mode === "legacy") return nf.call(self, input, lim);
-      var used = tok();
+      /* LOCKED NOTE #855: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      var used = mode === "legacy" ? "" : tok(); /* no PIN is set: asked without one; when one was set meanwhile, the server says so below */
       /* LOCKED NOTE #456: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-      return nf.call(self, withTok(input, u, used), lim).then(function (res) {
+      return nf.call(self, used ? withTok(input, u, used) : input, lim).then(function (res) {
         if (!res || res.status !== 401) return res;
         return res.clone().json().catch(function () { return null; }).then(function (j) {
           if (!j || j.error !== "pin_required") return res;

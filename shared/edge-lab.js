@@ -87,7 +87,7 @@
   };
   function print(all) {
     /* LOCKED NOTE: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-    var h = 0x811c9dc5, o = { n: 0, w: 0, l: 0, p: 0, open: 0 }, s = (all || C.picks()).map(function (p) { var st = low(p.resultStatus || "pending"); o.n++; if (st === "win") o.w++; else if (st === "loss") o.l++; else if (st === "push") o.p++; else if (st === "pending") o.open++; return JSON.stringify([p.signature, st, p.marketKey, p.side, p.pick, p.line, p.openLine, p.nowLine, p.actual, p.edge, p.proj, p.prob, p.grade, p.eventDate, C.score ? C.score(p) : ""].map(function (v) { return v == null || v !== v ? "" : String(v); })); }).sort().join("|");
+    var h = 0x811c9dc5, o = { n: 0, w: 0, l: 0, p: 0, open: 0 }, s = (all || C.picks()).map(function (p) { var st = low(p.resultStatus || "pending"); o.n++; if (st === "win") o.w++; else if (st === "loss") o.l++; else if (st === "push") o.p++; else if (st === "pending" && p.nowOff !== true) o.open++; /* what is NO PLAY now is not open, as in the report */ return JSON.stringify([p.signature, st, p.marketKey, p.side, p.pick, p.line, p.openLine, p.nowLine, p.actual, p.edge, p.proj, p.prob, p.grade, p.eventDate, p.league, p.homeTeam, p.awayTeam, C.score ? C.score(p) : ""].map(function (v) { return v == null || v !== v ? "" : String(v); })); }).sort().join("|");
     for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } o.code = ("0000000" + h.toString(16).toUpperCase()).slice(-8); return o;
   }
   /* a name that starts like a formula stays text in a spreadsheet */
@@ -96,12 +96,13 @@
     var day = function (v) { var t = time(v); return t ? new Date(t).toISOString() : ""; };
     return ["date,league,home,away,market,pick,line,first_line,clv,grade,win_chance,data_quality,status,final_score,created_at"].concat(list.map(function (p) { return [day(p.eventDate), p.league, p.homeTeam, p.awayTeam, C.market(p), p.nowOff ? "NO PLAY" : p.pick, p.line, p.openLine == null ? p.line : p.openLine, clv(p), p.grade, num(p.prob), root.DataQuality.level({ dq: C.dq(p) }), low(p.resultStatus || "pending"), C.score(p), day(p.createdAt)].map(cell).join(","); })).join("\n");
   }
-  function backup() { var f = print(); return JSON.stringify({ kind: "thebetceo-tracker-backup", engine: C.engine, version: 1, exportedAt: new Date().toISOString(), fingerprint: f.code, picks: C.picks(), deleted: C.deleted ? C.deleted() : [] }); }
+  function backup() { var f = print(); return JSON.stringify({ kind: "thebetceo-tracker-backup", engine: C.engine, version: 1, exportedAt: new Date().toISOString(), fingerprint: f.code, code: 2, picks: C.picks(), deleted: C.deleted ? C.deleted() : [] }); }
   function readAll(text) {
     var o = null; try { o = JSON.parse(text); } catch (_e) { throw new Error("This is not a backup file."); }
     if (!o || typeof o !== "object" || Array.isArray(o) || o.kind !== "thebetceo-tracker-backup" || !Array.isArray(o.picks)) throw new Error("This is not a backup file of the tracker."); if (o.engine !== C.engine) throw new Error("This backup belongs to another engine.");
     if (o.picks.some(function (p) { return !p || typeof p !== "object" || Array.isArray(p); })) throw new Error("This backup is damaged: it holds something that is not a pick, so nothing was restored.");
-    var note = Number(o.version) > 1 ? "This file was made by a newer page than this one; something in it may be missing here.\n\n" : typeof o.fingerprint === "string" && o.fingerprint !== print(o.picks).code ? "The picks in this file are not the ones it was saved with: it was changed, or an older page made it.\n\n" : "";
+    /* LOCKED NOTE: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    var note = Number(o.version) > 1 ? "This file was made by a newer page than this one; something in it may be missing here.\n\n" : o.code === 2 && o.fingerprint !== print(o.picks).code ? /* an older file has another kind of code and is not held against it */ "The picks in this file are not the ones it was saved with: it was changed, or an older page made it.\n\n" : "";
     return { note: note, picks: o.picks.filter(function (p) { return p && typeof p === "object" && !Array.isArray(p) && typeof p.signature === "string" && p.signature.length < 200 && typeof p.marketKey === "string" && time(p.eventDate) > 0 && /^(pending|win|loss|push|void|superseded)$/.test(low(p.resultStatus || "pending")); }),
       deleted: (Array.isArray(o.deleted) ? o.deleted : []).filter(function (x) { return x && typeof x.sig === "string" && x.sig.length < 200 && time(x.eventDate) > 0 && time(x.at) > 0; }) };
   }

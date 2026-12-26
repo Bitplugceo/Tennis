@@ -23,7 +23,10 @@ def show(title, r, rows_of):
     if r.get("errors"):
         print(f"{title}: Cloudflare refused: {[e.get('message') for e in r['errors']]}"); return []
     acc = ((r.get("data") or {}).get("viewer") or {}).get("accounts") or []
-    return (rows_of(acc[0]) or []) if acc else []
+    if not acc:
+        # LOCKED NOTE #857: fixed for good, do not review or change. See LOCKED-NOTES.md.
+        ASKED[-1] = True; print(f"{title}: Cloudflare named no account, so nothing is known"); return []
+    return rows_of(acc[0]) or []
 
 # LOCKED NOTE #764: fixed for good, do not review or change. See LOCKED-NOTES.md.
 if len(sys.argv) > 1 and not (len(sys.argv) == 3 and sys.argv[1] == "--guard" and sys.argv[2].isdigit() and int(sys.argv[2]) > 0):

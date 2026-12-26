@@ -514,8 +514,11 @@ export function watchAdd(watch, snap, now) {
   let added = 0; (snap && snap.events || []).forEach((c) => { if (!c || !c.id || !(c.t > now - WATCH_KEEP)) return; if (watch[c.id]) { const w = watch[c.id]; w.t = c.t; /* the match was moved: the new start counts */ if (c.h && c.a) Object.assign(w, { h: c.h, a: c.a, hid: c.hid || null, aid: c.aid || null }); ["cat", "tn", "tid"].forEach((k) => { if (c[k]) w[k] = c[k]; }); /* names that were put right count too */ return; } watch[c.id] = { t: c.t, cat: c.cat, tn: c.tn, tid: c.tid, h: c.h, a: c.a, hid: c.hid || null, aid: c.aid || null }; added++; });
   return added;
 }
+/* since when a match waits for its question: an hour after its start, or since it was due again */
+/* LOCKED NOTE #850: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+const dueAt = (w) => (w.c ? w.c + HARVEST_RECHECK : w.t + 3600e3);
 export function watchDue(watch, now, max) {
-  return Object.entries(watch).filter(([, w]) => w.t < now - 60 * 60e3 && !(w.c && now - w.c < HARVEST_RECHECK - 15e3)).sort((x, y) => (x[1].c || 0) - (y[1].c || 0) || x[1].t - y[1].t).slice(0, max);
+  return Object.entries(watch).filter(([, w]) => w.t < now - 60 * 60e3 && !(w.c && now - w.c < HARVEST_RECHECK - 15e3)).sort((x, y) => dueAt(x[1]) - dueAt(y[1]) || x[1].t - y[1].t).slice(0, max);
 }
 export function harvestTournament(w, id, row) {
   return { id: w.tid, name: w.tn, categoryName: w.cat, events: [{ eventId: id, estimateStartTime: w.t, matchStatus: row.st, status: 3, setScore: row.ss, gameScore: (row.g || []).map((x) => x.join(":")),

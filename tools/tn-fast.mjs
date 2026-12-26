@@ -5,10 +5,13 @@ import { createRequire } from "module"; const require = createRequire(import.met
 export const AT = { tg: [0, 71], gh: [111, 81, 40], pa: [152, 46], pb: [198, 46], sh: [247, 7, 3], ft: [251, 15], fh: [273, 15, 7] }, WIN = 281, THREE = 282, ALL = 283, SIZE = 284;
 const STEP = 0.05, C0 = -1.5, CN = 100, DN = 121, QZ = [-4.512746, -3.205429, -2.076848, -1.023256, 0, 1.023256, 2.076848, 3.205429, 4.512746], QW = [2.23458e-5, 0.00278914, 0.0499164, 0.244098, 0.406349, 0.244098, 0.0499164, 0.00278914, 2.23458e-5];
 const cells = new Map();
+/* a number outside of a part (a last set without a tie-break) counts at its edge and never lands in the next part */
+/* LOCKED NOTE #873: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+const spot = (k, v) => { const [z, n, h] = AT[k], a = -(h || 0); return z + Math.max(a, Math.min(a + n - 1, v)); };
 function cell(fmt, i, j) {
   const k = fmt + i + "," + j; let t = cells.get(k); if (t) return t; t = new Float64Array(SIZE); const D = E.gapDistribution(C0 + i * STEP, j * STEP, 0, fmt, null);
-  D.final.forEach((p, key) => { const [sa, sb, a, b] = key.split(",").map(Number); t[a + b] += p; t[111 + a - b] += p; t[152 + a] += p; t[198 + b] += p; t[247 + sa - sb] += p; if (sa > sb) t[WIN] += p; if (sa + sb === 3) t[THREE] += p; t[ALL] += p; });
-  D.first.forEach((p, key) => { const [a, b] = key.split(",").map(Number); t[251 + a + b] += p; t[273 + a - b] += p; }); cells.set(k, t); return t;
+  D.final.forEach((p, key) => { const [sa, sb, a, b] = key.split(",").map(Number); t[spot("tg", a + b)] += p; t[spot("gh", a - b)] += p; t[spot("pa", a)] += p; t[spot("pb", b)] += p; t[spot("sh", sa - sb)] += p; if (sa > sb) t[WIN] += p; if (sa + sb === 3) t[THREE] += p; t[ALL] += p; });
+  D.first.forEach((p, key) => { const [a, b] = key.split(",").map(Number); t[spot("ft", a + b)] += p; t[spot("fh", a - b)] += p; }); cells.set(k, t); return t;
 }
 /* the same table seen from the other player */
 const back = new Int32Array(SIZE).map((_x, i) => i); for (const k of ["gh", "sh", "fh"]) { const [z, , h] = AT[k]; for (let v = -h; v <= h; v++) back[z + v] = z - v; } for (let v = 0; v < 46; v++) { back[152 + v] = 198 + v; back[198 + v] = 152 + v; }

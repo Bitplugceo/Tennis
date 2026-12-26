@@ -42,11 +42,12 @@ export function evaluateLeagues(rows, prev, now) {
   const names = new Set([...by.keys(), ...Object.keys(old).filter((k) => old[k] && (old[k].state === "paused" || old[k].state === "probation"))]);
   names.forEach((lg) => {
     const plays = (by.get(lg) || []).sort((a, b) => a.t - b.t), st = leagueStats(plays), was = old[lg] || { state: "new", since: 0 };
-    let state = was.state || "new", since = Number(was.since) || 0, why = "";
+    /* LOCKED NOTE #880: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    let state = was.state || "new", since = Math.min(Number(was.since) || 0, now) /* never a moment that is still to come */, why = "";
     const after = plays.filter((p) => p.t > since), aft = tally(after);
     /* a league that earned its way back is judged on what it did since then: its old losses were paid for by the pause */
     /* LOCKED NOTE #444: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-    const rel = Number(was.releasedAt) || 0, js = rel ? leagueStats(plays.filter((p) => p.t > rel)) : st, J = js.raw;
+    const rel = Math.min(Number(was.releasedAt) || 0, now), js = rel ? leagueStats(plays.filter((p) => p.t > rel)) : st, J = js.raw;
     /* LOCKED NOTE #449: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     const losing = js.plays >= R.MIN_JUDGE && J.score < 0 && J.hi < J.be;
     const collapse = J.recent.n >= R.RECENT && J.recent.hit <= J.recent.be - R.COLLAPSE + 1e-9 && J.recent.score <= -R.RECENT_SCORE + 1e-9;

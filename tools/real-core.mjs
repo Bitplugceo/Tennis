@@ -6,9 +6,12 @@ import { createRequire } from "module"; import { look } from "./lines-core.mjs";
 const need = createRequire(import.meta.url), F = need("../shared/tn-formula.js"); need("../shared/one-rule.js"); const RULE = globalThis.engineRule;
 export const NUMBER = { tg: "189", gh: "187", pa: "190", pb: "191", sh: "188", ft: "204.1", fh: "203.1" }, WHEN = ["first", "last"], EDGE = F.CFG.minEdge, FEW = 300, BREAK_EVEN = 0.524;
 /* one match of the recorder: { first: { market: { at, line, q, prices, book } }, last: {...} }; q: the bookmaker's own chance for the first side */
+/* the lines of one market at one bookmaker: which of the two ends can be read */
+const endsOf = (g, src, id) => { const x = g[src] && g[src].m && g[src].m[id]; return !x || !x.p ? 0 : ["o", "c"].filter((f) => x[f] && x[f][1] && x[f][1].length && x[f][0] < g.t && look(x[f][0], x[f][1])[4] === 0).length; };
 export function linesOf(g) {
-  const out = { first: {}, last: {} }; for (const [k, id] of [...Object.entries(NUMBER), ["win", "186"]]) for (const [w, f] of [["first", "o"], ["last", "c"]]) for (const src of ["sb", "cb"]) {
-    const x = g[src] && g[src].m && g[src].m[id], y = x && x.p && x[f]; if (!y || !y[1] || !y[1].length || !(y[0] < g.t)) continue; const v = look(y[0], y[1]); if (v[4] !== 0) continue; const r = y[1].find((z) => z[0] === v[1] && !(z[2] & 6)) || []; out[w][k] = { at: y[0], line: v[1], q: v[2] === null ? null : v[2] / 1e4, prices: r.length > 4 ? [r[3] / 100, r[4] / 100] : null, book: src }; break;
+  /* LOCKED NOTE #864: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const out = { first: {}, last: {} }; for (const [k, id] of [...Object.entries(NUMBER), ["win", "186"]]) for (const [w, f] of [["first", "o"], ["last", "c"]]) for (const src of [endsOf(g, "cb", id) > endsOf(g, "sb", id) ? "cb" : "sb"] /* one bookmaker for both ends: the one that has more of them, else SportyBet */) {
+    const x = g[src] && g[src].m && g[src].m[id], y = x && x.p && x[f]; if (!y || !y[1] || !y[1].length || !(y[0] < g.t)) continue; const v = look(y[0], y[1]); if (v[4] !== 0) continue; const r = y[1].find((z) => z[0] === v[1] && !(z[2] & 6)) || []; out[w][k] = { at: y[0], line: v[1], q: v[2] === null ? null : v[2] / 1e4, prices: r.length > 4 ? [r[3] / 100, r[4] / 100] : null, book: src };
   } return out;
 }
 /* did the first side (over, first player) win at this line; null: the stake came back */

@@ -33,7 +33,8 @@ export async function writeRows(env, kind, rows, keyOf, timeOf, fn) {
   for (const [k, list2] of byDay) {
     await update(env, k, { rows: {} }, (v) => {
       sound(k, v); v.rows = v.rows || {}; let changed = false;
-      list2.forEach((r) => { const id = keyOf(r), next = fn(v.rows[id], r); if (next !== undefined) { v.rows[id] = next; changed = true; } });
+      /* LOCKED NOTE #881: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      list2.forEach((r) => { const id = keyOf(r); if (id === "__proto__") return; /* it could not be stored */ const next = fn(Object.prototype.hasOwnProperty.call(v.rows, id) ? v.rows[id] : undefined, r); if (next !== undefined) { v.rows[id] = next; changed = true; } });
       if (!changed) return false;
     });
   }

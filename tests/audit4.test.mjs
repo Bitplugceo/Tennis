@@ -24,8 +24,8 @@ await call("/tn/picks", { picks: [pick("sr:match:4", { manual: false, resultStat
 const rec = (at, line, result) => ({ eventId: "sr:match:9", start: now - 3 * H, at, h: "One, A", a: "Two, B", lg: "ATP - Test Men Singles", cat: "ATP", bo: 3, markets: [{ k: "tg", line, s1: 0.5, push: 0, proj: 22, pick: "NO PLAY", side: "OVER" }], windows: {}, result: result || null });
 await call("/tn/ledger", { rows: [rec(now - 4 * H, 21.5)] }); await call("/tn/ledger", { rows: [rec(now - 6 * H, 19.5, { sets: [[6, 2], [6, 4]], mtb: false, sa: 2, sb: 0, by: "page" })] }); const l = (await call("/tn/ledger?since=" + (now - 3 * 24 * H))).rows.find((y) => y.eventId === "sr:match:9");
 ok("the newer prediction stays and takes the older copy's result", l && l.markets[0].line === 21.5 && l.at === now - 4 * H && l.result && l.result.sa === 2, l);
-/* finals: the one not asked for the longest comes first */
-const w = B.watchDue({ a: { t: now - 9 * H, c: now - 2 * H }, b: { t: now - 3 * H, c: now - 4 * H }, c: { t: now - 2 * H } }, now, 2).map((y) => y[0]); ok("the match that waits longest for its question goes first", w.join() === "c,b", w);
+/* finals: the one that waits longest comes first, asked before or not */
+const w = B.watchDue({ a: { t: now - 9 * H, c: now - 2 * H }, b: { t: now - 3 * H, c: now - 4 * H }, c: { t: now - 2 * H } }, now, 2).map((y) => y[0]); ok("the match that waits longest for its question goes first", w.join() === "b,a", w); /* b waits four hours, a two, c (never asked) one since it is over */
 ok("the constants of the formula are no longer read or written", (await call("/tn/pool?part=params", { tau: 0.5 })).error === "part_required" && !("cleanParams" in B));
 /* whole-number lines */
 ok("a whole line is graded half a point in the pick's favour", B.playedLine("OVER", 22) === 21.5 && B.playedLine("UNDER", 22) === 22.5 && B.playedLine("A", -2) === -1.5 && B.playedLine("B", -2) === -2.5 && B.playedLine("OVER", 22.5) === 22.5, [B.playedLine("A", -2), B.playedLine("B", -2)]);

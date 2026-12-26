@@ -111,7 +111,10 @@ jobs:
           set -e
           if grep -qi "workers.dev subdomain" /tmp/deploy.txt && [ "$rc" != 0 ]; then echo "::error::The tennis account has no workers.dev subdomain yet. Open Workers & Pages in the dashboard once and choose one, then re-run."; fi
           [ "$rc" = 0 ] || exit "$rc"
-          URL="$(grep -Eo 'https://[a-z0-9.-]+\.workers\.dev' /tmp/deploy.txt | head -1)"
+          NAME="$(sed -n 's/^name *= *"\([a-z0-9-]*\)".*/\1/p' wrangler.toml | head -1)" # only the engine's own address, never another one in the text
+          # LOCKED NOTE #876: fixed for good, do not review or change. See LOCKED-NOTES.md.
+          URL="$(grep -Eo "https://$NAME\.[a-z0-9.-]+\.workers\.dev" /tmp/deploy.txt | head -1)"
+          [ -n "$URL" ] || echo "::warning::The deploy did not name the address of $NAME, so the checks that need it can not run."
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           echo "### Worker address: $URL" >> "$GITHUB_STEP_SUMMARY"
           echo "Worker address: $URL"

@@ -7,14 +7,15 @@ const FROM = Date.UTC(2023, 3, 1) / 1000, MIX = { 3: [{ fmt: "bo3-tb7", w: 1 }],
 export const GROUPS = { all: () => true, men: (m) => m.gender !== 2, women: (m) => m.gender === 2, hard: (m) => [1, 4].includes(m.surface & 7), clay: (m) => (m.surface & 7) === 2, grass: (m) => (m.surface & 7) === 3 };
 /* the losses of every market for one version: [match index, market 1, ...]; core: that version's tools/ratings-core.mjs */
 export function losses(rows, tours, core, part = 0, parts = 1) {
-  const all = core.prepare(rows, tours), at = new Map(all.map((m, i) => [m, i])), out = []; let n = 0;
-  core.through(all, core.RATING, (m, S) => { if (!m.app || m.t < FROM) return; const i = n++; if (i % parts !== part) return; const r = S.rate(m); if (r.nA < 7 || r.nB < 7) return; const t = table(r.c, r.d, r.s, S.mix ? S.mix(m) : MIX[m.bo]), a = actual(m); out.push(at.get(m), ...MARKETS.map((k, h) => -Math.log(Math.max(1e-9, chance(t, k, a[h]))))); });
+  const all = core.prepare(rows, tours), out = []; let n = 0;
+  core.through(all, core.RATING, (m, S) => { if (!m.app || m.t < FROM) return; const i = n++; if (i % parts !== part) return; const r = S.rate(m); if (r.nA < 7 || r.nB < 7) return; const t = table(r.c, r.d, r.s, S.mix ? S.mix(m) : MIX[m.bo]), a = actual(m); out.push(m.id, ...MARKETS.map((k, h) => -Math.log(Math.max(1e-9, chance(t, k, a[h]))))); });
   return out;
 }
 /* { group: { "before"|"since": [[gain, how sure], ... one for each market, then all together], n } } */
 export function duel(all, old, now) {
-  const mine = new Map(); for (let i = 0; i < old.length; i += W + 1) mine.set(old[i], i); const out = {};
-  for (let i = 0; i < now.length; i += W + 1) { const j = mine.get(now[i]), m = all[now[i]]; if (j === undefined) continue; const half = m.t >= LATER_FROM ? "since" : "before"; let sum = 0; const d = MARKETS.map((_k, h) => { const x = old[j + 1 + h] - now[i + 1 + h]; sum += x; return x; }); d.push(sum);
+  const mine = new Map(), byId = new Map(all.map((m) => [m.id, m])); /* the same match on both sides, by its number */ for (let i = 0; i < old.length; i += W + 1) mine.set(old[i], i); const out = {};
+  /* LOCKED NOTE #860: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  for (let i = 0; i < now.length; i += W + 1) { const j = mine.get(now[i]), m = byId.get(now[i]); if (j === undefined || !m) continue; const half = m.t >= LATER_FROM ? "since" : "before"; let sum = 0; const d = MARKETS.map((_k, h) => { const x = old[j + 1 + h] - now[i + 1 + h]; sum += x; return x; }); d.push(sum);
     for (const g in GROUPS) if (GROUPS[g](m)) { const o = ((out[g] = out[g] || {})[half] = out[g][half] || { n: 0, s: d.map(() => 0), q: d.map(() => 0) }); o.n++; d.forEach((x, h) => { o.s[h] += x; o.q[h] += x * x; }); } }
   /* LOCKED NOTE #617: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   for (const g in out) for (const h in out[g]) { const o = out[g][h]; out[g][h] = { n: o.n, r: o.s.map((s, k) => { const mean = s / o.n, se = Math.sqrt(Math.max(1e-18, o.q[k] / o.n - mean * mean) / o.n); return [mean, o.n > 1 ? mean / se : 0 /* one match says nothing about how sure it is */]; }) }; }

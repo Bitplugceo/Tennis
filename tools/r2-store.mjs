@@ -7,7 +7,10 @@ export function openStore(env = process.env) {
   const call = async (url, opt) => {
     for (let i = 0; ; i++) {
       const r = await fetch(url, Object.assign({ signal: AbortSignal.timeout(60000) }, opt, { headers: Object.assign({ Authorization: "Bearer " + T }, opt && opt.headers) })).catch((e) => ({ ok: false, status: 0, why: String((e && e.message) || e) }));
-      if (r.ok || r.status === 404) return r;
+      /* not there is an answer only when it is about the file: a wrong bucket or account never looks like an empty storage */
+      /* LOCKED NOTE #863: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      if (r.status === 404) { const j = await r.clone().json().catch(() => null), x = ((j && j.errors) || []).find((y) => y && (y.code === 10006 || /bucket|account|route/i.test(String(y.message)))); if (x) throw new Error("the storage has no bucket of this name: " + String(x.message).slice(0, 120)); return r; }
+      if (r.ok) return r;
       if (i >= 4 || (r.status && r.status !== 429 && r.status < 500)) throw new Error("storage answered " + (r.status || r.why));
       await new Promise((f) => setTimeout(f, 1500 * (i + 1)));
     }

@@ -356,7 +356,7 @@ Where: `worker/backend.js`
 
 **#71 Finals are asked for in turn**  
 Before: With many matches waiting, the same ones were asked for again and again and others never.  
-Now: The match that waits longest for its question goes first.  
+Now: The match that waits longest for its question goes first. (Since 26 Dec 2026 it counts since when a match is due, issue 1633.)  
 Where: `worker/backend.js`
 
 **#72 A total that lands on the line**  
@@ -461,7 +461,7 @@ Where: `tests/owner-rules.test.mjs`
 
 **#92 The hourly backup run comes when it is needed**  
 Before: When GitHub answered its question with an error, the backup run stayed away.  
-Now: No answer counts as nobody running, and it works.  
+Now: No answer counts as nobody running, and it works. (Since 26 Dec 2026 the question is asked three times first, issue 1675.)  
 Where: `.github/workflows/clock.yml`
 
 **#93 A random code names what was changed**  
@@ -1001,7 +1001,7 @@ Where: `shared/raid.js`
 
 **#200 Audit issue 211: Booking check wrong quarter / misses Cloudbet's own lines**  
 Before: Booking check counts a quarter line from the wrong quarter and misses Cloudbet's own quarter lines (basketball audit issue 211, present in tennis).  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Tennis analogue is first-set 'setnr': 'shared/slip-book.js' 'lines()' correctly excluded 'setnr=2' for a 'setnr=1' slip but also missed 'setnr=1&total=11.5' (proven '[]') because 'bare()' did not normalise '&' to '\|'. Fix normalises separators in 'bare()' and in the returned book specifier; proof now returns 'setnr=1\|total=11.5' and still excludes the wrong set.  
+Now: Fixed in tennis (Phase 5, local commit b21035a): Tennis analogue is first-set 'setnr': 'shared/slip-book.js' 'lines()' correctly excluded 'setnr=2' for a 'setnr=1' slip but also missed 'setnr=1&total=11.5' (proven '[]') because 'bare()' did not normalise '&' to '\|'. Fix normalises separators in 'bare()' and in the returned book specifier; proof now returns 'setnr=1\|total=11.5' and still excludes the wrong set. (Since 26 Dec 2026 order, blanks and a leading 0 do not matter either, issue 1635.)  
 Where: `shared/slip-book.js`
 
 **#201 Audit issue 212: Single-slip and split/random booking can run at once**  
@@ -1011,7 +1011,7 @@ Where: `index.html`
 
 **#202 Audit issue 219: Sync fingerprint ignores scores/lines**  
 Before: The sync fingerprint ignores scores and lines, but the page says identical codes mean exactly the same picks and results. Proven: 'shared/edge-lab.js' 'pure.print()' fingerprint unchanged after changing only line, actual and actualScore, while Tools text claims identical codes mean exactly the same picks/results.  
-Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: 'shared/edge-lab.js' 'pure.print()' fingerprint unchanged after changing only line, actual and actualScore, while Tools text claims identical codes mean exactly the same picks/results. Fix includes line, openLine, nowLine, actual, actualScore, score and closingLine in the fingerprint; proof fingerprint now changes.  
+Now: Fixed in tennis (Phase 5, local commit b21035a): Proven: 'shared/edge-lab.js' 'pure.print()' fingerprint unchanged after changing only line, actual and actualScore, while Tools text claims identical codes mean exactly the same picks/results. Fix includes line, openLine, nowLine, actual, actualScore, score and closingLine in the fingerprint; proof fingerprint now changes. (Since 26 Dec 2026 league and teams are in it too, issue 1636.)  
 Where: `shared/edge-lab.js`
 
 **#203 Audit issue 220: CSV export does not neutralise spreadsheet formulas**  
@@ -2281,7 +2281,7 @@ Where: `engine/tn-app-v2.js`
 
 **#456 Audit issue 2141: requests that hang**  
 Before: Partly done: the league records already stop waiting after 15 seconds (locked note 219). The saved predictions and the minimum edges still wait without an end on a bad connection.  
-Now: A request to the engine that has no limit of its own is given up after 90 seconds; the saved predictions and the learnt edges after 15.  
+Now: A request to the engine that has no limit of its own is given up after 90 seconds; the saved predictions and the learnt edges after 15. (Since 26 Dec 2026 a request without a PIN goes the same way, issue 1646.)  
 Where: `tools/engine-lock.client.js`
 
 **#457 Audit issue 2143: a prediction after all lines were taken off**  
@@ -4223,3 +4223,203 @@ Where: `engine/tn-app-v2.js`
 Before: Two checks for results can run at the same time.  
 Now: The second waits for the first. Only tennis has this part.  
 Where: `engine/tn-app-v2.js`
+
+**#845 Audit issue 1621: a stored game of a later day, or with a state nobody knows**  
+Before: A damaged saved list of leagues would be kept.  
+Now: The first goes, the second waits for its turn again. Football has another list of games.  
+Where: `index.html`
+
+**#846 Audit issue 1622: a phone held sideways**  
+Before: With the phone on its side, Auto Parlay can go under the notch.  
+Now: Nothing of Auto Parlay lies under the edge of the screen.  
+Where: `index.html`
+
+**#847 Audit issue 1624: what went out or was brought up to date while the table was filled**  
+Before: Matches that were taken away come back for a moment after a restart.  
+Now: It is kept. Basketball and football do not fill the table like this.  
+Where: `index.html`
+
+**#848 Audit issue 1631: a win chance that is no number in the copied slip**  
+Before: The copied slip could show "NaN%". The table shows a dash.  
+Now: It shows a line, never NaN%. Football copies its slip in another way.  
+Where: `index.html`
+
+**#849 Audit issue 1632: a pick without a day**  
+Before: A pick without a date would disturb a sort.  
+Now: It does not stand among the newest 200 picks. The other engines do not cut that list.  
+Where: `index.html`
+
+**#850 Audit issue 1633: which match is asked for its result first**  
+Before: A match that was never asked goes before one that waits longer.  
+Now: The one that waits longest. Only tennis has this part.  
+Where: `worker/backend.js`
+
+**#851 Audit issue 1635: the same market in another spelling at the bookmaker**  
+Before: Another way of writing a line would not be found when booking. SportyBet always writes it one way.  
+Now: Order, blanks and a leading 0 do not matter.  
+Where: `shared/slip-book.js`
+
+**#852 Audit issue 1636: the code that says whether two copies of the picks are the same**  
+Before: The code "same number = same picks" does not look at league, players or date.  
+Now: League and teams are in it; a file with the old code is not held against it. A pick that is NO PLAY now does not count as open (issue 1642). Only these three have this file.  
+Where: `shared/edge-lab.js`
+
+**#853 Audit issue 1637: only the score of a match was corrected**  
+Before: If the server corrects only the score text, a phone keeps the old text. The result is the same.  
+Now: The page takes the new one, and shows the score of the server (issue 1638). Only tennis has this part.  
+Where: `index.html`
+
+**#854 Audit issue 1644: a pick without any moment**  
+Before: A pick without any date would stay in the list for ever. The engine always writes one.  
+Now: It leaves the list. Ice hockey and basketball did so already; in the others a pick always has a start.  
+Where: `index.html`
+
+**#855 Audit issue 1646: a PIN that is set while the app stands open**  
+Before: If you switch the PIN on for the first time while the app is open, the open page does not ask for it.  
+Now: The app asks for it at the next request.  
+Where: `tools/engine-lock.client.js`
+
+**#856 Audit issue 1643: a list of locked notes that is no list, or names a file outside**  
+Before: The guard of the locked notes accepts a file outside the engine.  
+Now: It is told. Baseball and football had it already.  
+Where: `tools/locked-notes.mjs`
+
+**#857 Audit issue 1645: a report on the use of Cloudflare without any account**  
+Before: A usage report shows 0 when the account is not found.  
+Now: It says so and ends red. The other engines do not have this report.  
+Where: `tools/cf-usage.py`
+
+**#858 Audit issue 1648: a stored key without its secret half**  
+Before: A damaged key gives a crash instead of a clear message.  
+Now: The run ends with plain words. Football has no private brain.  
+Where: `tools/brain-open.mjs`
+
+**#859 Audit issue 1650: a called chance of exactly 50%**  
+Before: A report leaves out chances of exactly 50%.  
+Now: It belongs to its step. Basketball and football learn this chance in another way.  
+Where: `tools/honest-core.mjs`
+
+**#860 Audit issue 1651: old and new ratings beside each other**  
+Before: A comparison of two rating versions goes by place in the list, not by match.  
+Now: Each match is compared with itself, by its number. Only tennis has this part.  
+Where: `tools/ratings-duel.mjs`
+
+**#861 Audit issue 1652: the app and the ratings on the same matches**  
+Before: A report says "the same matches", but the markets can differ.  
+Now: Only the same match and market count on both sides. Only tennis has this part.  
+Where: `tools/own-job.mjs`
+
+**#862 Audit issue 1653: a table beside the ratings that can not be read**  
+Before: A damaged extra file stops the whole ratings job. The old ratings stay.  
+Now: It is left out and told; the ratings of the day still come. Basketball and football write no such tables into their ratings.  
+Where: `tools/ratings-job.mjs`
+
+**#863 Audit issue 1654: a bucket that is not there**  
+Before: A wrong name of the storage looks like "empty".  
+Now: It is told, never read as an empty storage.  
+Where: `tools/r2-store.mjs`
+
+**#864 Audit issue 1655: the first and the last real line of a match**  
+Before: In a test tool the "first" line can come from one bookmaker and the "last" from the other.  
+Now: Both come from one bookmaker. Only tennis has this part.  
+Where: `tools/real-core.mjs`
+
+**#865 Audit issue 1656: a match that stands in two day files**  
+Before: A match that stands in two days: the later file wins.  
+Now: The copy that was seen last counts; called off stays called off until there is a result. Only tennis has this part.  
+Where: `tools/real-job.mjs`
+
+**#866 Audit issue 1658: a match that was given up with a score no match can have**  
+Before: An impossible score of a stopped match is accepted.  
+Now: It is left out. Only tennis has this part.  
+Where: `tools/season-store.mjs`
+
+**#867 Audit issue 1660: the list of the storage**  
+Before: A report shows 40 folders and does not say that there are more.  
+Now: The folders that are not shown are counted, and names of folders with players are not told (issue 1659). Basketball and football have no such report.  
+Where: `tools/room.mjs`
+
+**#868 Audit issue 1661: two people of one family in the check against a second source**  
+Before: A control tool takes "A. Smith" and "B. Smith" for one person.  
+Now: Their initials must agree. Only tennis has this part.  
+Where: `tools/season-check.mjs`
+
+**#869 Audit issue 1662: a time limit that is no time, and the time for the day lists**  
+Before: A time limit is not used for a part of the job.  
+Now: The first is refused; the second ends when the time is up and goes on next time. The others have no such limit.  
+Where: `tools/season-fill.mjs`
+
+**#870 Audit issue 1666: a game predicted before the ratings of the day were there**  
+Before: Without ratings the background run predicts with the simpler numbers, and does it again only after 4 hours.  
+Now: It is predicted once more when they are. American football and baseball give no pick without them, and football rates in the job itself.  
+Where: `tools/shadow-run.js`
+
+**#871 Audit issue 1667: a saved prediction dated in the future**  
+Before: A saved prediction with a time in the future would count as fresh.  
+Now: It is no proof that the game was done. American football and baseball ask the page itself; the other two have another run.  
+Where: `tools/shadow-run.js`
+
+**#872 Audit issue 1668: a match without a line that was looked at already**  
+Before: A match without a usable line is worked out again every hour.  
+Now: It is looked at again after the usual time, not every hour. Only tennis has this part.  
+Where: `tools/shadow-run.js`
+
+**#873 Audit issue 1670: a last set without an end in the fast table**  
+Before: One quick table is wrong for matches without a tiebreak in the last set. No tournament in the app plays that way now.  
+Now: Its numbers stay in their own part of the table. Only tennis has this part.  
+Where: `tools/tn-fast.mjs`
+
+**#874 Audit issue 1676: how the background run is told only to read**  
+Before: The background run does not know "dry" on the command line.  
+Now: 1, true or --dry; anything unknown ends it before a question. Basketball and football have another run.  
+Where: `tools/shadow-run.js`
+
+**#875 Audit issue 1677: a step of the background run that hangs**  
+Before: If one page hangs, the background run stands still until it is stopped after 90 minutes. The clock starts the next one.  
+Now: It counts as failed after ten minutes. Basketball and football have another run.  
+Where: `tools/shadow-run.js`
+
+**#876 Audit issue 1674: the address of the server after a deploy**  
+Before: The check after going live takes the first address it finds.  
+Now: It is the engine's own one, never another address in the text. Basketball reads its address from the page.  
+Where: `.github/workflows/deploy-tennis-worker.yml`
+
+**#877 Audit issue 1675: one bad answer of GitHub to the clock**  
+Before: If GitHub does not answer, a second clock run can start.  
+Now: It asks three times, so it never starts a second clock because of it.  
+Where: `.github/workflows/clock.yml`
+
+**#878 Audit issue 1678: a test that fails**  
+Before: When one test fails, the later ones are not shown.  
+Now: The other tests still run, so one look shows all that is red. Basketball did so already.  
+Where: `.github/workflows/tests.yml`
+
+**#879 Audit issue 1701: rows of the edge learner without a number**  
+Before: Rows without a match number are counted twice when sent twice; every row of now has a number.  
+Now: The same row counts once. Only tennis has this part.  
+Where: `worker/edge-learn.js`
+
+**#880 Audit issue 1706: a pause that begins in the future**  
+Before: A pause with a date in the future would last until that date; the server writes the date itself.  
+Now: It begins now, so the league can earn its way back. Ice hockey and basketball count the shadow games in another way.  
+Where: `worker/league-trust.js`
+
+**#881 Audit issue 1709: a number of a match that is a word of the language**  
+Before: A row with a name like "__proto__" is lost; no match is called that.  
+Now: It spoils nothing. Ice hockey and basketball keep their picks in lists; football allows only numbers.  
+Where: `worker/shards.js`
+
+**#882 Audit issue 1710: the address of a phone for notifications**  
+Before: An address for notifications is not checked for a strange port or a password; only you can save one.  
+Now: No other door, name or mark in it.  
+Where: `worker/push.js`
+
+**#883 Audit issue 1712: another match than the one asked for in the answer of Cloudbet**  
+Before: Cloudbet's answer is not checked for the number that was asked for.  
+Now: It is no answer. Only tennis has this part.  
+Where: `worker/tennis-worker.js`
+
+**#884 Audit issue 1717: a match that stands twice in the lists of Cloudbet**  
+Before: A test page counts a match twice when Cloudbet lists it twice.  
+Now: It counts once. Only tennis has this part.  
+Where: `worker/tennis-worker.js`

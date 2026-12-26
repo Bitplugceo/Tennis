@@ -16,92 +16,102 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: index.html carries the current engine files
+        if: ${{ !cancelled() }}
         run: node tools/build.js --check
       - name: Engine tests
+        if: ${{ !cancelled() }}
         run: node tests/engine.test.js
       - name: Worker tests
+        if: ${{ !cancelled() }}
         run: |
-          node tests/worker.test.mjs
-          node tests/backend.test.mjs
-          node tests/sb-lines.test.mjs
-          node tests/next-page.test.mjs
-          node tests/lines.test.mjs
-          node tests/cb-fallback.test.mjs
-          node tests/pool.test.mjs
-          node tests/season-store.test.mjs
-          node tests/backtest.test.mjs
-          node tests/settings.test.mjs
-          node tests/own.test.mjs
-          node tests/refresh-on-open.test.mjs
-          node tests/real.test.mjs
-          node tests/money.test.mjs
-          node tests/honest.test.mjs
-          node tests/room.test.mjs
-          node tests/brain-open.test.mjs
-          node tests/brain-watch.test.mjs
-          node tests/slip-book.test.mjs
-          node tests/reach.test.mjs
-          node tests/body.test.mjs
-          node tests/season-check.test.mjs
-          node tests/owner-rules.test.mjs
-          node tests/locked-notes.test.mjs
-          node tests/shared-same.test.mjs
-          node tests/verified-fixes.test.mjs
-          node tests/pin-full-phone.test.mjs
-          node tests/workflows.test.mjs
-          node tests/usage.test.mjs
-          node tests/league-trust.test.mjs
-          node tests/edge-learn.test.mjs
-          node tests/lock.test.mjs
-          node tests/audit-fixes.test.mjs
-          node tests/audit4.test.mjs
-          node tests/formula-numbers.test.mjs
-          node tests/app-light-open.test.mjs
-          node tests/list-fixes.test.mjs
-          node tests/lock-rank.test.mjs
-          node tests/proven-fixes.test.mjs
-          node tests/cross-engine-51-100.test.mjs
-          node tests/phase5-tn-f.test.mjs
-          node tests/phase5-locked-behaviour.test.mjs
+          bad=""
+          node tests/worker.test.mjs || bad="$bad worker.test.mjs"
+          node tests/backend.test.mjs || bad="$bad backend.test.mjs"
+          node tests/sb-lines.test.mjs || bad="$bad sb-lines.test.mjs"
+          node tests/next-page.test.mjs || bad="$bad next-page.test.mjs"
+          node tests/lines.test.mjs || bad="$bad lines.test.mjs"
+          node tests/cb-fallback.test.mjs || bad="$bad cb-fallback.test.mjs"
+          node tests/pool.test.mjs || bad="$bad pool.test.mjs"
+          node tests/season-store.test.mjs || bad="$bad season-store.test.mjs"
+          node tests/backtest.test.mjs || bad="$bad backtest.test.mjs"
+          node tests/settings.test.mjs || bad="$bad settings.test.mjs"
+          node tests/own.test.mjs || bad="$bad own.test.mjs"
+          node tests/refresh-on-open.test.mjs || bad="$bad refresh-on-open.test.mjs"
+          node tests/real.test.mjs || bad="$bad real.test.mjs"
+          node tests/money.test.mjs || bad="$bad money.test.mjs"
+          node tests/honest.test.mjs || bad="$bad honest.test.mjs"
+          node tests/room.test.mjs || bad="$bad room.test.mjs"
+          node tests/brain-open.test.mjs || bad="$bad brain-open.test.mjs"
+          node tests/brain-watch.test.mjs || bad="$bad brain-watch.test.mjs"
+          node tests/slip-book.test.mjs || bad="$bad slip-book.test.mjs"
+          node tests/reach.test.mjs || bad="$bad reach.test.mjs"
+          node tests/body.test.mjs || bad="$bad body.test.mjs"
+          node tests/season-check.test.mjs || bad="$bad season-check.test.mjs"
+          node tests/owner-rules.test.mjs || bad="$bad owner-rules.test.mjs"
+          node tests/locked-notes.test.mjs || bad="$bad locked-notes.test.mjs"
+          node tests/shared-same.test.mjs || bad="$bad shared-same.test.mjs"
+          node tests/verified-fixes.test.mjs || bad="$bad verified-fixes.test.mjs"
+          node tests/pin-full-phone.test.mjs || bad="$bad pin-full-phone.test.mjs"
+          node tests/workflows.test.mjs || bad="$bad workflows.test.mjs"
+          node tests/usage.test.mjs || bad="$bad usage.test.mjs"
+          node tests/league-trust.test.mjs || bad="$bad league-trust.test.mjs"
+          node tests/edge-learn.test.mjs || bad="$bad edge-learn.test.mjs"
+          node tests/lock.test.mjs || bad="$bad lock.test.mjs"
+          node tests/audit-fixes.test.mjs || bad="$bad audit-fixes.test.mjs"
+          node tests/audit4.test.mjs || bad="$bad audit4.test.mjs"
+          node tests/formula-numbers.test.mjs || bad="$bad formula-numbers.test.mjs"
+          node tests/app-light-open.test.mjs || bad="$bad app-light-open.test.mjs"
+          node tests/list-fixes.test.mjs || bad="$bad list-fixes.test.mjs"
+          node tests/lock-rank.test.mjs || bad="$bad lock-rank.test.mjs"
+          node tests/proven-fixes.test.mjs || bad="$bad proven-fixes.test.mjs"
+          node tests/cross-engine-51-100.test.mjs || bad="$bad cross-engine-51-100.test.mjs"
+          node tests/phase5-tn-f.test.mjs || bad="$bad phase5-tn-f.test.mjs"
+          node tests/phase5-locked-behaviour.test.mjs || bad="$bad phase5-locked-behaviour.test.mjs"
+          # LOCKED NOTE #878: fixed for good, do not review or change. See LOCKED-NOTES.md.
+          [ -z "$bad" ] || { echo "::error::failed:$bad"; exit 1; }
       - name: Page test (headless Chromium)
+        if: ${{ !cancelled() }}
         run: |
+          bad=""
           npm i --no-save playwright@1.66.1
           npx playwright install --with-deps chromium
-          node tests/page.test.js
-          node tests/page-audit.test.js
-          node tests/buffer-line.test.js
-          node tests/instant-page.test.mjs
-          node tests/results-view.test.mjs
-          node tests/early-settle-page.test.mjs
-          node tests/one-pick-page.test.mjs
-          node tests/meetings-all-page.test.mjs
-          node tests/raid-page.test.mjs
-          node tests/slip-size-page.test.mjs
-          node tests/windows-page.test.mjs
-          node tests/page-rules.test.mjs
-          node tests/book-page.test.mjs
-          node tests/lock-behaviour-page.test.mjs
-          node tests/audit4-page.test.mjs
-          node tests/lock-ended-page.test.mjs
-          node tests/twin-checks-page.test.mjs
-          node tests/run-end.test.mjs
-          node tests/slate-report.test.mjs
-          node tests/config-lab.test.mjs
-          node tests/meetings-gap-page.test.mjs
-          node tests/twin-health-page.test.mjs
-          node tests/form-page.test.mjs
-          node tests/decided.test.mjs
-          node tests/pin-own-page.test.mjs
-          node tests/match-open-page.test.mjs
-          node tests/table-view.test.mjs
-          node tests/same-look-page.test.mjs
-          node tests/edge-lab-page.test.mjs
-          node tests/league-hold-page.test.mjs
-          node tests/audit3.test.js
-          node tests/lock-rank-page.test.mjs
-          node tests/edge-learn-page.test.mjs
-          node tests/proven-fixes-page.test.mjs
-          node tests/league-close-page.test.mjs
-          node tests/refresh-open-page.test.mjs
+          node tests/page.test.js || bad="$bad page.test.js"
+          node tests/page-audit.test.js || bad="$bad page-audit.test.js"
+          node tests/buffer-line.test.js || bad="$bad buffer-line.test.js"
+          node tests/instant-page.test.mjs || bad="$bad instant-page.test.mjs"
+          node tests/results-view.test.mjs || bad="$bad results-view.test.mjs"
+          node tests/early-settle-page.test.mjs || bad="$bad early-settle-page.test.mjs"
+          node tests/one-pick-page.test.mjs || bad="$bad one-pick-page.test.mjs"
+          node tests/meetings-all-page.test.mjs || bad="$bad meetings-all-page.test.mjs"
+          node tests/raid-page.test.mjs || bad="$bad raid-page.test.mjs"
+          node tests/slip-size-page.test.mjs || bad="$bad slip-size-page.test.mjs"
+          node tests/windows-page.test.mjs || bad="$bad windows-page.test.mjs"
+          node tests/page-rules.test.mjs || bad="$bad page-rules.test.mjs"
+          node tests/book-page.test.mjs || bad="$bad book-page.test.mjs"
+          node tests/lock-behaviour-page.test.mjs || bad="$bad lock-behaviour-page.test.mjs"
+          node tests/audit4-page.test.mjs || bad="$bad audit4-page.test.mjs"
+          node tests/lock-ended-page.test.mjs || bad="$bad lock-ended-page.test.mjs"
+          node tests/twin-checks-page.test.mjs || bad="$bad twin-checks-page.test.mjs"
+          node tests/run-end.test.mjs || bad="$bad run-end.test.mjs"
+          node tests/slate-report.test.mjs || bad="$bad slate-report.test.mjs"
+          node tests/config-lab.test.mjs || bad="$bad config-lab.test.mjs"
+          node tests/meetings-gap-page.test.mjs || bad="$bad meetings-gap-page.test.mjs"
+          node tests/twin-health-page.test.mjs || bad="$bad twin-health-page.test.mjs"
+          node tests/form-page.test.mjs || bad="$bad form-page.test.mjs"
+          node tests/decided.test.mjs || bad="$bad decided.test.mjs"
+          node tests/pin-own-page.test.mjs || bad="$bad pin-own-page.test.mjs"
+          node tests/match-open-page.test.mjs || bad="$bad match-open-page.test.mjs"
+          node tests/table-view.test.mjs || bad="$bad table-view.test.mjs"
+          node tests/same-look-page.test.mjs || bad="$bad same-look-page.test.mjs"
+          node tests/edge-lab-page.test.mjs || bad="$bad edge-lab-page.test.mjs"
+          node tests/league-hold-page.test.mjs || bad="$bad league-hold-page.test.mjs"
+          node tests/audit3.test.js || bad="$bad audit3.test.js"
+          node tests/lock-rank-page.test.mjs || bad="$bad lock-rank-page.test.mjs"
+          node tests/edge-learn-page.test.mjs || bad="$bad edge-learn-page.test.mjs"
+          node tests/proven-fixes-page.test.mjs || bad="$bad proven-fixes-page.test.mjs"
+          node tests/league-close-page.test.mjs || bad="$bad league-close-page.test.mjs"
+          node tests/refresh-open-page.test.mjs || bad="$bad refresh-open-page.test.mjs"
+          [ -z "$bad" ] || { echo "::error::failed:$bad"; exit 1; }
       - name: A full phone storage costs nothing (and the page tests once more on a full phone)
+        if: ${{ !cancelled() }}
         run: node tests/full-phone-page.test.mjs

@@ -15,6 +15,8 @@ process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true })); /* t
 let key = await store.json(KEY);
 if (!key) { execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "engine runner " + sport, "-f", file]); key = { v: 1, at: Date.now(), secret: fs.readFileSync(file, "utf8"), open: fs.readFileSync(file + ".pub", "utf8").trim() }; await store.save(KEY, key); console.log("A new key was made."); }
 else {
+  /* LOCKED NOTE #858: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (typeof key.secret !== "string" || !key.secret) { console.log("::error::The stored key of the private brain is broken: remove it from the storage, then a new one is made."); process.exit(1); }
   fs.writeFileSync(file, key.secret, { mode: 0o600 });
   /* the half that is shown is always the one that belongs to the stored key */
   /* LOCKED NOTE #759: fixed for good, do not review or change. See LOCKED-NOTES.md. */

@@ -27,7 +27,8 @@ const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods
 function json(body, status, extra) { return new Response(JSON.stringify(body), { status: status || 200, headers: Object.assign({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, CORS, extra || {}) }); }
 const utcDate = (ms) => new Date(ms).toISOString().slice(0, 10);
 
-const cbShapeOk = (path, body) => !!body && typeof body === "object" && !Array.isArray(body) && (path.startsWith("/fixtures") ? Array.isArray(body.competitions) : body.id != null || !!body.markets);
+/* LOCKED NOTE #883: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+const cbShapeOk = (path, body) => !!body && typeof body === "object" && !Array.isArray(body) && (path.startsWith("/fixtures") ? Array.isArray(body.competitions) : (body.id != null || !!body.markets) && (body.id == null || String(body.id) === decodeURIComponent(path.slice(8).split("?")[0])) /* another match than the one asked for is no answer */);
 async function staleOf(hit, path) { if (!hit) return null; const at = Number(hit.headers.get("X-At")) || 0; if (Date.now() - at >= 30 * 60e3) return null; try { const body = await hit.json(); return cbShapeOk(path, body) ? { body, cached: true, stale: true, ageMs: Date.now() - at } : null; } catch (_e) { return null; } }
 /* the cache helps, but nobody waits for it longer than three seconds, and a fault of it is no fault of the request */
 const quick = (p, ms = 3000) => { let t; return Promise.race([Promise.resolve(p).catch(() => null), new Promise((r) => { t = setTimeout(r, ms, null); })]).finally(() => clearTimeout(t)); };
@@ -57,11 +58,12 @@ async function cbGet(env, path, freshMs) {
 
 async function fixturesFor(env, dates) {
   const results = await Promise.all(dates.map((d) => cbGet(env, "/fixtures?sport=tennis&date=" + d, FRESH.fixtures)));
-  const events = [], errors = [];
+  const events = [], errors = [], seen = new Set(); /* a match that stands twice in the lists counts once */
   results.forEach((r, i) => {
     if (!r.body || !Array.isArray(r.body.competitions)) { errors.push({ date: dates[i], error: r.error || "unexpected_shape", detail: r.detail || null }); return; }
     /* LOCKED NOTE #603: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-    r.body.competitions.forEach((c) => (c && Array.isArray(c.events) ? c.events : []).forEach((e) => { if (e && e.id != null) events.push(Object.assign({}, e, { _comp: { key: c.key, name: c.name, category: c.category || null } })); }));
+    /* LOCKED NOTE #884: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    r.body.competitions.forEach((c) => (c && Array.isArray(c.events) ? c.events : []).forEach((e) => { if (e && e.id != null && !seen.has(String(e.id)) && seen.add(String(e.id))) events.push(Object.assign({}, e, { _comp: { key: c.key, name: c.name, category: c.category || null } })); }));
   });
   return { events, errors };
 }

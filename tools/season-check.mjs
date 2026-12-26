@@ -5,7 +5,11 @@ import { fileURLToPath } from "url"; import { openStore } from "./r2-store.mjs";
 const plainName = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim().split(" ").filter((w) => w.length > 1);
 /* the same person: every word of the shorter name stands in the longer one, whatever the order */
 /* LOCKED NOTE #745: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-export function samePerson(a, b) { const x = plainName(a), y = plainName(b), [s, l] = x.length <= y.length ? [x, y] : [y, x]; return s.length > 0 && (s.some((w) => w.length > 2) || s.length > 1 && s.length === l.length) && s.every((w) => l.includes(w)) && (s.length > 1 || l.length === 1); }
+const initialsOf = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim().split(" ").filter((w) => w.length === 1);
+/* an initial must fit a first name of the other one: A. and J. of one family are two people */
+const fits = (a, b) => { const x = plainName(a), y = plainName(b), over = y.filter((w) => !x.includes(w)), i = initialsOf(a), j = initialsOf(b); return !i.length || (over.length ? i.some((c) => over.some((w) => w[0] === c)) : !j.length || i.some((c) => j.includes(c))); };
+/* LOCKED NOTE #868: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+export function samePerson(a, b) { if (!fits(a, b) || !fits(b, a)) return false; const x = plainName(a), y = plainName(b), [s, l] = x.length <= y.length ? [x, y] : [y, x]; return s.length > 0 && (s.some((w) => w.length > 2) || s.length > 1 && s.length === l.length) && s.every((w) => l.includes(w)) && (s.length > 1 || l.length === 1); }
 /* ESPN's answer -> [{ a, b, sets: [[x, y], ...] }], finished matches only */
 export function espnMatches(js) {
   const out = []; for (const e of (js && js.events) || []) for (const g of e.groupings || [e]) for (const c of g.competitions || []) {

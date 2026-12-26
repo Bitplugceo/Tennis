@@ -14,8 +14,15 @@ const { endRun } = require("./run-end.js");
 const fetch = (url, opt) => globalThis.fetch(url, Object.assign({ signal: AbortSignal.timeout(120000) }, opt));
 /* a number from the start form: left empty it is the usual one, anything else that is no whole number ends the run */
 const numberOf = (name, usual, least) => { const v = String(process.env[name] == null ? "" : process.env[name]).trim(); if (v === "") return usual; if (!/^\d{1,6}$/.test(v) || Number(v) < least) { console.log("::error::" + name + " must be a whole number from " + least + " up, not: " + v.slice(0, 20)); process.exit(1); } return Number(v); };
+/* only reading: SHADOW_DRY=1 or true, or --dry. 0, false or nothing is a real run; anything else ends it before a question */
+function dryOf() {
+  const v = String(process.env.SHADOW_DRY == null ? "" : process.env.SHADOW_DRY).trim().toLowerCase(), odd = process.argv.slice(2).filter((x) => x !== "--dry");
+  if (odd.length || !["", "0", "false", "1", "true"].includes(v)) { console.log("::error::Not understood: " + (odd.length ? odd.join(" ") : "SHADOW_DRY=" + v).slice(0, 60) + ". Known are --dry and SHADOW_DRY=1 (only reads)."); process.exit(2); }
+  /* LOCKED NOTE #874: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  return v === "1" || v === "true" || process.argv.includes("--dry");
+}
 /* LOCKED NOTE #628: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-const ROOT = path.join(__dirname, ".."), MAX = numberOf("SHADOW_MAX", 120, 0), DRY = !!process.env.SHADOW_DRY;
+const ROOT = path.join(__dirname, ".."), MAX = numberOf("SHADOW_MAX", 120, 0), DRY = dryOf();
 const HORIZON_H = numberOf("SHADOW_HORIZON_H", 48, 1), RESAVE_MS = (Number(process.env.SHADOW_RESAVE_MIN) || 120) * 60e3;
 /* today and tomorrow, not the day after: the end is midnight in Lagos (one hour ahead of UTC, all year) */
 const untilOf = (now) => Math.min(now + HORIZON_H * 3600e3, (Math.floor((now + 36e5) / 864e5) + 2) * 864e5 - 36e5);
@@ -37,6 +44,9 @@ function serve() {
 (async () => {
   const srv = await serve(); const port = srv.address().port;
   const browser = await chromium.launch(); const page = await browser.newPage();
+  /* no step in the page may wait without end: after ten minutes it counts as failed and the run goes on or ends with its report */
+  /* LOCKED NOTE #875: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  { const ask = page.evaluate.bind(page); page.evaluate = (fn, arg) => { let timer = 0; return Promise.race([ask(fn, arg), new Promise((_y, no) => { timer = setTimeout(() => no(new Error("no answer from the page within ten minutes")), 600e3); })]).finally(() => clearTimeout(timer)); }; }
   /* a dry run only reads: the page saves by itself, so nothing that is sent leaves this machine */
   if (DRY) await page.route(/workers\.dev/, (r) => (r.request().method() === "POST" ? r.abort() : r.fallback()));
   const errors = []; page.on("pageerror", (e) => errors.push(String(e && e.message || e)));
@@ -66,7 +76,11 @@ function serve() {
       let saved = {}; try { saved = (await (await fetch(TN_WORKER_URL + "/tn/fast")).json()).rows || {}; } catch (_e) {}
       await tnPullSaved(true);
       const now = Date.now(), all = (AppState.fixtures || []).filter((f) => Number(f.start) > now + 30 * 60e3 && Number(f.start) < until);
-      const good = (f) => { const lg = TN_LEAGUES[f.lkey], x = tnSavedMap()[f.eventId]; if (x && Number(x.at) < fixedAt && now >= fixedAt) return false; if (x && lg) return !!tnSavedRows(f.ev, lg) && now - Number(x.at) < 4 * 3600e3; return !!(saved[f.eventId] && now - Number(saved[f.eventId].at) < resaveMs); };
+      /* LOCKED NOTE #871: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      const young = (at, ms) => now - Number(at) >= -60e3 && now - Number(at) < ms; /* a time that is still to come is no proof */
+      /* LOCKED NOTE #870: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      /* LOCKED NOTE #872: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      const good = (f) => { const lg = TN_LEAGUES[f.lkey], x = tnSavedMap()[f.eventId]; if (x && Number(x.at) < fixedAt && now >= fixedAt) return false; if (x && x.nr && tnForm.state.file) return false; /* the ratings are there now */ if (x && lg && (x.r || []).length) return !!tnSavedRows(f.ev, lg) && young(x.at, 4 * 3600e3); /* nothing to play was found: again after the usual time, not every hour */ return !!(saved[f.eventId] && young(saved[f.eventId].at, resaveMs)); };
       const fresh = all.filter((f) => !good(f));
       const list = fresh.sort((a, b) => a.start - b.start).slice(0, max);
       return { day, status: r || "", unread: said && !(AppState.fixtures || []).length && / Partial: /.test(said) ? said : "", n: (AppState.fixtures || []).length, due: all.length, alreadySaved: all.length - fresh.length,

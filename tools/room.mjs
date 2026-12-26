@@ -4,7 +4,7 @@
 import { fileURLToPath } from "url"; import path from "path"; import { openStore } from "./r2-store.mjs";
 const DAY = 864e5, MB = (b) => (b / 1e6).toFixed(1) + " MB";
 /* the first two parts of a name that are no number, date or user: "af/v1/picks/", so the public log shows no person and no game */
-export function folderOf(key) { const p = String(key).split("/").slice(0, -1), out = []; for (const x of p) { if (out.length >= 4 || !/^[a-z][a-z0-9_-]{0,24}$/i.test(x) || /\d{3,}/.test(x) || (out.some((y) => /^(picks|users?|learn|evidence|kv|hist|ledger|sync|tracker|push|settings|brain)$/i.test(y)) && !/^v\d$/.test(x))) break; out.push(x); } return (out.join("/") || "(top)") + "/"; }
+export function folderOf(key) { const p = String(key).split("/").slice(0, -1), out = []; for (const x of p) { if (out.length >= 4 || !/^[a-z][a-z0-9_-]{0,24}$/i.test(x) || /\d{3,}/.test(x) || (out.some((y) => /^(picks|users?|learn|evidence|kv|hist|ledger|sync|tracker|push|settings|brain|players|fails|fast|serve|finals|days|names)$/i.test(y)) && !/^v\d$/.test(x))) break; out.push(x); } return (out.join("/") || "(top)") + "/"; }
 export function folders(list, now) {
   const m = new Map(); for (const o of list) { const k = folderOf(o.key), x = m.get(k) || { n: 0, size: 0, old: 0, oldSize: 0 }, s = Number(o.size) || 0; x.n++; x.size += s; if (now - Number(o.at) > 30 * DAY) { x.old++; x.oldSize += s; } m.set(k, x); }
   return [...m].sort((a, b) => b[1].size - a[1].size);
@@ -20,6 +20,8 @@ export async function run(env = process.env, now = Date.now(), store = openStore
   /* LOCKED NOTE #830: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   try { const days = await ask(env, now); for (const d of Object.keys(days).sort()) console.log(d + ": " + days[d].all + " requests (" + Object.entries(days[d].by).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + " " + v).join(", ") + ")"); const top = Math.max(0, ...Object.values(days).map((d) => d.all)); console.log((top > 6e4 ? "::warning::" : "") + "Busiest day: " + top + " of 100,000 free requests."); } catch (e) { console.log("::warning::The requests could not be read: " + String((e && e.message) || e).slice(0, 160)); }
   const list = await store.list("", true), all = list.reduce((s, o) => s + (Number(o.size) || 0), 0); console.log((all > 7e9 ? "::warning::" : "") + "Storage: " + list.length + " files, " + MB(all) + " of 10,000 MB.");
-  for (const [k, x] of folders(list, now).slice(0, 40)) console.log("  " + MB(x.size).padStart(10) + "  " + String(x.n).padStart(6) + " files  " + k + (x.old ? "  (untouched for 30 days: " + x.old + ", " + MB(x.oldSize) + ")" : ""));
+  const all40 = folders(list, now), rest = all40.slice(40); for (const [k, x] of all40.slice(0, 40)) console.log("  " + MB(x.size).padStart(10) + "  " + String(x.n).padStart(6) + " files  " + k + (x.old ? "  (untouched for 30 days: " + x.old + ", " + MB(x.oldSize) + ")" : ""));
+  /* LOCKED NOTE #867: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (rest.length) console.log("  and " + rest.length + " more folders with " + rest.reduce((s, x) => s + x[1].n, 0) + " files, " + MB(rest.reduce((s, x) => s + x[1].size, 0)) + ", untouched for 30 days " + MB(rest.reduce((s, x) => s + x[1].oldSize, 0)));
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) run().catch((e) => { console.log("::error::Room: " + String((e && e.message) || e)); process.exit(1); });

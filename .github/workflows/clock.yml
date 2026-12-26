@@ -32,7 +32,9 @@ jobs:
         run: |
           echo "T0=$(date +%s)" >> "$GITHUB_ENV"
           # LOCKED NOTE #348: fixed for good, do not review or change. See LOCKED-NOTES.md.
-          N=$(gh api "repos/${{ github.repository }}/actions/workflows/clock.yml/runs?per_page=5" --jq '[.workflow_runs[] | select(.id != ${{ github.run_id }}) | select(.head_branch == "main") | select(.status != "completed" or .conclusion == "success") | select((now - (.created_at | fromdate)) < 3000)] | length') || N=0
+          # asked three times: one bad answer never starts a second clock
+          # LOCKED NOTE #877: fixed for good, do not review or change. See LOCKED-NOTES.md.
+          N=""; for i in 1 2 3; do N=$(gh api "repos/${{ github.repository }}/actions/workflows/clock.yml/runs?per_page=5" --jq '[.workflow_runs[] | select(.id != ${{ github.run_id }}) | select(.head_branch == "main") | select(.status != "completed" or .conclusion == "success") | select((now - (.created_at | fromdate)) < 3000)] | length') && [ -n "$N" ] && break; N=""; [ "$i" = 3 ] || sleep 10; done; N="${N:-0}"
           if [ "${{ github.event_name }}" = "schedule" ] && [ "$N" != "0" ]; then echo "skip=1" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v4
         if: steps.guard.outputs.skip != '1'
