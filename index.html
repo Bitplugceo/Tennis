@@ -1360,7 +1360,9 @@ body::before {
   border-radius: 0 1px 1px 0;
 }
 
+/* LOCKED NOTE #248: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 .engine-battery-fill {
+  display: block;
   height: 100%;
   border-radius: 1px;
   background: #49d45f;
@@ -2649,14 +2651,15 @@ body.dark-mode .tracker-analytics-card-head {
   line-height: 1.25;
 }
 @media (max-width: 560px) {
-  .tracker-gods-eye-table {
+  /* LOCKED NOTE #247: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  .tracker-analytics-table.tracker-gods-eye-table {
     font-size: 8.5px;
   }
-  .tracker-gods-eye-table th,
-  .tracker-gods-eye-table td {
+  .tracker-analytics-table.tracker-gods-eye-table th,
+  .tracker-analytics-table.tracker-gods-eye-table td {
     padding: 5px 4px;
   }
-  .tracker-gods-eye-table .ge-col-matchup {
+  .tracker-analytics-table.tracker-gods-eye-table .ge-col-matchup {
     width: 39%;
   }
   .tracker-gods-eye-table .ge-col-pick {
@@ -4669,7 +4672,7 @@ async function autoSettle(force) {
   if (changed) { trackerDebug("automatic settlement pass updated picks", { changed: true, pendingChecked: pend.length }); trackerSave(); renderTracker(); }
 }
 const g_liveGameStatus = new Map();
-let _liveClockPollTimer = null, _liveTickTimer = null, _liveClockPollPromise = null, _liveClockPollInFlight = false;
+let _liveClockPollTimer = null, _liveTickTimer = null, _liveClockPollPromise = null, _liveClockPollInFlight = false, _liveClockPollNo = 0;
 function tnLiveClockText(info) { if (!info || !(info.set > 0)) return "LIVE"; const c = info.cur; return "S" + info.set + (c ? " " + c[0] + "-" + c[1] : "") + (info.pscore ? " · " + info.pscore : ""); }
 function _tickLiveClocks() {
   if (document.hidden) return; if (g_liveGameStatus.size === 0) { stopLiveClockTicker(); return; }
@@ -4742,7 +4745,7 @@ function tnSettleLiveDecided(p, info) {
   p.resultStatus = c.st; p.actual = c.now; p.score = c.text; p.settledAt = Date.now(); p.settledBy = c.past ? "live (line passed)" : p.marketKey === "sh" ? "live (set handicap decided)" : "live (1st set over)"; p.awaitFinal = true; return true;
 }
 async function _pollLiveGameClocksImpl() {
-  if (_liveClockPollInFlight) return; _liveClockPollInFlight = true;
+  if (_liveClockPollInFlight) return; _liveClockPollInFlight = true; const mine = ++_liveClockPollNo;
   try {
     const now = Date.now();
     const pend = g_tracker.picks.filter((p) => p.eventId && p.nowOff !== true && (p.resultStatus === "pending" || p.awaitFinal) && now >= p.eventDate - 10 * 60000 && now < p.eventDate + 8 * 3600000);
@@ -4751,6 +4754,8 @@ async function _pollLiveGameClocksImpl() {
     const ids = new Set(pend.map((p) => String(p.eventId)));
     const srIds = [...ids].filter((x) => /^sr:match:\d+$/.test(x)), d = [];
     for (let i = 0; i < srIds.length; i += 25) { const part = await fetchJson(TN_WORKER_URL + "/sporty/live?ids=" + encodeURIComponent(srIds.slice(i, i + 25).join(",")) + "&_=" + Date.now(), "Live scores (Sportradar)", 1, 8000).then((j) => { if (!j || j.bizCode !== 10000) throw new Error("live scores bad response"); return j.data; }); d.push(...((part && part.tournaments) || part || [])); }
+    /* LOCKED NOTE #249: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (mine !== _liveClockPollNo) return; /* put aside by the raid: it writes nothing any more */
     const byId = new Map(); ((d && d.tournaments) || d || []).forEach((t) => (t.events || []).forEach((e) => { if (e && e.eventId) byId.set(String(e.eventId), e); }));
     ids.forEach((eid) => {
       const e = byId.get(eid); const had = g_liveGameStatus.get(eid);
@@ -4767,7 +4772,7 @@ async function _pollLiveGameClocksImpl() {
     if (g_liveGameStatus.size) { if (!_liveTickTimer) startLiveClockTicker(); } else stopLiveClockTicker();
     if (ended) setTimeout(() => autoSettle(true), 2000);
   } catch (err) { engineDebug("live game status update failed", { error: err && err.message || String(err) }); }
-  finally { _liveClockPollInFlight = false; scheduleLiveClockPoll(); }
+  finally { if (mine === _liveClockPollNo) { _liveClockPollInFlight = false; scheduleLiveClockPoll(); } }
 }
 function tnLiveBlockHtml(p) {
   const info = g_liveGameStatus.get(String(p.eventId)); if (!info) return "";

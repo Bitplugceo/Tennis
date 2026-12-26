@@ -1233,3 +1233,23 @@ Where: `index.html`
 Before: sw.js, which nothing starts any more, still answered every request: a missing picture got the page, and its saved copy could grow old. Only tennis has this old file.  
 Now: It answers nothing and takes its own old stores away. The one that works is sw-app.js.  
 Where: `sw.js`
+
+**#247 Audit issue 12: the big table on a phone**  
+Before: The bigger text for the God's-Eye table on phones never works; the table stays at the small size.  
+Now: The small size written for this table now wins over the common size. The same in all six engines.  
+Where: `index.html`
+
+**#248 Audit issue 13: the battery of Engine Health**  
+Before: The battery in Engine Health always shows empty, nothing ever fills it.  
+Now: Ice hockey fills it now (share of won picks, from ten results on); and its bar is a block, so the width shows, in all six engines.  
+Where: `index.html`
+
+**#249 Audit issue 48: a live check that was put aside**  
+Before: During a raid, an old check of the live games keeps running and can write over the new one.  
+Now: It writes nothing any more and does not free the new one. American football, baseball and football do not put a check aside.  
+Where: `index.html`
+
+**#250 Audit issue 1: no zoom on a tap**  
+Before: On iPhone the page still zooms in when you tap a box; the script that should stop it runs too early.  
+Now: The page does not zoom on a tap, in all six engines (done with the PIN work of 26 December 2026).  
+Where: `index.html`

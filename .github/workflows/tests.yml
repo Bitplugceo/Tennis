@@ -56,6 +56,7 @@ jobs:
           node tests/audit4.test.mjs
           node tests/formula-numbers.test.mjs
           node tests/app-light-open.test.mjs
+          node tests/list-fixes.test.mjs
           node tests/lock-rank.test.mjs
           node tests/proven-fixes.test.mjs
           node tests/cross-engine-51-100.test.mjs
