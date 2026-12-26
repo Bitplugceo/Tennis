@@ -1,4 +1,18 @@
 /* Checks for the fixes made from the owner's list of 2,475 issues ("Audit issue N" in LOCKED-NOTES.md). Made-up data only, nothing is sent anywhere. */
+/* LOCKED NOTE #276 (LOCKED #276): issue 315, a pick that goes to a whole line. */
+/* LOCKED NOTE #275 (LOCKED #275): issue 314, a slip of games that were all refused before. */
+/* LOCKED NOTE #274 (LOCKED #274): issue 311, an empty box "games per code". */
+/* LOCKED NOTE #273 (LOCKED #273): issue 310, a tap on Split or Shuffle while a booking runs. */
+/* LOCKED NOTE #272 (LOCKED #272): issue 309, the time range of a split code. */
+/* LOCKED NOTE #271 (LOCKED #271): issue 308, Split and Shuffle during a booking. */
+/* LOCKED NOTE #270 (LOCKED #270): issue 307, a new key for notifications. */
+/* LOCKED NOTE #269 (LOCKED #269): issue 301, pause and start again quickly. */
+/* LOCKED NOTE #268 (LOCKED #268): issue 296, Military Raid and picks the server did not take. */
+/* LOCKED NOTE #267 (LOCKED #267): issue 294, the mark that all days were read. */
+/* LOCKED NOTE #266 (LOCKED #266): issue 284, line 0 on the crash page. */
+/* LOCKED NOTE #265 (LOCKED #265): issue 283, the sync code and an open pick. */
+/* LOCKED NOTE #264 (LOCKED #264): issue 280, a second press of a backup or export button. */
+/* LOCKED NOTE #263 (LOCKED #263): issue 278, the line under the title of the PIN screen. */
 /* LOCKED NOTE #262 (LOCKED #262): issue 274, a raid whose first repair still runs. */
 /* LOCKED NOTE #261 (LOCKED #261): issue 268, the recorder that cannot read its own notes. */
 /* LOCKED NOTE #260 (LOCKED #260): issue 232, refusals of the source. */
@@ -85,4 +99,51 @@ ok("no zoom on a tap", /<meta[^>]*maximum-scale=1/.test(html));
   const t = M.source({ wait: async () => {}, fetch: async () => ({ status: 429, ok: false }) }); let end = ""; try { for (let i = 0; i < 9; i++) await t.ask("a"); } catch (e) { end = e.message; } ok("a source that only refuses is still left alone", /refuses/.test(end)); }
 ok("a server that answers with an error after it was put online is seen", /curl -fsS --retry \d/.test(file(".github/workflows/deploy-tennis-worker.yml")));
 ok("no request of shadow-run.js waits without end", file("tools/shadow-run.js").includes("Object.assign({ signal: AbortSignal.timeout(120000) }, opt)"));
+
+/* issues 277 to 315 */
+const bare = html.replace(/\/\* LOCKED NOTE #\d+[^*]*\*\/\s*/g, "");
+/* a change of any number or function of the formula makes a new version, also of those that were left out */
+{ const F = { af: ["shared/af-formula.js", "ID", [["t: [0.295, 0.199]", "t: [0.3, 0.199]"], ["ncaaf: { ft: 1 }", "ncaaf: { ft: 1, h1: 1 }"]]], bz: ["shared/bz-formula.js", "ID", [["d: [0.2, 0.1]", "d: [0.2, 0.15]"], ["mlb: { ft: 1, h1: 1", "mlb: { ft: 0, h1: 1"]]],
+    ih: ["shared/ih-formula.js", "ID", [["HONEST_FROM = 0.525", "HONEST_FROM = 0.53"], ["MAX_GOALS = 16", "MAX_GOALS = 12"]]], bb: ["shared/bb-evidence-engine.js", "FORMULA_ID", [["MAX_SHIFT = 12", "MAX_SHIFT = 9"]]], fb: ["shared/fb-formula.js", "VERSION", [["value: 1.02", "value: 1.03"], ["draw: 0 }", "draw: 0.01 }"]]] };
+  for (const [f, key, changes] of Object.values(F)) { if (!there(f)) continue; const t = file(f), id = (s) => { const m = { exports: {} }; new Function("module", "window", "self", "globalThis", s)(m, undefined, undefined, {}); return m.exports[key]; };
+    const now = id(t); ok("the formula of today keeps the number under which it learnt: " + now, /^(2\.1pua62d|1\.1mzr45t|2\.1b5fta7|4\.xht58b|fb-1\.0)$/.test(now));
+    for (const [a, b] of changes) { ok("the text to change is there: " + a, t.split(a).length === 2); ok("another " + a + " is another formula", id(t.replace(a, b)) !== now); } } }
+/* the PIN screen says that the server is not there only while it is not there */
+if (there("tools/engine-lock.client.js")) for (const t of [file("tools/engine-lock.client.js"), html.slice(html.indexOf("function pinLen()"))]) { const cut = (n) => { const m = new RegExp("function " + n + "\\(").exec(t); if (!m) return ""; for (let i = t.indexOf("}", m.index); i > 0 && i < m.index + 4000; i = t.indexOf("}", i + 1)) { const s = t.slice(m.index, i + 1); try { new Function("return (" + s + ")"); return s; } catch (_e) {} } return ""; };
+  const cls = new Set(["hidden"]), s = { textContent: "" }, o = { classList: { contains: (c) => cls.has(c), add: (c) => cls.add(c), remove: (c) => cls.delete(c) }, querySelector: () => s }, d = { getElementById: (id) => (id === "engineLockOverlay" ? o : null) };
+  const L = new Function("document", "overlay", "clearTok", "var pendingShow = null;" + ["show", "hide", "plain", "sub"].map(cut).join("\n") + "return { show: show, hide: hide, sub: sub };")(d, () => o, () => {});
+  L.show(""); L.sub("Enter PIN to unlock (lock server not reachable)"); L.hide(); L.show(""); same("the next PIN screen is a plain one", s.textContent, "Enter PIN to unlock"); }
+/* a phone that lost its note of the notification key signs up anew */
+{ const src = there("app/phone.html") ? file("app/phone.html") : html, at = src.indexOf("  async function ensurePush("), end = src.indexOf("  function picks()", at) > 0 ? src.indexOf("  function picks()", at) : src.indexOf("\n  }\n", at) + 4; let code = src.slice(at, end); for (let e = code.lastIndexOf("}"); e > 0; e = code.lastIndexOf("}", e - 1)) { const s = code.slice(0, e + 1); try { new Function("return (" + s.trim() + ")"); code = s; break; } catch (_e) {} }
+  const run = async (had, note) => { const did = []; let sub = { endpoint: "https://p/1", options: had === undefined ? undefined : { applicationServerKey: Uint8Array.from(had).buffer }, unsubscribe: async () => { did.push("off"); sub = null; }, toJSON: () => ({}) };
+    const reg = { pushManager: { getSubscription: async () => sub, subscribe: async () => { if (sub) throw new Error("another key"); did.push("on"); return sub = { endpoint: "https://p/2", toJSON: () => ({}) }; } } }, push = { on: false, err: "" };
+    const f = new Function("swReg", "saved", "push", "api", "keyBytes", "cfg", "SUBKEY", "localStorage", "window", "redraw", "return (" + code.trim() + ")")(async () => reg, () => note, push, async (p) => (p === "key" ? { key: "AQID" } : { ok: true }), () => Uint8Array.from([1, 2, 3]), () => ({}), "K", { setItem() {} }, {}, null);
+    await f(true); return [did.join(" "), push.on]; };
+  same("the key changed and the note is gone: signed up anew", await run([9, 9], null), ["off on", true]); same("the same key: nothing is touched", await run([1, 2, 3], null), ["", true]); same("a browser that does not tell, and no note: signed up anew", await run(undefined, null), ["off on", true]); same("a browser that does not tell, our note is right", await run(undefined, { key: "AQID" }), ["", true]); }
+/* a slip of games that were all refused before names them */
+{ const m = { exports: {} }; new Function("module", "window", "self", "globalThis", file("shared/slip-book.js"))(m, undefined, undefined, {}); const S = m.exports && m.exports.run ? m.exports : (() => { const w = {}; new Function("window", "self", "globalThis", file("shared/slip-book.js")).call(w, w, w, w); return w.SlipBook; })();
+  const leg = { n: "Home v Away", book: { eventId: "sr:match:1", marketId: "225", specifier: "total=44.5", outcomeId: "12" } }, no = async () => { const e = new Error("refused"); e.refused = true; throw e; }, o = { send: no, name: (v) => v.n };
+  await S.run([leg], o).catch(() => {}); let out = null; await S.run([leg], o).catch((e) => { out = e.out; }); ok("the games that were refused before are named", Array.isArray(out) && out.length === 1 && out[0].startsWith("Home v Away"));
+  const g = { best: { marketKey: "ft", pick: "OVER 44.5", line: 44.5, side: "OVER", projection: 50, push: 0, pushProbability: 0, pPush: 0, book: leg.book } }, h = S.shift(g, { line: 44, from: 44.5, book: {} }), k = S.shift(g, { line: 43.5, from: 44.5, book: {} });
+  same("a pick that went to a whole line can give the money back, and it is said", [h.best.pPush, S.moved([{ game: h }], () => "G")], [null, ["G: OVER 44.5 → OVER 44 (money back when it lands exactly on it)"]]); same("on another half line it can not", [k.best.pPush, S.moved([{ game: k }], () => "G")], [0, ["G: OVER 44.5 → OVER 43.5"]]); }
+/* split and shuffle */
+if (html.includes("function multiBegin()")) { const mk = (mode, val) => { const B = {}, el = (id) => B[id] || (B[id] = { value: "", textContent: "", innerHTML: "", disabled: false, style: {}, classList: { toggle() {} }, setAttribute() {} }), ctx = { tableSel: [1] }; el("apMultiN").value = val;
+    const f = new Function("$", "ctx", "RND", "makeSlipSnapshot", "slipSnapshotKey", "bindCopyBox", "updateMultiHint", "rndSave", "var multiMode = " + JSON.stringify(mode) + ";" + ["multiKey", "multiN", "setMultiN", "setMultiMode", "multiBegin", "multiGoText", "multiEnd"].map((n) => (html.includes("function " + n + "(") ? text(n) : "")).join("\n") + "return { begin: multiBegin, end: multiEnd, mode: setMultiMode, n: multiN };")(el, ctx, { splitN: 8, randN: 3 }, () => [1], () => "k", () => {}, () => {}, () => {}); return Object.assign(f, { B, ctx }); };
+  { const M = mk("split", "8"); M.B.apMultiGo = Object.assign(M.B.apMultiGo || {}, { textContent: "✂️ Split & book", classList: { toggle() {} } }); const m = M.begin(); M.mode("rand"); M.end(m); same("after a booking the button names what it will do", M.B.apMultiGo.textContent, "🔀 Shuffle & book"); }
+  { const M = mk("split", "8"); M.ctx.bookBusy = true; const r = M.begin(); ok("a tap while another booking runs is answered", r === null && /still running/.test((M.B.apSplitOut || {}).innerHTML || "")); }
+  same("an empty box keeps the number it had", [mk("split", "").n(), mk("rand", "").n(), mk("split", "5").n()], [8, 3, 5]);
+  const sp = text("runSplit"); ok("the time range is that of the games on the code", /ch = booked\.legs; range = times\(ch\);/.test(sp)); }
+/* the screen stays on after a quick pause and start */
+if (html.includes("function acquireWake()")) { const give = [], nav = { wakeLock: { request: () => new Promise((r) => give.push(r)) } }, ctx = {}, f = new Function("navigator", "ctx", "var _wakeP = null, _wakeTurn = 0, _wakeGen = 0;" + text("acquireWake") + "\n" + text("releaseWake") + "return { on: acquireWake, off: releaseWake };")(nav, ctx), lock = () => ({ release() { this.gone = 1; }, addEventListener() {} });
+  f.on(); f.off(); f.on(); give.forEach((r) => r(lock())); await wait(5); ok("the second start has its own lock", give.length === 2 && !!ctx.wake && !ctx.wake.gone); }
+/* the second storage gets new tries with every save */
+if (/_idbTries/.test(html)) ok("a new save gives the second storage new tries", /_idbLatest = json;\s*_idbDirty = true;\s*_idbTries = 0;/.test(bare));
+
+/* the sync code, the buttons, the crash page */
+{ const start = (g, win) => { const t = file("shared/edge-lab.js"); return t; }, t = start(), at = t.indexOf("  function print() {"), end = t.indexOf("\n  }\n", at) + 4, f = new Function("C", "low", "return (" + t.slice(at, end).trim() + ")()"), one = (a) => f({ picks: () => [{ signature: "s", resultStatus: "pending", actual: a }] }, (x) => String(x).toLowerCase()).code; same("an open pick counts the same before and after it was saved", one(NaN), one(null));
+  ok("a pick with a score is another one", one(41) !== one(null)); const i = t.indexOf("  async function press(b) {"), j = t.indexOf("\n  }\n", i) + 4, real = globalThis.setTimeout, waits = new Map(); let id = 0;
+  const P = new Function("DO", "msg", "render", "setTimeout", "clearTimeout", "return (" + t.slice(i, j).trim() + ")")({ csv: async () => "Saved" }, "", () => {}, (fn) => { waits.set(++id, fn); return id; }, (n) => waits.delete(n)), b = { textContent: "Picks (CSV)", a: { "data-el": "csv" }, getAttribute(k) { return this.a[k] || null; }, setAttribute(k, v) { this.a[k] = v; }, closest: () => null };
+  await P(b); await P(b); same("the second answer of a button stays its full time", waits.size, 1); [...waits.values()].forEach((fn) => fn()); same("then the button has its name back", b.textContent, "Picks (CSV)"); }
+ok("the crash page shows a zero", /const esc = \(?s\)? =>\s*String\(s == null \? "" : s\)\.replace/.test(bare));
+{ const pull = text("pullWorkerPicks"); ok("tennis: the time of the last read is noted only after the picks are saved", pull.indexOf('tnSyncState("picks", {') > pull.indexOf("trackerSave(); renderTracker();") && /if \(g_tnPersist\.ok !== false\) tnSyncState/.test(pull)); ok("tennis: the raid tells when the server did not take the picks", /s\.ok === false && Number\(s\.at\) >= t0\) throw/.test(html)); }
 console.log(good + " passed, " + bad + " failed"); process.exit(bad ? 1 : 0);

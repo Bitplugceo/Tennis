@@ -2834,5 +2834,159 @@
    "if (early && firsts) Promise.race([firsts, wait(60000)])"
   ],
   "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 263,
+  "title": "Audit issue 278: the line under the title of the PIN screen",
+  "was": "After one lost connection the PIN screen keeps saying \"lock server not reachable\", also when it is reachable again.",
+  "now": "It is plain again as soon as the server answers. Basketball had this right already.",
+  "file": "tools/engine-lock.client.js",
+  "has": [
+   "if (s) s.textContent = \"Enter PIN to unlock\"; }"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 264,
+  "title": "Audit issue 280: a second press of a backup or export button",
+  "was": "Press a backup button twice within 4 seconds and the second answer disappears too early.",
+  "now": "Its answer stays its full time. Basketball, ice hockey and football have other buttons, which do not do this.",
+  "file": "shared/edge-lab.js",
+  "has": [
+   "clearTimeout(b.elBack); b.elBack = setTimeout("
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 265,
+  "title": "Audit issue 283: the sync code and an open pick",
+  "was": "Two devices with the same picks can show a different sync code, because an open pick's empty score is counted differently after saving.",
+  "now": "An open pick counts the same before and after it is saved. Football shows no such code.",
+  "file": "shared/edge-lab.js",
+  "has": [
+   "C.score ? C.score(p) : \"\"].map(function (v) { return v == null || v !== v ? \"\" :"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 266,
+  "title": "Audit issue 284: line 0 on the crash page",
+  "was": "The crash screen shows nothing where line 0 and column 0 should stand.",
+  "now": "It shows 0, not nothing. Football has no such page.",
+  "file": "index.html",
+  "has": [
+   "      String(s == null ? \"\" : s).replace("
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 267,
+  "title": "Audit issue 294: the mark that all days were read",
+  "was": "The mark \"the full 30 days were loaded\" is set before the picks are really saved. If saving fails, older picks are missing for a week.",
+  "now": "It is set only when the picks are saved. The others do not read their picks this way.",
+  "file": "index.html",
+  "has": [
+   "if (g_tnPersist.ok !== false) tnSyncState(\"picks\""
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 268,
+  "title": "Audit issue 296: Military Raid and picks the server did not take",
+  "was": "Military Raid says COMPLETE also when the picks could not be sent to the server.",
+  "now": "The raid says so. The others send no picks in their raid.",
+  "file": "index.html",
+  "has": [
+   "throw new Error(\"the server did not take the picks; they are sent again by themselves\")"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 269,
+  "title": "Audit issue 301: pause and start again quickly",
+  "was": "Pause and start again quickly, and the phone may go to sleep during a run.",
+  "now": "The screen stays on. Basketball, ice hockey and baseball had this right already; football does not keep the screen on.",
+  "file": "index.html",
+  "has": [
+   "function releaseWake() { _wakeTurn++; _wakeP = null;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 270,
+  "title": "Audit issue 307: a new key for notifications",
+  "was": "If the server's notification key changes and the phone lost its note of the old key, notifications never come back.",
+  "now": "The phone asks the browser which key it was signed up with, and signs up anew when it is another one.",
+  "file": "index.html",
+  "has": [
+   "var want = keyBytes(k.key), had = sub && sub.options"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 271,
+  "title": "Audit issue 308: Split and Shuffle during a booking",
+  "was": "Switch between Split and Shuffle during a booking, and the button then names the wrong one: you can book the other kind of code.",
+  "now": "The button names what it will do. Football has no such buttons.",
+  "file": "index.html",
+  "has": [
+   "multiMode ? multiGoText() : m.old"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 272,
+  "title": "Audit issue 309: the time range of a split code",
+  "was": "The time range of a split code can name a game that was left out of the code.",
+  "now": "It is that of the games on the code. Football has no split.",
+  "file": "index.html",
+  "has": [
+   "ch = booked.legs; range = times(ch);"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 273,
+  "title": "Audit issue 310: a tap on Split or Shuffle while a booking runs",
+  "was": "Tap Split or Shuffle while a booking runs, and nothing happens and nothing is said.",
+  "now": "It is answered. Football has no such buttons.",
+  "file": "index.html",
+  "has": [
+   "if (ctx.bookBusy && !ctx.multiBusy) out.innerHTML"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 274,
+  "title": "Audit issue 311: an empty box \"games per code\"",
+  "was": "Empty the box \"games per code\" and tap elsewhere, and it silently becomes 1.",
+  "now": "It keeps the number it had. Football has no such box.",
+  "file": "index.html",
+  "has": [
+   "if (multiMode && el && !String(el.value).trim()) return RND[multiKey()];"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 275,
+  "title": "Audit issue 314: a slip of games that were all refused before",
+  "was": "When every game of a slip was refused before, the message does not name them.",
+  "now": "The message names them.",
+  "file": "shared/slip-book.js",
+  "has": [
+   "none.out = out; throw none;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 276,
+  "title": "Audit issue 315: a pick that goes to a whole line",
+  "was": "A pick on a .5 line can be booked on a whole line when the bookmaker has only whole lines, and the possible \"money back\" is then not counted.",
+  "now": "It is said that the money comes back when the game lands exactly on it, and the chance of that is shown as not known rather than as nothing.",
+  "file": "shared/slip-book.js",
+  "has": [
+   "(money back when it lands exactly on it)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
  }
 ]
