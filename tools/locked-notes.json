@@ -2561,5 +2561,16 @@
    "if (v.length === 8) send(); else autoTimer = setTimeout(send, 900);"
   ],
   "test": "tests/pin-own-page.test.mjs"
+ },
+{
+  "n": 239,
+  "title": "Home-screen name is TheBetCeo 🎾",
+  "was": "Add to Home Screen showed a different name (engine title/short name), so the owner had to rename it by hand on her phone.",
+  "now": "Owner order 26 Dec 2026: manifest name and short_name, apple-mobile-web-app-title and page title are all exactly \"TheBetCeo 🎾\", with the shared TheBetCeo engine icon, so Add to Home Screen shows that name and icon by itself. Existing home-screen icons keep their old name until removed and re-added.",
+  "file": "index.html",
+  "has": [
+   "content=\"TheBetCeo 🎾\""
+  ],
+  "test": "tests/locked-notes.test.mjs"
  }
 ]
