@@ -276,7 +276,7 @@ process.env.TZ = "Africa/Lagos"; /* the app counts its days on Lagos time, so th
   /* model learner on a synthetic settled ledger (test data only; the key is cleared afterwards): game share "10" vs serve & return "s10" */
   const r4 = await page.evaluate(() => {
     const mk = (sG, sS, n) => { const L = []; for (let i = 0; i < n; i++) { const aWins = i % 10 < 7;
-      L.push({ eventId: "t" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "gh", line: -0.5 }],
+      L.push({ eventId: "t" + i, start: Date.now() - 5 * 864e5, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "gh", line: -0.5 }],
         windows: { p10: [{ k: "gh", s1: sG, push: 0 }], s10: [{ k: "gh", s1: sS, push: 0 }] } }); } return L; };
     const run = (L) => { localStorage.setItem("TN_V2_LEDGER", JSON.stringify(L)); const w = tnV2PickWindow(), rep = tnV2LedgerReport(); localStorage.removeItem("TN_V2_LEDGER"); return { w, rep }; };
     return { better: run(mk(0.55, 0.69, 400)), /* 400: clearly above the 2.77 x match-clustered standard error bar */ worse: run(mk(0.69, 0.9, 220)), few: run(mk(0.55, 0.69, 150)) };
@@ -286,7 +286,7 @@ process.env.TZ = "Africa/Lagos"; /* the app counts its days on Lagos time, so th
   ok(r4.better.rep.length === 2 && r4.better.rep.every((r) => r.n === 400 && !("bookN" in r)), "report has a row per model, without a bookmaker baseline");
   /* noise must not switch: the candidate is the default plus +-1.2 pt noise that does not depend on the result */
   const r4n = await page.evaluate(() => { const L = []; for (let i = 0; i < 400; i++) { const aWins = i % 10 < 7; const j = (i * 7919) % 13 / 1000;
-      L.push({ eventId: "n" + i, start: 0, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "gh", line: -0.5 }], windows: { p10: [{ k: "gh", s1: 0.69, push: 0 }], r10: [{ k: "gh", s1: 0.69 + (((i * 2654435761) >>> 0) % 1000 < 500 ? 1 : -1) * j, push: 0 }] } }); }
+      L.push({ eventId: "n" + i, start: Date.now() - 5 * 864e5, result: { sets: aWins ? [[6, 3], [6, 4]] : [[3, 6], [4, 6]], mtb: false }, markets: [{ k: "gh", line: -0.5 }], windows: { p10: [{ k: "gh", s1: 0.69, push: 0 }], r10: [{ k: "gh", s1: 0.69 + (((i * 2654435761) >>> 0) % 1000 < 500 ? 1 : -1) * j, push: 0 }] } }); }
     localStorage.setItem("TN_V2_LEDGER", JSON.stringify(L)); const w = tnV2PickWindow(); localStorage.removeItem("TN_V2_LEDGER"); return w; });
   ok(r4n.use === "p10" && r4n.paired.r10.n === 400 && !r4n.paired.r10.passes, "a tiny lucky gain within the noise does not switch the model: " + JSON.stringify(r4n.paired.r10));
   /* audit fixes: strength in share units converted exactly; 7 matches is enough; surface and recency candidates */
