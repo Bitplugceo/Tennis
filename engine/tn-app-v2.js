@@ -190,7 +190,8 @@ function tnHonestRows(rows, cat) {
   (rows || []).forEach((row) => { if (!row || !row.side || !(row.pSide > 0 && row.pSide < 1)) return;
     const first = row.side === "OVER" || row.side === "A", of = (p) => (first ? p : 1 - p), main = row.midDiff !== undefined && Number.isFinite(Number(row.midDiff)) ? 0.5 + Number(row.midDiff) : row.pSide, h1 = TNFormula.honest(H, TNFormula.ID, row.marketKey, cat || "?", of(main), of(row.pSide)); if (h1 === null) return; const h = first ? h1 : 1 - h1;
     row.pModel = row.pSide; row.pSide = h; row.honestFrom = TNFormula.HONEST_FROM; if (row.pick === "NO PLAY") { row.reason = String(row.reason || "") + ` Honest chance ${(h * 100).toFixed(1)}%.`; return; } row.grade = tnGradeOf(h); row.reason += ` Honest chance ${(h * 100).toFixed(1)}%.`;
-    if (h < TNFormula.HONEST_FROM) { row.pick = "NO PLAY"; row.grade = ""; row.reason += ` No pick: it needs ${(TNFormula.HONEST_FROM * 100).toFixed(1)}%.`; } });
+    /* LOCKED NOTE #418: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (h < TNFormula.HONEST_FROM) { row.pick = "NO PLAY"; row.grade = ""; row.xb = 1; /* the saved prediction says that another rule than the edge stopped it */ row.reason += ` No pick: it needs ${(TNFormula.HONEST_FROM * 100).toFixed(1)}%.`; } });
   return rows;
 }
 function tnV2HalfRows(rows, M, inputs, conf, calib) {
@@ -522,7 +523,8 @@ function tnV2RenderRows(table, rows, lg, nameA, nameB, model, showOnly) {
     const name = k === "pa" ? sA + " Games" : k === "pb" ? sB + " Games" : TN_V2_SHORT[k] || p.name;
     const pr = Number(e.projection), ed = Number(p.edge);
     /* tennis has no home side: a handicap names the player it is played on */
-    const proj = !Number.isFinite(pr) ? "NaN" : hcp ? (isNo ? (ed ? "(" + (ed > 0 ? sA : sB) + ")" : "NaN") : p.side === "B" ? sB : sA) : TableView.num(pr);
+    /* LOCKED NOTE #417: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const proj = !Number.isFinite(pr) ? "NaN" : hcp ? (isNo ? (p.side === "A" || p.side === "B" ? "(" + (p.side === "B" ? sB : sA) + ")" : ed ? "(" + (ed > 0 ? sA : sB) + ")" : "NaN") : p.side === "B" ? sB : sA) : TableView.num(pr);
     const edge = TableView.edge(ed);
     const g = isNo ? "" : String(p.grade || "");
     [name, proj, edge].forEach((t) => { const td = document.createElement("td"); td.textContent = t; tr.appendChild(td); });

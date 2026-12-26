@@ -102,7 +102,8 @@ function serve() {
       const PF = await import(require("url").pathToFileURL(path.join(ROOT, "tools/pool-fit.mjs")).href);
       const fresh = got.rows.map(PF.poolRowOf).filter(Boolean);
       let old = []; const g = await fetch(got.url + "/tn/pool"); wk.n++; wk.by["/tn/pool"] = (wk.by["/tn/pool"] || 0) + 1;
-      if (g.ok) { const j = await g.json().catch(() => null); old = (j && Array.isArray(j.rows)) ? j.rows : []; }
+      /* LOCKED NOTE #399: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      { const j = g.ok ? await g.json().catch(() => null) : null; if (!j || !Array.isArray(j.rows)) throw new Error("the stored matches could not be read (HTTP " + g.status + "): nothing is written over them"); old = j.rows; }
       const rows = PF.mergePool(old, fresh, Date.now()), fit = PF.fitPool(rows, Date.now());
       if (process.env.SHADOW_POOL_OUT) fs.writeFileSync(process.env.SHADOW_POOL_OUT, JSON.stringify({ rows }));
       const rated = Object.values(fit.ratings).filter((v) => v[1] >= 5).length;

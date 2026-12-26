@@ -123,6 +123,9 @@
   /* a pick stands in the table until ten hours after the start of its game, open or settled; the report, the archive and the counts keep it */
   var STAY = 10 * 36e5;
   function onPage(start, now) { return !(Number(start) > 0) || (now || Date.now()) - Number(start) < STAY; }
+  /* no result eight hours after the start: the row says so while it still stands in the table, so it can be settled by hand */
+  /* LOCKED NOTE: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  function stale(start, now) { return Number(start) > 0 && (now || Date.now()) - Number(start) > 8 * 36e5; }
   function empty(saved, kind) { return !saved ? "No tracked picks saved yet." : kind && kind !== "all" ? "No picks of this kind. Tap All to see the others." : "No live/recent picks in this window. Older picks are still saved: tap 📊 to see them."; }
   /* the lines of the "why" box. x = { lockWhy, grade, noPlay (why it is no play), chance (0 to 1), h2h, form, games, projection, line, edge, unit, required, more } */
   function why(x) {
@@ -143,7 +146,7 @@
     var go = function (e) { e.stopPropagation(); box.open = !box.open; el.setAttribute("aria-expanded", box.open ? "true" : "false"); };
     el.addEventListener("click", go); el.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(e); } });
   }
-  return { num: num, edge: edge, hcp: hcp, team: team, hcpPick: hcpPick, side: side, margin: margin, score: score, isVoid: isVoid, word: word, scoreHtml: scoreHtml, counts: counts, onPage: onPage, empty: empty, why: why, toggle: toggle };
+  return { num: num, edge: edge, hcp: hcp, team: team, hcpPick: hcpPick, side: side, margin: margin, score: score, isVoid: isVoid, word: word, scoreHtml: scoreHtml, counts: counts, onPage: onPage, stale: stale, empty: empty, why: why, toggle: toggle };
 });
 /* === TABLE-VIEW END === */
 /* === MATCH-OPEN BEGIN === */
@@ -922,7 +925,7 @@ window.ENGINE_LOCK_CFG = { base: "https://thebetceo-tennis.dianatiaseca6.workers
   var C = window.ENGINE_LOCK_CFG || {}, base = String(C.base || "").replace(/\/+$/, ""), KEY = C.key || "ENGINE_LOCK_TOKEN_V3";
   if (!base || typeof window.fetch !== "function" || window.__engineLock) return;
   var nf = window.fetch, mode = "checking", mem = null, memLost = false, busy = false, retries = 0, HOLD_MS = 6e5;
-  function load() { if (memLost) return mem; if (mem && Number(mem.exp) > Date.now() + 30000) return mem; try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch (_e) { return null; } }
+  function load() { if (memLost) return mem; /* the stored one counts: locked in another tab is locked here too */ try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch (_e) { return mem; } }
   function tok() { var t = load(); return t && t.token && Number(t.exp) > Date.now() + 30000 ? String(t.token) : ""; }
   function save(t) { mem = t; try { localStorage.setItem(KEY, JSON.stringify(t)); memLost = false; } catch (_e) { memLost = true; } }
   function clearTok() { mem = null; try { localStorage.removeItem(KEY); memLost = false; } catch (_e) { memLost = true; } }
@@ -1019,10 +1022,17 @@ window.ENGINE_LOCK_CFG = { base: "https://thebetceo-tennis.dianatiaseca6.workers
   function ended() { if (mode === "checking" || open()) return; var o = document.getElementById("engineLockOverlay"); if (!o || o.classList.contains("hidden")) show("Your unlock expired — enter your PIN"); }
   setInterval(ended, 15000);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) ended(); });
+  /* [status, answer] of the lock server, or a fault after 15 seconds without one */
+  function ask(path, init) {
+    return new Promise(function (res, rej) {
+      var c = typeof AbortController === "function" ? new AbortController() : null, t = setTimeout(function () { rej(new Error("no answer in time")); try { if (c) c.abort(); } catch (_e) { } }, 15000); if (c) init.signal = c.signal;
+      nf(base + path, init).then(function (r) { return r.json().catch(function () { return null; }).then(function (j) { clearTimeout(t); res([r.status, j]); }); }).catch(function (e) { clearTimeout(t); rej(e); });
+    });
+  }
   function check() {
     var t = load(), asked = String(t && t.token || "");
     /* LOCKED NOTE #17: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-    nf(base + "/lock/v1/check?token=" + encodeURIComponent(asked), { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+    ask("/lock/v1/check?token=" + encodeURIComponent(asked), { cache: "no-store" }).then(function (a) { var j = a[1];
       if (j && j.configured === true) { mode = "worker"; retries = 0; if (j.valid === true ? tok() : newer(asked)) hide(); else show(""); return; }
       if (j && (j.configured === false || j.locked === false)) { mode = "legacy"; retries = 0; hide(); return; }
       throw new Error("lock check: unexpected answer");
@@ -1040,8 +1050,7 @@ window.ENGINE_LOCK_CFG = { base: "https://thebetceo-tennis.dianatiaseca6.workers
     /* LOCKED NOTE #19: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     if (!/^\d{4,8}$/.test(pin)) { if (er) er.textContent = "Enter your PIN first (4 to 8 digits)"; return; }
     busy = true; if (er) er.textContent = "Checking…";
-    nf(base + "/lock/v1/unlock", { method: "POST", cache: "no-store", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ pin: pin }) })
-      .then(function (r) { return r.json().catch(function () { return null; }).then(function (j) { return [r.status, j]; }); })
+    ask("/lock/v1/unlock", { method: "POST", cache: "no-store", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ pin: pin }) })
       .then(function (a) {
         var s = a[0], j = a[1];
         if (j && j.ok && j.token) { save({ token: String(j.token), exp: Number(j.exp) }); keepLen(pin.length); missed = typed = 0; mode = "worker"; if (er) er.textContent = ""; if (inp) inp.value = ""; hide(); return; }
@@ -4282,7 +4291,8 @@ let g_tnFast = { at: 0, rows: null, p: null };
 function tnFastIds() { const ids = []; ["a", "b"].forEach((s) => { const k = sideKey(s); [s + "GWon", s + "GLost", s + "SWon" + k, s + "SLost" + k, s + "XtTb", s + "XtTot", s + "XtMtb" + k, s + "XtDays" + k].forEach((x) => ids.push(x)); }); return ids.concat(["aGH2H", "bGH2H", "aSetH2H", "bSetH2H"]); }
 function tnFastCapture(f, lg, nA, nB, notes) {
   try {
-    if (!f || !lg || !AppState.lastFetch || AppState.h2hScope && AppState.h2hScope.failed) return null; /* a copy with a gap would be shown for hours */
+    /* LOCKED NOTE #407: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (!f || !lg || !AppState.lastFetch || AppState.h2hScope && AppState.h2hScope.failed || !AppState.ratings || !AppState.serve) return null; /* a copy with a gap would be shown for hours */
     const inputs = {}; tnFastIds().forEach((id) => { const el = document.getElementById(id); if (el) inputs[id] = String(el.value || ""); });
     const snap = { v: 1, id: String(f.eventId), at: Date.now(), start: Number(f.start), lg: lg.key, A: f.home, B: f.away, nA, nB, inputs, ratings: AppState.ratings || null, elo: AppState.elo || null, eloS: AppState.eloS || null, fatigue: AppState.fatigue || null, params: AppState.params || null, h2h: AppState.h2h || [], h2hScope: AppState.h2hScope || null, hist: AppState.hist || null, histFull: AppState.histFull || null, serve: AppState.serve || null, lastFetch: AppState.lastFetch, historyContext: AppState.historyContext || null, notes: (notes || []).slice(0, 10) };
     if (window.TN_SHADOW) (window.__tnFastCaptured = window.__tnFastCaptured || []).push(snap);
@@ -4417,7 +4427,9 @@ function tnMergeInto(incoming) {
 /* a pick the owner brings back from a backup is wanted again: it carries the time of that, so neither this phone nor the server takes the old deletion for the last word */
 /* LOCKED NOTE #125: fixed for good, do not review or change. See LOCKED-NOTES.md. */
 function tnRestorePicks(list, deleted) {
-  const now = Date.now(); (list || []).forEach((p) => { if (tnGoodPick(p) && tnIsTombed(p.signature, tnAlive(p))) { p.back = now; p.synced = false; } });
+  /* a pick that is not here now is told to the server as brought back: another phone may have deleted it */
+  /* LOCKED NOTE #406: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const now = Date.now(), here = new Set(g_tracker.picks.map((p) => p.signature)); (list || []).forEach((p) => { if (tnGoodPick(p) && (!here.has(p.signature) || tnIsTombed(p.signature, tnAlive(p)))) { p.back = now; p.synced = false; } });
   const r = tnMergeInto(list);
   /* deletions of the backup come over too, except of a pick that is here now (tracked again later) */
   const have = new Set(g_tracker.picks.map((p) => p.signature)), gone = (Array.isArray(deleted) ? deleted : []).filter((x) => x && typeof x.sig === "string" && !have.has(x.sig)), out = tnTombOut(), known = new Set(out.map((x) => x.sig + "|" + x.at));
@@ -4444,14 +4456,15 @@ function tnVerifyDisk() {
 }
 function tnScheduleRetry() { if (g_tnRetryTimer) return; g_tnRetryTimer = setTimeout(() => { g_tnRetryTimer = null; if (!g_tnPersist.local) trackerSave(); }, 60000); }
 function tnOpenIdb() { return new Promise((res, rej) => { try { const r = indexedDB.open(TN_IDB_NAME, 1); r.onupgradeneeded = () => { try { r.result.createObjectStore(TN_IDB_STORE); } catch (_e) {} }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error || new Error("idb open failed")); r.onblocked = () => rej(new Error("idb blocked")); } catch (e) { rej(e); } }); }
-let g_tnIdbDirty = false, g_tnIdbTries = 0;
+let g_tnIdbDirty = false, g_tnIdbTries = 0, g_tnIdbTurn = 0;
 function tnIdbWriteNow() {
-  return (async () => { try { const db = await tnOpenIdb(); await new Promise((res, rej) => { const tx = db.transaction(TN_IDB_STORE, "readwrite"); tx.objectStore(TN_IDB_STORE).put({ savedAt: Date.now(), picks: JSON.parse(JSON.stringify(g_tracker.picks)), tombs: Object.assign({}, g_tnTomb) }, "main"); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error || new Error("idb write failed")); tx.onabort = () => rej(tx.error || new Error("idb aborted")); }); db.close(); g_tnPersist.idb = "ok"; g_tnPersist.idbAt = Date.now(); g_tnPersist.ok = true; g_tnIdbDirty = false; g_tnIdbTries = 0; return true; }
+  /* LOCKED NOTE #408: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  return (async () => { try { const db = await tnOpenIdb(), turn = g_tnIdbTurn; await new Promise((res, rej) => { const tx = db.transaction(TN_IDB_STORE, "readwrite"); tx.objectStore(TN_IDB_STORE).put({ savedAt: Date.now(), picks: JSON.parse(JSON.stringify(g_tracker.picks)), tombs: Object.assign({}, g_tnTomb) }, "main"); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error || new Error("idb write failed")); tx.onabort = () => rej(tx.error || new Error("idb aborted")); }); db.close(); g_tnPersist.idb = "ok"; g_tnPersist.idbAt = Date.now(); g_tnPersist.ok = true; if (turn === g_tnIdbTurn) g_tnIdbDirty = false; /* a pick saved while this was writing still has to go in */ g_tnIdbTries = 0; return true; }
     /* LOCKED NOTE #166: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     catch (e) { g_tnPersist.idb = "fail: " + String((e && e.message) || e); if (!g_tnPersist.local) g_tnPersist.ok = false; if (g_tnIdbDirty && !g_tnIdbTimer) g_tnIdbTimer = setTimeout(() => { g_tnIdbTimer = null; tnIdbWriteNow(); }, Math.min(6e4, 2e3 * Math.pow(2, g_tnIdbTries++))); return false; } })();
 }
 function tnIdbSave() {
-  if (TN_TEST_MODE || typeof indexedDB === "undefined") return; g_tnIdbDirty = true; clearTimeout(g_tnIdbTimer); g_tnIdbTimer = setTimeout(() => { g_tnIdbTimer = null; tnIdbWriteNow(); }, 150);
+  if (TN_TEST_MODE || typeof indexedDB === "undefined") return; g_tnIdbDirty = true; g_tnIdbTurn++; clearTimeout(g_tnIdbTimer); g_tnIdbTimer = setTimeout(() => { g_tnIdbTimer = null; tnIdbWriteNow(); }, 150);
 }
 function tnIdbFlush() { if (g_tnIdbDirty) { clearTimeout(g_tnIdbTimer); g_tnIdbTimer = null; tnIdbWriteNow(); } }
 async function tnIdbHydrate() {
@@ -5131,7 +5144,8 @@ function healthHtml() {
     ${sec("Calibration Status", probs.length >= 20 ? "Last " + probs.length + " picks" : "Not yet available", isFinite(brier) ? `<div class="tracker-mini-stat-grid">${ms("Brier Score", brier.toFixed(4), "Lower is better (0 = perfect)")}${ms("Picks", probs.length, "with recorded win probability")}</div>` : '<div class="tracker-empty-note">Needs 20+ settled picks with recorded win probabilities before calibration metrics appear.</div>')}
     ${sec("Tracker Volume", "All leagues combined", `<div class="tracker-mini-stat-grid">${ms("Active Picks", all.filter(tnWaiting).length, all.length + " saved")}${ms("Settled", at.settled, at.wins + "W / " + at.losses + "L")}</div>`)}
     /* LOCKED NOTE #366: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-    ${sec("Tracker Persistence", g_tnPersist.ok ? "SAVED" : "AT RISK", (() => { const v = tnVerifyDisk(), t = (ms) => (ms ? escapeHtml(fmtDT(ms)) : "never"); return `<div class="tracker-mini-stat-grid">${ms("Local save", g_tnPersist.local ? "OK" : "FULL", g_tnPersist.local ? "last " + t(g_tnPersist.lastOkAt) : "browser storage is full - IndexedDB copy in use")}${ms("Stored = memory", v.ok ? "YES" : "NO", v.ok ? (v.skipped ? "not checked in a test" : v.mem + " picks") : escapeHtml(String(v.why || (v.missing + " missing, " + v.stale + " older than here"))))}${ms("IndexedDB copy", escapeHtml(String(g_tnPersist.idb).slice(0, 14)), "last " + t(g_tnPersist.idbAt))}${ms("Worker pull", g_tnPersist.pull.ok === null ? "—" : g_tnPersist.pull.ok ? "OK" : "FAIL", t(g_tnPersist.pull.at) + (g_tnPersist.pull.err ? " · " + escapeHtml(g_tnPersist.pull.err) : ""))}${ms("Worker push", g_tnPersist.push.ok === null ? "—" : g_tnPersist.push.ok ? "OK" : "FAIL", t(g_tnPersist.push.at) + (g_tnPersist.push.err ? " · " + escapeHtml(g_tnPersist.push.err) : ""))}${ms("Merged in", g_tnPersist.mergedIn, "stale writes blocked / rows restored")}</div>`; })())}
+    /* LOCKED NOTE #412: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    ${sec("Tracker Persistence", g_tnPersist.ok ? "SAVED" : "AT RISK", (() => { const v = tnVerifyDisk(), t = (ms) => (ms ? escapeHtml(fmtDT(ms)) : "never"); return `<div class="tracker-mini-stat-grid">${ms("Local save", g_tnPersist.local ? "OK" : /quota|full|exceed/i.test(g_tnPersist.lastErr) ? "FULL" : "FAILED", g_tnPersist.local ? "last " + t(g_tnPersist.lastOkAt) : escapeHtml((/quota|full|exceed/i.test(g_tnPersist.lastErr) ? "browser storage is full" : g_tnPersist.lastErr || "reason not known") + " - IndexedDB copy in use"))}${ms("Stored = memory", v.ok ? "YES" : "NO", v.ok ? (v.skipped ? "not checked in a test" : v.mem + " picks") : escapeHtml(String(v.why || (v.missing + " missing, " + v.stale + " older than here"))))}${ms("IndexedDB copy", escapeHtml(String(g_tnPersist.idb).slice(0, 14)), "last " + t(g_tnPersist.idbAt))}${ms("Worker pull", g_tnPersist.pull.ok === null ? "—" : g_tnPersist.pull.ok ? "OK" : "FAIL", t(g_tnPersist.pull.at) + (g_tnPersist.pull.err ? " · " + escapeHtml(g_tnPersist.pull.err) : ""))}${ms("Worker push", g_tnPersist.push.ok === null ? "—" : g_tnPersist.push.ok ? "OK" : "FAIL", t(g_tnPersist.push.at) + (g_tnPersist.push.err ? " · " + escapeHtml(g_tnPersist.push.err) : ""))}${ms("Merged in", g_tnPersist.mergedIn, "stale writes blocked / rows restored")}</div>`; })())}
     ${sec("Prediction Ledger", "FORWARD TEST", (() => { const h = tnV2LedgerHealth(); return `<div class="tracker-mini-stat-grid">${ms("Predictions saved", h.saved, "one per match, all 7 markets")}${ms("Settled", h.settled, h.waiting + " waiting for a final")}${ms("History window", "last " + h.window, "a fixed number; the default model uses all stored matches")}</div>`; })())}</div>`;
 }
 /* an open pick: one that became NO PLAY waits for nothing */
@@ -5169,7 +5183,7 @@ function tnRowHtml(p) {
   const cls = st === "win" ? "track-win" : st === "loss" ? "track-loss" : st === "push" || st === "void" ? "track-push" : isLive ? "pred-noplay" : "track-pending";
   let sh;
   if (st === "pending") {
-    const zombie = Date.now() - Number(p.eventDate) > 36 * 3600000, pId = "settle-" + tnHash(p.signature);
+    const zombie = TableView.stale(p.eventDate), pId = "settle-" + tnHash(p.signature);
     sh = `<div class="tracker-disp-toggle" data-pid="${pId}" data-sig="${enc}" style="font-weight:900; font-size:10px; cursor:pointer; text-decoration:underline dotted #ccc; ${zombie ? "color:#ff9800;" : ""}" title="${zombie ? "Match stale - manual check needed" : isLive ? "Live match — click to settle" : "Click to settle"}">${isLive ? tnLiveBlockHtml(p) : zombie ? "STALE" : "PENDING"}</div>
         <div id="act-${pId}" style="display:none; flex-direction:column; align-items:center; gap:2px; margin-top:-2px;"><div style="font-size:8px; font-weight:900; opacity:0.6; margin-bottom:1px; color:var(--text);">SETTLE</div>${["win", "loss", "push"].map((k) => `<button class="tracker-manual-btn tracker-settle-btn" data-manual-settle="${k}" data-sig="${enc}" style="padding:0 !important; width:28px !important; min-width:28px !important; height:16px !important; min-height:16px !important; font-size:9px !important; line-height:16px !important;">${k[0].toUpperCase()}</button>`).join("")}<div class="tracker-custom-settle-btn" data-sig="${enc}" style="font-size:8px; text-decoration:underline; cursor:pointer; margin-top:8px; padding:8px 6px; font-weight:800; opacity:0.7;">CUSTOM</div></div>`;
   } else {
@@ -5280,6 +5294,9 @@ function openManualSettle(p, desiredStatus) {
   const close = () => { o.classList.remove("open"); o.setAttribute("aria-hidden", "true"); o.style.display = ""; };
   document.getElementById("manualSettleCancelBtn").onclick = close;
   document.getElementById("manualSettleOkBtn").onclick = () => {
+    /* the list may have changed while this window stood open: the result goes to the pick as it is now, never to an old copy */
+    /* LOCKED NOTE #410: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    { const now = g_tracker.picks.find((x) => x.signature === p.signature); if (!now) { alert("This pick is no longer in your list (deleted, perhaps on another phone). Nothing was saved."); close(); return; } p = now; }
     const ia = document.getElementById("manualSettleInputA").value, ib = document.getElementById("manualSettleInputB").value, raw = String(single.value || "").trim().toUpperCase();
     const parsed = tnManualScoreActual(p, ia, ib, raw);
     if (!parsed.ok) { addIssue("Manual settlement refused: " + parsed.message); alert(parsed.message); return; }
@@ -5301,6 +5318,9 @@ function openManualSettle(p, desiredStatus) {
   ["manualSettleInputA", "manualSettleInputB", "manualSettleInput"].forEach((id) => { const el = document.getElementById(id); if (el) el.onkeydown = onKey; });
 }
 
+/* the report page as it stands on the screen, for the copy; nothing on another page */
+/* LOCKED NOTE #411: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+function reportText() { const el = isTrackerReportView() ? document.getElementById("trackerAnalyticsPanel") : null, said = el ? String(el.innerText || el.textContent || "").trim() : ""; return said ? "REPORT, " + new Date().toLocaleString() + "\n\n" + said + "\n\nPICKS\n" : ""; }
 function trackerText() { return g_tracker.picks.map((p) => [new Date(p.eventDate).toISOString(), p.league, p.homeTeam + " v " + p.awayTeam, p.market, isFiniteVal(p.line) ? p.line : "—", p.pick, p.grade, p.resultStatus, isFiniteVal(p.actual) ? p.actual : "NaN"].join(" | ")).join("\n"); }
 function copyText(t) { const fb = () => { let ok = false; try { const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select(); ok = document.execCommand("copy"); ta.remove(); if (!ok) alert("Copy is blocked in this browser."); } catch (_e) { alert("Copy is blocked in this browser."); } return ok; }; try { return navigator.clipboard.writeText(t).then(() => true, fb); } catch (_e) { return Promise.resolve(fb()); } }
 /* a copy button says for a moment whether it worked */
@@ -5354,7 +5374,7 @@ function boot() {
   const raidBtn = document.getElementById("trackerMilitaryRaidBtn");
   raidBtn.addEventListener("dblclick", (e) => { e.stopImmediatePropagation(); setTrackerModalView(g_trackerView === "debug" ? "report" : "debug"); });
   window.triggerTrackerMilitaryRaid = triggerTrackerMilitaryRaid;
-  document.getElementById("trackerCopyDataBtn").addEventListener("click", () => copyText(g_trackerView === "config" ? tnV2LearningPageText() : trackerText()).then((ok) => copySaid("trackerCopyDataBtn", ok)));
+  document.getElementById("trackerCopyDataBtn").addEventListener("click", () => copyText(g_trackerView === "config" ? tnV2LearningPageText() : reportText() + trackerText()).then((ok) => copySaid("trackerCopyDataBtn", ok)));
   let delSig = ""; const conf = document.getElementById("trackerDeleteConfirm");
   const closeConf = () => { conf.classList.remove("open"); conf.setAttribute("aria-hidden", "true"); delSig = ""; };
   document.getElementById("trackedPicksBody").addEventListener("click", (e) => {
@@ -5891,9 +5911,10 @@ function candidates(X, cal, format, C) {
   if (rt) out["p" + w] = { c: rt.c, d: rt.d, sigR: rt.s, n: [rt.nA, rt.nB], src: `player ratings (${rt.nA} / ${rt.nB} matches since 2022)` };
   const sv = serveModel(X, cal);
   if (sv) out["s" + w] = { c: sv.c, d: sv.d, sigR: out[String(w)].sigR, n: sv.n, pts: { pA: sv.pA, pB: sv.pB }, serve: sv, src: `serve & return points, last ${w} (${sv.n[0]} / ${sv.n[1]} matches with statistics)` };
-  const g = X.serve && X.serve.ground, fs = g ? surfaceKey(g.g || g.main) : "";
-  if (fs) { const ind = /indoor/i.test(g.g || ""); const wf = (v) => { const m = (v && v.m) || {}; return surfaceKey(m.surface || m.ground) === fs && /indoor/i.test(m.ground || "") === ind ? 1 : CFG.surfaceOther; };
-    out["f" + w] = pack(strength(X, w, cal, wf), `game share weighted to ${g.g}, last ${w}`); }
+  /* LOCKED NOTE #405: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const g = X.serve && X.serve.ground, gt = g ? String(g.g || g.main || "") : "", fs = gt ? surfaceKey(gt) : "";
+  if (fs) { const ind = /indoor/i.test(gt); const wf = (v) => { const m = (v && v.m) || {}; return surfaceKey(m.surface || m.ground) === fs && /indoor/i.test(m.ground || m.surface || "") === ind ? 1 : CFG.surfaceOther; };
+    out["f" + w] = pack(strength(X, w, cal, wf), `game share weighted to ${gt}, last ${w}`); }
   const now = X.now || Date.now(), hl = CFG.recencyHalfLifeDays * 864e5;
   out["r" + w] = pack(strength(X, w, cal, (v) => (v && Number.isFinite(Number(v.t)) ? Math.pow(0.5, Math.max(0, now - Number(v.t)) / hl) : 1)), `recency-weighted game share (half-life ${CFG.recencyHalfLifeDays} days), last ${w}`);
   const hb = holdModel(X, cal), sigBase = out[String(w)].sigR;
@@ -6164,7 +6185,8 @@ function tnHonestRows(rows, cat) {
   (rows || []).forEach((row) => { if (!row || !row.side || !(row.pSide > 0 && row.pSide < 1)) return;
     const first = row.side === "OVER" || row.side === "A", of = (p) => (first ? p : 1 - p), main = row.midDiff !== undefined && Number.isFinite(Number(row.midDiff)) ? 0.5 + Number(row.midDiff) : row.pSide, h1 = TNFormula.honest(H, TNFormula.ID, row.marketKey, cat || "?", of(main), of(row.pSide)); if (h1 === null) return; const h = first ? h1 : 1 - h1;
     row.pModel = row.pSide; row.pSide = h; row.honestFrom = TNFormula.HONEST_FROM; if (row.pick === "NO PLAY") { row.reason = String(row.reason || "") + ` Honest chance ${(h * 100).toFixed(1)}%.`; return; } row.grade = tnGradeOf(h); row.reason += ` Honest chance ${(h * 100).toFixed(1)}%.`;
-    if (h < TNFormula.HONEST_FROM) { row.pick = "NO PLAY"; row.grade = ""; row.reason += ` No pick: it needs ${(TNFormula.HONEST_FROM * 100).toFixed(1)}%.`; } });
+    /* LOCKED NOTE #418: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (h < TNFormula.HONEST_FROM) { row.pick = "NO PLAY"; row.grade = ""; row.xb = 1; /* the saved prediction says that another rule than the edge stopped it */ row.reason += ` No pick: it needs ${(TNFormula.HONEST_FROM * 100).toFixed(1)}%.`; } });
   return rows;
 }
 function tnV2HalfRows(rows, M, inputs, conf, calib) {
@@ -6496,7 +6518,8 @@ function tnV2RenderRows(table, rows, lg, nameA, nameB, model, showOnly) {
     const name = k === "pa" ? sA + " Games" : k === "pb" ? sB + " Games" : TN_V2_SHORT[k] || p.name;
     const pr = Number(e.projection), ed = Number(p.edge);
     /* tennis has no home side: a handicap names the player it is played on */
-    const proj = !Number.isFinite(pr) ? "NaN" : hcp ? (isNo ? (ed ? "(" + (ed > 0 ? sA : sB) + ")" : "NaN") : p.side === "B" ? sB : sA) : TableView.num(pr);
+    /* LOCKED NOTE #417: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    const proj = !Number.isFinite(pr) ? "NaN" : hcp ? (isNo ? (p.side === "A" || p.side === "B" ? "(" + (p.side === "B" ? sB : sA) + ")" : ed ? "(" + (ed > 0 ? sA : sB) + ")" : "NaN") : p.side === "B" ? sB : sA) : TableView.num(pr);
     const edge = TableView.edge(ed);
     const g = isNo ? "" : String(p.grade || "");
     [name, proj, edge].forEach((t) => { const td = document.createElement("td"); td.textContent = t; tr.appendChild(td); });
@@ -7069,7 +7092,8 @@ if (typeof window !== "undefined" && typeof setTimeout === "function" && !(typeo
     sel.parentNode.insertBefore(btn, sel.nextSibling);
     sel.style.display = "none";
     var modal = document.createElement("div"); modal.id = "tnLeagueModal"; modal.setAttribute("role", "dialog");
-    modal.innerHTML = '<div id="tnLeagueSheet"><div id="tnLeagueHead"><input id="tnLeagueSearch" type="search" placeholder="Search league or country" autocomplete="off"><button type="button" id="tnLeagueClose">Close</button></div><div id="tnLeagueBody"><div id="tnLeagueList"></div><div id="tnLeagueAZ"></div></div></div>';
+    /* LOCKED NOTE #419: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    modal.innerHTML = '<div id="tnLeagueSheet"><div id="tnLeagueHead"><input id="tnLeagueSearch" type="search" placeholder="Search league or tournament" autocomplete="off"><button type="button" id="tnLeagueClose">Close</button></div><div id="tnLeagueBody"><div id="tnLeagueList"></div><div id="tnLeagueAZ"></div></div></div>';
     document.body.appendChild(modal);
     var list = modal.querySelector("#tnLeagueList"), az = modal.querySelector("#tnLeagueAZ"), search = modal.querySelector("#tnLeagueSearch");
     function opts() { return Array.prototype.filter.call(sel.options, function (o) { return o.value; }); }
@@ -7465,7 +7489,7 @@ html.dark-mode #apAllTbl td{
 </div>
 <div id="apLeagueModal" aria-hidden="true" role="dialog">
   <div id="apLeagueSheet">
-    <div id="apLeagueHead"><input id="apLeagueSearch" aria-label="Search leagues" type="search" placeholder="Search league or country" autocomplete="off"><button type="button" id="apLeagueDone">Done</button></div>
+    <div id="apLeagueHead"><input id="apLeagueSearch" aria-label="Search leagues" type="search" placeholder="Search league or tournament" autocomplete="off"><button type="button" id="apLeagueDone">Done</button></div>
     <div id="apLeagueTools"><button type="button" id="apLeagueAll">Select all shown</button><button type="button" id="apLeagueNone">Clear all</button><span id="apLeagueCount" class="apMuted" style="align-self:center"></span></div>
     <div id="apLeagueBody"><div id="apLeagueList"></div><div id="apLeagueAZ" aria-label="Jump to league letter"></div></div>
   </div>

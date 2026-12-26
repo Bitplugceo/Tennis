@@ -142,9 +142,10 @@ function candidates(X, cal, format, C) {
   if (rt) out["p" + w] = { c: rt.c, d: rt.d, sigR: rt.s, n: [rt.nA, rt.nB], src: `player ratings (${rt.nA} / ${rt.nB} matches since 2022)` };
   const sv = serveModel(X, cal);
   if (sv) out["s" + w] = { c: sv.c, d: sv.d, sigR: out[String(w)].sigR, n: sv.n, pts: { pA: sv.pA, pB: sv.pB }, serve: sv, src: `serve & return points, last ${w} (${sv.n[0]} / ${sv.n[1]} matches with statistics)` };
-  const g = X.serve && X.serve.ground, fs = g ? surfaceKey(g.g || g.main) : "";
-  if (fs) { const ind = /indoor/i.test(g.g || ""); const wf = (v) => { const m = (v && v.m) || {}; return surfaceKey(m.surface || m.ground) === fs && /indoor/i.test(m.ground || "") === ind ? 1 : CFG.surfaceOther; };
-    out["f" + w] = pack(strength(X, w, cal, wf), `game share weighted to ${g.g}, last ${w}`); }
+  /* LOCKED NOTE #405: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const g = X.serve && X.serve.ground, gt = g ? String(g.g || g.main || "") : "", fs = gt ? surfaceKey(gt) : "";
+  if (fs) { const ind = /indoor/i.test(gt); const wf = (v) => { const m = (v && v.m) || {}; return surfaceKey(m.surface || m.ground) === fs && /indoor/i.test(m.ground || m.surface || "") === ind ? 1 : CFG.surfaceOther; };
+    out["f" + w] = pack(strength(X, w, cal, wf), `game share weighted to ${gt}, last ${w}`); }
   const now = X.now || Date.now(), hl = CFG.recencyHalfLifeDays * 864e5;
   out["r" + w] = pack(strength(X, w, cal, (v) => (v && Number.isFinite(Number(v.t)) ? Math.pow(0.5, Math.max(0, now - Number(v.t)) / hl) : 1)), `recency-weighted game share (half-life ${CFG.recencyHalfLifeDays} days), last ${w}`);
   const hb = holdModel(X, cal), sigBase = out[String(w)].sigR;

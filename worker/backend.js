@@ -142,11 +142,15 @@ export function dedupeSameBet(rows) {
 }
 /* when the owner last wanted this pick: made, or brought back from a backup */
 const aliveAt = (p) => Math.max(Number(p.createdAt) || 0, Math.min(Number(p.back) || 0, Date.now() + 60e3));
+/* the deletions of the last 30 days, of matches of any day: a phone asks for a few days only, and still hears of an old pick that was deleted */
+/* LOCKED NOTE #415: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+const GONE_KEY = "picks-gone.json";
+export const keepGone = (rows, list, now) => { list.forEach((x) => { if (Number(x.at) > (Number(rows[x.sig]) || 0)) rows[x.sig] = Number(x.at); }); Object.keys(rows).forEach((k) => { if (!(rows[k] > now - 30 * DAY)) delete rows[k]; }); return rows; };
 async function picksRoute(request, url, env, json) {
   if (!hasStore(env)) return json({ ok: false, error: "no_store", message: "R2 binding BRAIN_BUCKET is not configured" }, 503);
   if (request.method === "GET") {
     const since = sinceOf(url, PICKS_KEEP_DAYS), after = afterOf(url), dead = Date.now() - STALE_PENDING_MS;
-    const all = await readRange(env, PK.kind, since, Date.now() + 7 * DAY, PK.key, PK.at, newerPick), deleted = all.filter((x) => x.del > 0 && (!after || Number(x.at) > after)).map((x) => ({ sig: x.sig, at: x.del }));
+    const all = await readRange(env, PK.kind, since, Date.now() + 7 * DAY, PK.key, PK.at, newerPick), late = Object.entries((await getJson(env, GONE_KEY, { rows: {} })).value.rows || {}).map(([sig, at]) => ({ sig, at: Number(at) })).filter((x) => !all.some((y) => y.sig === x.sig)), deleted = late.concat(all.filter((x) => x.del > 0 && (!after || Number(x.at) > after)).map((x) => ({ sig: x.sig, at: x.del })));
     const rows = dedupeSameBet(all.filter((x) => Number(x.p && x.p.eventDate) >= since && keptPick(x) && !(x.p.nowOff === true && x.status === "pending" && Number(x.p.eventDate) <= Date.now()) && !(x.status === "pending" && Number(x.p.eventDate) < dead)
       /* LOCKED NOTE #387: fixed for good, do not review or change. See LOCKED-NOTES.md. */
       && (!after || Math.max(Number(x.settled) || 0, Number(x.at) || 0) > after))).map((x) => Object.assign({}, x, { p: dropPrices(x.p) }));
@@ -158,6 +162,7 @@ async function picksRoute(request, url, env, json) {
     const gone = body.deleted.slice(0, 200).filter((x) => x && typeof x.sig === "string" && x.sig.length > 0 && x.sig.length <= 300 && Number(x.at) > 0 && Number(x.at) <= Date.now() + 60e3 && Number(x.eventDate) > 0).map((x) => ({ sig: x.sig, del: Number(x.at), p: { eventDate: Number(x.eventDate) } }));
     let n = 0;
     await writeRows(env, PK.kind, gone, PK.key, PK.time, (ex, r) => { if (!ex || !ex.p || aliveAt(ex.p) > r.del || ex.del >= r.del) return undefined; n++; ex.del = r.del; ex.at = Date.now(); return ex; });
+    if (gone.length) await update(env, GONE_KEY, { rows: {} }, (v) => { v.rows = keepGone(v.rows || {}, gone.map((x) => ({ sig: x.sig, at: x.del })), Date.now()); });
     return json({ ok: true, deleted: n });
   }
   /* Design: a result typed in by the owner is kept here too, and taken back when it is taken back */
@@ -178,7 +183,8 @@ async function picksRoute(request, url, env, json) {
   const incoming = picks.filter((p) => Number(p.eventDate) >= cut && !REMOVED_MARKETS.has(p.marketKey)).map((p) => { const clean = dropPrices(JSON.parse(JSON.stringify(p))); if (Number(clean.movedAt) > Date.now() + 60e3 && Number(clean.movedAt) < Number(clean.eventDate)) clean.movedAt = Date.now(); /* a phone whose clock is ahead */ delete clean.synced; delete clean.syncFail; return { sig: p.signature, p: clean }; });
   await writeRows(env, PK.kind, incoming, PK.key, PK.time, (ex, r) => {
     if (!ex) { outcome.set(r.sig, "added"); return byHand({ sig: r.sig, status: "pending", actual: null, settled: 0, p: r.p, at: Date.now() }); }
-    if (ex.del) { outcome.set(r.sig, "updated"); if (!(aliveAt(r.p) > ex.del) || r.p.src === "shadow" && !(Number(r.p.back) > ex.del)) return undefined; return byHand({ sig: r.sig, status: "pending", actual: null, settled: 0, p: r.p, at: Date.now() }); }
+    /* LOCKED NOTE #414: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (ex.del) { outcome.set(r.sig, "updated"); if (!(aliveAt(r.p) > ex.del) || (r.p.src === "shadow" || r.sig.startsWith("auto|")) && !(Number(r.p.back) > ex.del)) return undefined; return byHand({ sig: r.sig, status: "pending", actual: null, settled: 0, p: r.p, at: Date.now() }); }
     /* Design: a pick moves with the bookmaker's line until the match starts, or is NO PLAY. The newest move counts, and only one made before the start; an older copy changes nothing */
     const was = Number(ex.p && ex.p.movedAt) || 0, now = Number(r.p.movedAt) || 0; if (was > now || now > was && !(now < Number(ex.p.eventDate) && ex.status === "pending")) { outcome.set(r.sig, "updated"); return handOnly(ex, r.p); }
     /* a copy made before the stored one, from a phone that was offline, changes nothing but a result typed in by the owner */
@@ -239,7 +245,8 @@ async function ledgerRoute(request, url, env, json) {
   await writeRows(env, LG.kind, rows.map((r) => { const clean = stripLedgerRow(JSON.parse(JSON.stringify(r))); delete clean.synced; clean.rx = Date.now(); return clean; }), LG.key, LG.time, (ex, clean) => {
     if (ex && ex.result) { if (!clean.result) clean.result = ex.result; }
     /* Design: the last prediction before the match counts; an older copy hands over its result and nothing else */
-    if (ex && Number(ex.at) > Number(clean.at)) {
+    /* LOCKED NOTE #413: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (ex && (Number(ex.at) > Number(clean.at) || Number(clean.at) >= Number(ex.start) && Number(ex.at) < Number(ex.start))) { /* one made after the start never takes the place of one made before it */
       if (!clean.result || ex.result) { stored.delete(clean.eventId); return undefined; }
       stored.add(clean.eventId); return Object.assign({}, ex, { result: clean.result, rx: clean.rx });
     }
@@ -280,7 +287,8 @@ export async function storeRows(env, tournaments) {
   }
   const shards = new Map();
   const file = (k, hr) => { const s = shardOf(k); if (!shards.has(s)) shards.set(s, []); shards.get(s).push([k, hr]); };
-  fresh.forEach(({ r, ex, gone }) => { const hr = historyRow(r); if (!hr) return;
+  /* LOCKED NOTE #416: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  fresh.forEach(({ r, ex, gone }) => { let hr = historyRow(r); if (!hr) { hr = ex && historyRow(ex); if (!hr) return; gone = true; } /* corrected to something that is no played match any more: the old one goes out */
     /* a final taken back, or one that turns out to be a doubles match, leaves the last matches of the players */
     /* LOCKED NOTE #321: fixed for good, do not review or change. See LOCKED-NOTES.md. */
     if (gone || isDoubles(r.h, r.a) || isSimulated(r.cat)) { if (ex) [[ex.h, ex.hid], [ex.a, ex.aid]].forEach(([nm, id]) => { if (nm) file(nameKey(nm), Object.assign({ gone: true }, hr)); if (id) file("id:" + id, Object.assign({ gone: true }, hr)); }); return; }

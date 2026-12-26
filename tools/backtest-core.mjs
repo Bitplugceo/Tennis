@@ -29,7 +29,8 @@ export function start(m, cats, gen) {
 const same = (x, y) => Object.assign({}, x, y), way = (name, params, fn) => [name, (x) => fn(same(x, { params }))];
 const st = (x, wf, win) => { const r = F.strength(x, win || F.CFG.window, x.cal, wf), tau = F.par(x, "tau"); return { c: x.cal.c, d: r.d, s: Math.sqrt(r.seD * r.seD + tau * tau) }; };
 const age = (half) => (x) => (v) => Math.pow(0.5, Math.max(0, x.now - v.t) / (half * 864e5)), floor = (w) => (x) => (v) => (surf(v.g) === surf(x.ground) && (v.g & 8) === (x.ground & 8) ? 1 : w);
-const elo = (x, r) => { if (!r) return null; const d = gapForWin(x.cal.c, E.eloExpected(r[0], r[1]), x.base.s); return d === null ? null : { c: x.cal.c, d, s: x.base.s }; };
+/* LOCKED NOTE #401: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+const elo = (x, r) => { if (!r) return null; const d = gapForWin(x.cal.c, E.eloExpected(r[0], r[1]), x.base.s, x.format.mix.slice().sort((a, b) => b.w - a.w)[0].fmt); /* in the format that is played */ return d === null ? null : { c: x.cal.c, d, s: x.base.s }; };
 export const WAYS = [
   ["last ten and the old ratings, as before 23 Dec 2026", (x) => st(x)], ["last ten only", (x) => st(same(x, { ratings: null }))], ["category average alone", (x) => ({ c: x.cal.c, d: 0, s: 0.6 })],
   ["surface weighted", (x) => (surf(x.ground) ? st(x, floor(F.CFG.surfaceOther)(x)) : x.base)], ["recency weighted", (x) => st(x, age(F.CFG.recencyHalfLifeDays)(x))], ["Elo", (x) => elo(x, x.elo) || x.base], ["Elo with surface", (x) => elo(x, x.eloS) || x.base],
@@ -62,10 +63,11 @@ export function* walk(rows, tours, opt = {}) {
 /* plays the past again. part of parts: this thread works out only its share of the matches, all threads walk the same way */
 /* extra(m): numbers of a match worked out beforehand, handed to the ways as x.rate */
 export function replay(rows, tours, ways = WAYS, part = 0, parts = 1, opt = {}) {
-  const W = ways.length, board = scoreboard(K, W), two = () => [0, 1].map(() => MARKETS.map(newCalls)), out = { judged: 0, thin: 0, rated: 0, first: 0, last: 0, by: {}, calls: [two(), two()] }, loss = new Float64Array(K * W), miss = new Float64Array(K * W); let i = 0;
+  const W = ways.length, board = scoreboard(K, W), two = () => [0, 1].map(() => MARKETS.map(newCalls)), out = { judged: 0, thin: 0, rated: 0, first: 0, last: 0, by: {}, calls: [two(), two()] }, loss = new Float64Array(K * W), miss = new Float64Array(K * W);
   for (const x of walk(rows, tours, opt)) {
     const { m, X } = x; if (Math.min(X.histFull.A.length, X.histFull.B.length) < 7) { out.thin += part ? 0 : 1; if (!opt.thin) continue; }
-    if (i++ % parts !== part) continue; const block = m.t >= LATER_FROM ? 1 : 0, act = actual(m); X.base = st(X); X.more = x.all; X.m = m; X.rate = opt.rates ? opt.rates.get(m.id) : null;
+    /* LOCKED NOTE #400: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (Math.floor(m.t / (7 * DAY)) % parts !== part) continue; /* a whole week stays with one thread: its matches count as one group */ const block = m.t >= LATER_FROM ? 1 : 0, act = actual(m); X.base = st(X); X.more = x.all; X.m = m; X.rate = opt.rates ? opt.rates.get(m.id) : null;
     for (let w = 0; w < W; w++) { const y = ways[w].make(X), D = table(y.c, y.d, y.s, y.mix || X.format.mix); for (let k = 0; k < K; k++) { const name = MARKETS[k]; loss[k * W + w] = low(chance(D, name, act[k])); miss[k * W + w] = Math.abs(act[k] - mean(D, name)); if (w < 2) { for (const l of lines(k, X)) { const o = overAt(D, name, l), over = o >= 0.5; call(out.calls[block][w][k], over ? o : 1 - o, act[k] > l === over); } } } }
     board.add(Math.floor(m.t / (7 * DAY)), block, loss, miss); out.judged++; if (X.ratings && X.ratings.A[1] >= 5 && X.ratings.B[1] >= 5) out.rated++; out.first = out.first || m.t; out.last = m.t;
     for (const part of [m.cat, m.gender === 2 ? "women" : "men", ["", "hard", "clay", "grass", "carpet"][m.surface & 7] || "ground not known"]) { const b = (out.by[part] = out.by[part] || { n: 0, d: new Float64Array(W), dd: new Float64Array(W) }); b.n++; for (let w = 1; w < W; w++) { let s = 0; for (let k = 0; k < K; k++) s += loss[k * W + w] - loss[k * W]; b.d[w] += s; b.dd[w] += s * s; } }

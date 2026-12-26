@@ -1973,3 +1973,128 @@ Where: `index.html`
 Before: If the server lost your phone for messages, the app does not notice for up to 12 hours, and you get no message.  
 Now: The app asks the server at every start, and a failed test signs the phone up again.  
 Where: `index.html`
+
+**#395 Audit issue 1176: the strength of an opponent in the settings test**  
+Before: In the test of settings on past matches, the strength of an opponent can include matches played after the match itself.  
+Now: Only games of the opponent played before this game count for it, also when the score came late. Football has no such test.  
+Where: `tools/settings-core.mjs`
+
+**#396 Audit issue 1177: games without a rating in the settings test**  
+Before: In that same tool, matches without a rating are used as "average" when it learns.  
+Now: The sets with the ratings learn from rated games alone, the others from all games. Football has no such test.  
+Where: `tools/settings-core.mjs`
+
+**#397 Audit issue 1197: the control with mixed-up results at real lines**  
+Before: A control test leaves the best-of-five matches out of the mixing.  
+Now: Best-of-five matches are mixed too, among themselves. Only tennis has two kinds of matches.  
+Where: `tools/real-job.mjs`
+
+**#398 Audit issue 1198: when a way counts as proven**  
+Before: A way can be called "proven" with only one match in its second part.  
+Now: Each of the two parts needs at least 60 matches. The other engines judge their own games in another tool.  
+Where: `tools/real-core.mjs`
+
+**#399 Audit issue 1199: the store of matches when it can not be read**  
+Before: If reading the match store fails for a moment, the background run writes it again with only today's matches and loses the old ones.  
+Now: Nothing is written over it; the next run goes on with what was there. Only tennis keeps such a store.  
+Where: `tools/shadow-run.js`
+
+**#400 Audit issue 1214: how sure the big test on past games is**  
+Before: The big test on past matches takes four pieces of each week as four weeks, so its uncertainty comes out too small.  
+Now: A whole week stays with one thread, so it counts as one group. The others give whole leagues to a thread, or use one thread.  
+Where: `tools/backtest-core.mjs`
+
+**#401 Audit issue 1215: the Elo ways in the big test**  
+Before: In that test, the Elo ways use best-of-three for every match.  
+Now: They use the format that is played, best of three or five. Only tennis has formats.  
+Where: `tools/backtest-core.mjs`
+
+**#402 Audit issue 1223: old games after a pause in the honest chance**  
+Before: After a pause without matches, old results count for the full weight in the honest chance.  
+Now: They count for what they are worth by now, not in full. Basketball and football learn the honest chance in another way.  
+Where: `tools/honest-core.mjs`
+
+**#403 Audit issue 1224: locking the engine in another tab**  
+Before: When you lock the engine in one tab, another open tab stays open.  
+Now: This tab is locked too, within 15 seconds.  
+Where: `tools/engine-lock.client.js`
+
+**#404 Audit issue 1225: a lock server that does not answer**  
+Before: If the server hangs while you give the PIN, it stays on "Checking…" until you open the app again.  
+Now: After 15 seconds it is given up and the PIN can be tried again. Basketball gives up after 8 seconds already.  
+Where: `tools/engine-lock.client.js`
+
+**#405 Audit issue 1227: indoor matches when the source writes the ground in another field**  
+Before: For some matches "indoor" is not used when the source writes the court in another field.  
+Now: The same text is read for the surface, for indoor and for the label. Only tennis has grounds.  
+Where: `shared/tn-formula.js`
+
+**#406 Audit issue 1233: a pick brought back from a backup**  
+Before: A pick you bring back from a backup can be deleted again, when another phone deleted it.  
+Now: The server is told that it was brought back, so a deletion on another phone does not take it away again. American football, baseball and football did so already. In basketball and ice hockey a deleted pick stays deleted, by design.  
+Where: `index.html`
+
+**#407 Audit issue 1234: numbers with a gap for the other phone**  
+Before: When the ratings or serve numbers fail to load, the half-empty numbers are saved for your other phone too, and used there for a while.  
+Now: When the ratings or the serve numbers failed to load, nothing is kept for other phones. Only tennis hands such numbers on.  
+Where: `index.html`
+
+**#408 Audit issue 1236: a pick saved while the second storage was writing**  
+Before: A pick that is made while the second storage is writing can be missed there when you close the app at once. The first storage has it.  
+Now: It still goes in, also when the app is closed at once. The others had this right already.  
+Where: `index.html`
+
+**#409 Audit issue 1241: a match without a result**  
+Before: A match without a result leaves the list after 10 hours, but the row "please settle by hand" only comes after 36 hours, so you never see it.  
+Now: Its row says STALE eight hours after the start, while it still stands in the table, so it can be settled by hand. Football shows WAITING for it and settles in another way.  
+Where: `shared/table-view.js`
+
+**#410 Audit issue 1242: a pick that changes while your settle window is open**  
+Before: If the pick changes while your settle window is open, your result is lost without a word.  
+Now: The result goes to the pick as it is now; when it is gone, that is said.  
+Where: `index.html`
+
+**#411 Audit issue 1243: Copy tracker report**  
+Before: "Copy tracker report" copies the list of picks, not the report.  
+Now: The copy holds the report from the screen, and the picks behind it. Basketball and ice hockey copied the report already. Football has one copy button for the picks.  
+Where: `index.html`
+
+**#412 Audit issue 1247: the health page when saving fails**  
+Before: The health page says "storage full" also when the real reason is another one.  
+Now: It gives the real reason, and says "full" only when the storage is full. Only tennis has this row.  
+Where: `index.html`
+
+**#413 Audit issue 1322: a prediction made after the start**  
+Before: A prediction made after the start (or with a phone clock that is behind) could replace the last one before the match on the server. The app itself refuses it.  
+Now: On the server too it never takes the place of the last one before the start; its result is taken. Only tennis keeps such a list of predictions.  
+Where: `worker/backend.js`
+
+**#414 Audit issue 1374: a pick of the background run that you deleted**  
+Before: You delete a pick of the background run, and the next run brings it back. The server looks for a mark that tennis never sends.  
+Now: It stays deleted when the next run finds it again. The others had this right already.  
+Where: `worker/backend.js`
+
+**#415 Audit issue 1375: deleting an old pick**  
+Before: When you delete an older pick (of more than 8 days ago), your other phone keeps it.  
+Now: Every phone hears of it, whatever the day of the match. Basketball and ice hockey keep one list of all deletions already.  
+Where: `worker/backend.js`
+
+**#416 Audit issue 1376: a final that is corrected to no played match**  
+Before: When a finished match is later cancelled by the source, it stays in the players' past matches.  
+Now: The old one leaves the past matches of both players. Only tennis keeps the past per player.  
+Where: `worker/backend.js`
+
+**#417 Audit issue 1383: a handicap that is NO PLAY**  
+Before: A NO PLAY handicap always names the first player in brackets, also when the engine leaned to the second one.  
+Now: The brackets name the player the engine leaned to. The others had this right already.  
+Where: `engine/tn-app-v2.js`
+
+**#418 Audit issue 1395: a pick stopped by the honest chance**  
+Before: When the honest chance stops a pick, that is not marked in the saved prediction.  
+Now: The saved prediction is marked, so the learning knows that not the edge stopped it. The others write the reason in the saved prediction.  
+Where: `engine/tn-app-v2.js`
+
+**#419 Audit issue 1396: the search box of the leagues**  
+Before: The search box says "league or country", but a country is not always found.  
+Now: It says what it finds: league or tournament. The match list of tennis tells no country. In the others the country stands in the name of the league.  
+Where: `index.html`
