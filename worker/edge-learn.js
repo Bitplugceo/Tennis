@@ -61,6 +61,8 @@ export function tuneEdge(rows, prev, now, R) {
           log: { action: "rollback", from: cur, to: prev.prev, reason: `next ${nw.k} plays at ${pts(cur)}: ${nw.w}W ${nw.k - nw.w}L (${nw.u} points); ${pts(prev.prev)} would have scored ${old.u} on the same games` } };
       }
       state.prev = undefined; state.changedAt = undefined;
+    /* LOCKED NOTE #343: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    } else if (!(prev.changedAt <= now && now - prev.changedAt <= R.windowDays * 864e5)) { state.prev = undefined; state.changedAt = undefined; /* hardly a game passes it: the waiting ends with the window, and it is learnt again */
     } else return { state: Object.assign(state, { status: "checking the last change (" + nw.k + "/" + R.rollbackAfter + " plays)" }), log: null, n };
   }
   const cut = Math.floor(n * R.trainShare), train = set.slice(0, cut), test = set.slice(cut), cands = edgeGrid(R);

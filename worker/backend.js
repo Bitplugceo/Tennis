@@ -91,13 +91,15 @@ async function gismoRoute(path, ctx) {
   if (!/^[a-z_]+(\/[A-Za-z0-9:_.-]+)*$/.test(path)) return new Response(JSON.stringify({ doc: [{ event: "exception", data: { message: "bad path" } }] }), { status: 400, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
   const ttl = /^(match_info|match_timeline|match_detailsextended|live)/.test(path) ? 30 : 600;
   const cache = caches.default, ck = new Request("https://tn-gismo-cache.local/" + path);
-  const hit = await cache.match(ck); if (hit) { const h = new Headers(hit.headers); h.set("Access-Control-Allow-Origin", "*"); return new Response(hit.body, { status: 200, headers: h }); }
+  const hit = await cache.match(ck); if (hit) { const h = new Headers(hit.headers), left = ttl - Math.floor((Date.now() - Number(h.get("X-At"))) / 1000); h.set("Access-Control-Allow-Origin", "*"); h.set("Cache-Control", left > 0 ? "max-age=" + left : "no-store"); /* the browser keeps it only for the time that is left */ return new Response(hit.body, { status: 200, headers: h }); }
   let res; try { res = await fetch(GISMO + path, { headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0", Referer: "https://www.sportybet.com/" } }); } catch (e) { return new Response(JSON.stringify({ doc: [{ event: "exception", data: { message: "fetch failed: " + String(e && e.message || e) } }] }), { status: 502, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } }); }
   const text = await res.text();
-  const out = new Response(text, { status: res.status, headers: { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "max-age=" + ttl } });
+  const out = new Response(text, { status: res.status, headers: { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "max-age=" + ttl, "X-At": String(Date.now()) } });
   /* LOCKED NOTE #185: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   let cacheable = false; if (res.ok) { try { const j = JSON.parse(text); cacheable = !!(j && Array.isArray(j.doc) && j.doc.length && !j.doc.some((d) => d && d.event === "exception")); } catch (_e) {} }
   if (cacheable) ctx && ctx.waitUntil ? ctx.waitUntil(cache.put(ck, out.clone())) : await cache.put(ck, out.clone());
+  /* LOCKED NOTE #385: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  else out.headers.set("Cache-Control", "no-store"); /* a failed answer is never kept, by the browser neither */
   return out;
 }
 
@@ -134,7 +136,8 @@ export async function migrateStores(env) {
 /* Design: Your pick and the auto pick on the same bet are one pick, on every device. */
 export function dedupeSameBet(rows) {
   const slot = (x) => [x.p.eventId, x.p.marketKey, String(x.p.side || "").toLowerCase(), Number(x.p.line)].join("|"), first = new Map();
-  rows.forEach((x) => { if (!x || !x.p || !x.p.eventId) return; const k = slot(x), o = first.get(k); if (!o || (Number(x.p.createdAt) || 0) < (Number(o.p.createdAt) || 0)) first.set(k, x); });
+  /* LOCKED NOTE #386: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  rows.forEach((x) => { if (!x || !x.p || !x.p.eventId) return; const k = slot(x), o = first.get(k), lean = (y) => (y.p.lean === true ? 1 : 0); if (!o || lean(x) < lean(o) || lean(x) === lean(o) && (Number(x.p.createdAt) || 0) < (Number(o.p.createdAt) || 0)) first.set(k, x); }); /* a hidden lean never stands in the place of a real pick */
   return rows.filter((x) => !x || !x.p || !x.p.eventId || first.get(slot(x)) === x);
 }
 /* when the owner last wanted this pick: made, or brought back from a backup */
@@ -144,8 +147,9 @@ async function picksRoute(request, url, env, json) {
   if (request.method === "GET") {
     const since = sinceOf(url, PICKS_KEEP_DAYS), after = afterOf(url), dead = Date.now() - STALE_PENDING_MS;
     const all = await readRange(env, PK.kind, since, Date.now() + 7 * DAY, PK.key, PK.at, newerPick), deleted = all.filter((x) => x.del > 0 && (!after || Number(x.at) > after)).map((x) => ({ sig: x.sig, at: x.del }));
-    const rows = dedupeSameBet(all.filter((x) => Number(x.p && x.p.eventDate) >= since && keptPick(x) && !(x.p.nowOff === true && x.status === "pending" && Number(x.p.eventDate) <= Date.now()) && !(x.status === "pending" && Number(x.p.eventDate) < dead)))
-      .filter((x) => !after || Math.max(Number(x.settled) || 0, Number(x.at) || 0) > after).map((x) => Object.assign({}, x, { p: dropPrices(x.p) }));
+    const rows = dedupeSameBet(all.filter((x) => Number(x.p && x.p.eventDate) >= since && keptPick(x) && !(x.p.nowOff === true && x.status === "pending" && Number(x.p.eventDate) <= Date.now()) && !(x.status === "pending" && Number(x.p.eventDate) < dead)
+      /* LOCKED NOTE #387: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      && (!after || Math.max(Number(x.settled) || 0, Number(x.at) || 0) > after))).map((x) => Object.assign({}, x, { p: dropPrices(x.p) }));
     return json({ ok: true, n: rows.length, rows, deleted });
   }
   let body; try { body = await request.json(); } catch (_e) { return json({ ok: false, error: "bad_json" }, 400); }
@@ -161,6 +165,10 @@ async function picksRoute(request, url, env, json) {
     if (q.manual === true && /^(win|loss|push|void)$/.test(st) && (st === "void" || Number.isFinite(Number(q.actual)) && q.actual !== null)) { row.status = st; row.actual = st === "void" ? null : Number(q.actual); row.settled = Number(q.settledAt) || Date.now(); row.by = "manual"; delete row.note; }
     else if (row.by === "manual" && st === "pending") { row.status = "pending"; row.actual = null; row.settled = 0; delete row.by; delete row.score; }
     return row; };
+  /* a result typed in by hand reaches the stored pick also when that one has moved to another line since: the score that was typed decides it again */
+  /* LOCKED NOTE #384: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const handOnly = (ex, q) => { const st = String(q.resultStatus || ""); if (q.manual !== true || !/^(win|loss|push|void)$/.test(st) || ex.by === "manual" && !(Number(q.settledAt) > Number(ex.settled))) return undefined; const same = sameBet(ex.p, q), now = same || st === "void" ? st : ex.p.marketKey === q.marketKey ? gradeOf(ex.p, q.actual) : null; if (!now) return undefined;
+    ex.p = Object.assign({}, ex.p, { manual: true, resultStatus: now, actual: q.actual, settledAt: q.settledAt }); ex.at = Date.now(); return byHand(ex); };
   const picks = Array.isArray(body && body.picks) ? body.picks : null;
   if (!picks || !picks.length || picks.length > 200) return json({ ok: false, error: "picks_array_required" }, 400);
   const bad = picks.findIndex((p) => !pickValid(p)); if (bad >= 0) return json({ ok: false, error: "invalid_pick", index: bad }, 400);
@@ -172,13 +180,13 @@ async function picksRoute(request, url, env, json) {
     if (!ex) { outcome.set(r.sig, "added"); return byHand({ sig: r.sig, status: "pending", actual: null, settled: 0, p: r.p, at: Date.now() }); }
     if (ex.del) { outcome.set(r.sig, "updated"); if (!(aliveAt(r.p) > ex.del) || r.p.src === "shadow" && !(Number(r.p.back) > ex.del)) return undefined; return byHand({ sig: r.sig, status: "pending", actual: null, settled: 0, p: r.p, at: Date.now() }); }
     /* Design: a pick moves with the bookmaker's line until the match starts, or is NO PLAY. The newest move counts, and only one made before the start; an older copy changes nothing */
-    const was = Number(ex.p && ex.p.movedAt) || 0, now = Number(r.p.movedAt) || 0; if (was > now || now > was && !(now < Number(ex.p.eventDate) && ex.status === "pending")) { outcome.set(r.sig, "updated"); return undefined; }
+    const was = Number(ex.p && ex.p.movedAt) || 0, now = Number(r.p.movedAt) || 0; if (was > now || now > was && !(now < Number(ex.p.eventDate) && ex.status === "pending")) { outcome.set(r.sig, "updated"); return handOnly(ex, r.p); }
     /* a copy made before the stored one, from a phone that was offline, changes nothing but a result typed in by the owner */
     if (was === now && Math.max(aliveAt(r.p), Number(r.p.updatedAt) || 0) < Math.max(aliveAt(ex.p), Number(ex.p.updatedAt) || 0)) { outcome.set(r.sig, "updated");
       /* LOCKED NOTE #316: fixed for good, do not review or change. See LOCKED-NOTES.md. */
       if (r.p.manual !== true || !sameBet(ex.p, r.p)) return undefined; const q = r.p; ex.p = Object.assign({}, ex.p, { manual: true, resultStatus: q.resultStatus, actual: q.actual, settledAt: q.settledAt }); ex.at = Date.now(); return byHand(ex); }
     /* a bet does not change any more once the match has begun or the pick is settled */
-    if (!sameBet(ex.p, r.p) && (ex.status !== "pending" || !(Date.now() < Number(ex.p.eventDate)))) { outcome.set(r.sig, "updated"); return undefined; }
+    if (!sameBet(ex.p, r.p) && (ex.status !== "pending" || !(Date.now() < Number(ex.p.eventDate)))) { outcome.set(r.sig, "updated"); return handOnly(ex, r.p); }
     if (!sameBet(ex.p, r.p)) { ex.status = "pending"; ex.actual = null; ex.settled = 0; delete ex.score; ex.note = "re-run changed the bet"; }
     ex.p = r.p; ex.at = Date.now(); outcome.set(r.sig, "updated"); return byHand(ex);
   });
@@ -635,9 +643,12 @@ export async function backendRoute(request, url, env, ctx, json) {
       const nm = names[i]; if (!nm) continue;
       let k = null; if (pm && ids[i]) { const sh = await shard("id:" + ids[i]); k = sh && sh.id && sh.id["id:" + ids[i]] || null; }
       k = k || nameKey(nm); const sh = pm ? await shard(k) : null;
-      if (sh && sh.r && sh.r[k]) { rows[nm] = sh.r[k]; if (sh.e && sh.e[k]) elo[nm] = sh.e[k]; if (sh.s && sh.s[k]) eloS[nm] = sh.s[k]; fromPool++; continue; }
+      if (sh && sh.r && sh.r[k]) { rows[nm] = sh.r[k]; if (sh.e && sh.e[k]) elo[nm] = sh.e[k]; if (sh.s && sh.s[k]) eloS[nm] = sh.s[k]; fromPool++; }
       const byId = ids[i] && d && d.ids && d.ids[ids[i]]; const k2 = byId || nameKey(nm); if (d && d.ratings && d.ratings[k2]) fin[nm] = d.ratings[k2]; if (d && d.elo && d.elo[k2]) finElo[nm] = d.elo[k2];
     }
+    /* LOCKED NOTE #349: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    /* one player is not in the pool, but the stored matches know them all: then all numbers come from there. Numbers of two sources never stand beside each other */
+    const real = names.filter(Boolean); if (fromPool && real.some((nm) => !(nm in rows)) && real.every((nm) => nm in fin)) { [rows, elo, eloS].forEach((o) => Object.keys(o).forEach((k) => { delete o[k]; })); fromPool = 0; }
     if (!fromPool) { Object.assign(rows, fin); Object.assign(elo, finElo); }
     return json({ ok: true, at: (pm && pm.at) || (d && d.at) || null, rows, elo, eloS, fatigue: (pm && pm.fatigue) || null, basis: fromPool ? "opponent-adjusted game-share log-odds from the Sportradar pool (365 days)" : "opponent-adjusted game-share log-odds from stored SportyBet finals", window: pm ? { matches: pm.matches, from: pm.from, players: pm.players } : d ? { days: d.days, from: d.from, matches: d.matches } : null });
   }

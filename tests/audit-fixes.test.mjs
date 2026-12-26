@@ -208,7 +208,7 @@ ok("no live code for the removed Total Sets and Winner & Total markets (Issue 73
     const cx2 = { console, TN_TEST_MODE: false, TRACKER_KEY: "TN_TRACKER_V1", TN_TRACKER_BAK_KEY: "B", TN_TRACKER_CORRUPT_KEY: "C",
       g_tracker: { picks: [{ signature: "old", resultStatus: "pending" }] }, g_tnPersist: {}, window: {},
       leanFix() {}, trackerDebug() {}, tnStampRevs() {}, tnTombReload() {}, tnParseSnap: (v) => { try { const j = JSON.parse(v || "null"); return j && j.picks; } catch { return null; } },
-      tnMergeInto: () => ({ added: 0, replaced: 0 }), engineDebug() {}, tnPruneOldPicks() {}, tnSyncFp() {}, tnIdbSave() {}, tnPaintBadge() {}, tnScheduleRetry() {},
+      tnMergeInto: () => ({ added: 0, replaced: 0 }), engineDebug() {}, tnPruneOldPicks() {}, tnSyncFp() {}, tnIdbSave() {}, tnPaintBadge() {}, tnScheduleRetry() {}, setEngineAlert() {},
       localStorage: { getItem(k) { if (k === "TN_TRACKER_V1") throw new Error("read failed"); return written; }, setItem(k, v) { written = v; }, removeItem() {} } };
     vm.createContext(cx2); vm.runInContext(grab("trackerSave") + ";trackerSave()", cx2);
     ok("a tracker copy that could not be read is not overwritten (34)", written === null); }

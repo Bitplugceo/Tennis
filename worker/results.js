@@ -85,6 +85,8 @@ const wonText = (S) => S.filter((x) => x[0] > x[1]).length + " - " + S.filter((x
 export function settleRetiredRow(p, row, opt) {
   if (!p || !row || REMOVED_MARKETS.has(p.marketKey)) return null;
   const _rawS = (row.g || []).map((s) => (Array.isArray(s) ? [Number(s[0]), Number(s[1])] : [NaN, NaN])), _okS = (s) => s.length === 2 && s.every((x) => Number.isInteger(x) && x >= 0) && !(s[0] === 0 && s[1] === 0), _badS = _rawS.findIndex((s) => !_okS(s)); const S = _badS < 0 ? _rawS : _rawS.slice(_badS + 1).some(_okS) ? [] : _rawS.slice(0, _badS);
+  /* LOCKED NOTE #360: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (!_rawS.length) return null; /* without a score nothing can be said yet: the second source is asked, and a pick without any result is dropped after seven days */
   const score = S.map((s) => s.join("-")).join(" ") || "no games";
   const voidIt = (why) => ({ status: "void", actual: null, note: "retired (" + score + "): " + why });
   if (AB.has(p.marketKey)) {

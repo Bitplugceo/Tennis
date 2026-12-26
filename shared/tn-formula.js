@@ -16,7 +16,8 @@ function surfaceKey(value) { const x = String(value || "").toLowerCase(); return
 
 /* a category's own numbers, drawn toward all categories of that gender while it has few matches */
 function category(own, pool, priorN) {
-  const w = own ? own.n / (own.n + (priorN || CFG.priorN)) : 0; return { w, n: own ? own.n : 0, avgTotal: w * (own ? own.avgTotal : 0) + (1 - w) * pool.avgTotal, p3: w * (own ? own.p3 : 0) + (1 - w) * pool.p3, mtb: own ? Number(own.mtb) || 0 : 0 };
+  /* LOCKED NOTE #368: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const w = own ? own.n / (own.n + (priorN || CFG.priorN)) : 0; return { w, n: own ? own.n : 0, avgTotal: w * (own ? own.avgTotal : 0) + (1 - w) * pool.avgTotal, p3: w * (own ? own.p3 : 0) + (1 - w) * pool.p3, mtb: w * (own ? Number(own.mtb) || 0 : 0) + (1 - w) * (Number(pool.mtb) || 0) };
 }
 const calMemo = new Map();
 function calibrate(C) {
@@ -198,7 +199,8 @@ function openPlayer(l) { return Array.isArray(l) && l.length === 18 && l.every((
 const baseKeys = (gender, cat, k, indoor) => [gender + "|" + cat + "|" + k + (indoor ? 8 : 0), gender + "|" + cat + "|" + k + 0, gender + "|" + k];
 /* X.form: { at (ms), id, base: { key: level }, A, B: the lists of both players } as the server sends it, X.C: the category numbers of the match (cat, gender) */
 function rated(X, C) {
-  const F = X.form; if (!F || !F.base || !C) return null; const now = X.now || Date.now(); if (F.id !== RATING_ID || !(now - Number(F.at) < RATED.maxAgeDays * 864e5)) return null;
+  /* LOCKED NOTE #355: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const F = X.form; if (!F || !F.base || !C || (C.gender !== "men" && C.gender !== "women")) return null; /* the levels are kept for men and women apart: without that there is no rating */ const now = X.now || Date.now(); if (F.id !== RATING_ID || !(now - Number(F.at) < RATED.maxAgeDays * 864e5)) return null;
   const A = openPlayer(F.A), B = openPlayer(F.B); if (!A || !B || A.n < RATED.minN || B.n < RATED.minN) return null;
   const g = X.serve && X.serve.ground, text = g ? g.g || g.main || "" : "", k = groundKind(surfaceKey(text)), sex = C.gender === "women" ? 2 : 1, base = baseKeys(sex, C.cat, k, /indoor/i.test(text)).map((q) => F.base[q]).find((v) => Number.isFinite(v)); if (base === undefined) return null;
   return rate(meet(A, B, base, k, (X.fixture && Number(X.fixture.start) > 0 ? Number(X.fixture.start) : now) / 1000, null, sex === 2));
@@ -206,7 +208,7 @@ function rated(X, C) {
 
 /* the version of the formula: any change of a setting or a rule gives another id */
 /* 1: the last ten matches; 2: 23 Dec 2026, the player ratings */
-const MARK = "2", ID = (function () { let h = 2166136261, i; const s = JSON.stringify([MARK, CFG, RATING, RATED, LEVEL]); for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return MARK + "." + (h >>> 0).toString(36); })();
+const MARK = "3", ID = (function () { let h = 2166136261, i; const s = JSON.stringify([MARK, CFG, RATING, RATED, LEVEL]); for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return MARK + "." + (h >>> 0).toString(36); })();
 /* Design: The honest win chance (tools/honest-core.mjs on the server). H: the state of its test and the trust learnt from finished games. While it is still
    being tested nothing changes and this gives null. Once it is live it gives the honest chance for the first side (over, home, player A): the main line is
    an even bet, and only the proven share of our own difference moves it. main: our chance at the main line, here: our chance at the line that is played */

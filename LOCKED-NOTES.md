@@ -1651,12 +1651,12 @@ Where: `tools/money-core.mjs`
 
 **#330 Audit issue 517: the two halves of a Cloudbet record**  
 Before: When two halves of a Cloudbet history are joined in the wrong order, the older half is thrown away.  
-Now: They are joined in the right order, whichever comes first, so the older half is kept. Basketball has no such file. Football's file is a locked input: that waits for the owner.  
+Now: They are joined in the right order, whichever comes first, so the older half is kept. Football's file is a locked input: that waits for the owner.  
 Where: `tools/lines-core.mjs`
 
 **#331 Audit issue 522: the good last looks in the recorder's report**  
 Before: A figure in the recorder's report counts a look after the start as a good last look.  
-Now: A look after the start is not counted as one. Basketball has no such report. Football's file is a locked input: that waits for the owner.  
+Now: A look after the start is not counted as one. Football's file is a locked input: that waits for the owner.  
 Where: `tools/lines-core.mjs`
 
 **#332 Audit issue 524: players for whom the source gave no answer**  
@@ -1703,3 +1703,273 @@ Where: `.github/workflows/deploy-tennis-worker.yml`
 Before: Several GitHub jobs have no time limit; one that hangs runs for up to 6 hours.  
 Now: Every job and every question to a server has a time limit.  
 Where: `.github/workflows/deploy-tennis-worker.yml`
+
+**#341 Audit issue 557: joining a Cloudbet game whose start time differs a lot**  
+Before: The rule that joins two records of one match up to 14 hours apart can never work, because it only looks 6 hours around.  
+Now: It is looked for on every day the name rule can reach, up to 14 hours away. Basketball joins within three hours only, by its own rule. Football's file is a locked input: that waits for the owner.  
+Where: `tools/lines-core.mjs`
+
+**#342 Audit issue 559: the meetings in the settings test**  
+Before: In a test of settings, "the last 5 meetings" can hold an old one in place of a recent one.  
+Now: They stand in the order of play, also when an old score came in late. Football has no such test.  
+Where: `tools/settings-core.mjs`
+
+**#343 Audit issue 572: a learnt setting that hardly a game passes**  
+Before: When a learnt smallest edge is so high that hardly any match passes it, it is never judged again and stays for ever.  
+Now: The waiting ends with the window of days, and the setting is learnt again. Basketball, ice hockey and football learn in another way, without that waiting.  
+Where: `worker/edge-learn.js`
+
+**#344 Audit issue 581: the share of games with a score in the recorder's report**  
+Before: The recorder's report says "100% of scores" while it left out the matches without lines.  
+Now: It counts every finished game, also one without lines, and the report says how many had lines. Football's file is a locked input: that waits for the owner.  
+Where: `tools/lines-core.mjs`
+
+**#345 Audit issue 582: the league average in the settings test**  
+Before: In a test of settings, very old matches can stay in the league average.  
+Now: The oldest games leave it first, by the day they were played. Football has no such test.  
+Where: `tools/settings-core.mjs`
+
+**#346 Audit issue 583: the control with mixed-up results**  
+Before: The control with mixed-up results picks its setting with the real results, so it is not a clean control.  
+Now: It chooses its setting by the mixed-up results, as the real test does by the real ones. Football has no such test.  
+Where: `tools/settings-core.mjs`
+
+**#347 Audit issue 591: the last matches in the test at real lines**  
+Before: In a check on real lines, the last meetings are cut to 20 before the right kind of tournament is chosen, so some are missed.  
+Now: As many as the rule reads are kept of every kind of match, newest played first. Only tennis has kinds of matches of different length.  
+Where: `tools/real-core.mjs`
+
+**#348 Audit issue 602: the clock that starts a missed hourly run**  
+Before: A clock run that was stopped or failed still counts as "ran this hour", so the next one is skipped.  
+Now: A run that failed, was stopped, or ran on another branch no longer counts as "this hour ran".  
+Where: `.github/workflows/clock.yml`
+
+**#349 Audit issue 736: the ratings of two players when one is not in the pool**  
+Before: When one of two players is known in the big rating list, the smaller list is not used for the other one, who then has no rating.  
+Now: When the stored matches know both players, both numbers come from there. Numbers of two sources never stand beside each other. Only tennis has ratings by player name.  
+Where: `worker/backend.js`
+
+**#350 Audit issue 743: a question to a server that never answers**  
+Before: Sending the learning rows has no time limit. If it hangs once, nothing is sent any more until the app is opened again.  
+Now: It is given up after 45 seconds, so a sync that hangs never blocks the next one. While the PIN screen stands the time does not count.  
+Where: `shared/raid.js`
+
+**#351 Audit issue 746: the lock of a saved prediction**  
+Before: When you open a saved prediction, the LOCK is chosen again and can stand on another pick than the one that was saved.  
+Now: It keeps the lock it was saved with, so the screen and the tracked picks show the same one. The others work the lock out from the same numbers each time.  
+Where: `engine/tn-app-v2.js`
+
+**#352 Audit issue 752: the Pause button of Auto Parlay**  
+Before: After you tap Pause in Auto Parlay nothing changes on the screen until the running match is done.  
+Now: It says "Pausing…" at once, until the match in work is done. In tennis it also stops before the next question to a server. Football has no Auto Parlay run.  
+Where: `index.html`
+
+**#353 Audit issue 753: old messages in Auto Parlay**  
+Before: In Auto Parlay an old error about saving keeps standing after it went well again, and a note of yesterday stands on today.  
+Now: The message of one day no longer stands under another day, and "could not save" goes away after a good save. Football has no Auto Parlay run.  
+Where: `index.html`
+
+**#354 Audit issue 821: picks that can not be saved**  
+Before: When the phone's storage is full, the red button stays off in tennis. In American football and baseball it comes on.  
+Now: The red button stays on until they are saved, also at a new match. The others had this right already.  
+Where: `index.html`
+
+**#355 Audit issue 830: a match that does not say whether it is men or women**  
+Before: In a tournament without "men" or "women" in its name (as the United Cup) a women's match is rated with the men's level.  
+Now: It has no rating then. It was counted as men. Only tennis has levels by men and women.  
+Where: `shared/tn-formula.js`
+
+**#356 Audit issue 842: the two copies of a pick in two open windows**  
+Before: With the app open twice, a pick that became NO PLAY in one window can be written back as a pick by the other.  
+Now: A pick that moved with the line, or went to NO PLAY, counts as changed, so the newer copy stays. The others had this right already.  
+Where: `index.html`
+
+**#357 Audit issue 846: the edge of a handicap that moved with the line**  
+Before: When a handicap pick moves with the line, its line and projection change but the shown edge stays the old one.  
+Now: It is counted again, as for a total. The others had this right already.  
+Where: `index.html`
+
+**#358 Audit issue 848: a pick that another phone moved**  
+Before: With two phones that picked opposite sides, a move on one phone can put the new line on the other phone but leave the old side, and then it is settled wrongly.  
+Now: Text, line and side change together. A copy that does not name its side changes nothing. Basketball and football keep the whole pick of the newest copy.  
+Where: `index.html`
+
+**#359 Audit issue 849: what may move a pick**  
+Before: A saved prediction made in the other mode (Hard/Normal), or before a league was paused, can still say that a pick stands.  
+Now: Only a saved prediction made under the rules of now: the same mode, pause and minimum edge. Basketball asks its own check for that already; football makes its predictions anew every hour.  
+Where: `index.html`
+
+**#360 Audit issue 852: a player who gave up, without a score**  
+Before: When a player gives up and the source sends no score, every bet is called void, also one that was already decided.  
+Now: The pick waits for a score instead of going void at once. A broken score is still void. Only tennis has players who give up.  
+Where: `worker/results.js`
+
+**#361 Audit issue 858: the list of results that could not be read**  
+Before: When the second source of results fails once, it is only asked again after 30 minutes, though nothing was read.  
+Now: It is read again at the next look, not half an hour later. The others had this right already.  
+Where: `index.html`
+
+**#362 Audit issue 860: the debug log with a filter on**  
+Before: In the log, "Warnings" says "no entries yet" though there are entries, only no warnings.  
+Now: It says that nothing fits the filter, not that the log is empty. The others had this right already.  
+Where: `index.html`
+
+**#363 Audit issue 861: the word beside a team or player**  
+Before: In the player list, a player with only pushes stands as "Watch", and one win and one push count as "Strong".  
+Now: Strong, Steady or Watch needs two bets that were won or lost. A push decides nothing. Football has no such table.  
+Where: `index.html`
+
+**#364 Audit issue 863: the list "Network & Tracker"**  
+Before: In the log, many tracker lines push out all lines about what was fetched.  
+Now: Both kinds of lines keep their place in it. The others keep a shorter tracker log.  
+Where: `index.html`
+
+**#365 Audit issue 864: the overall state in the health report**  
+Before: The health page can say "STABLE" in green while there are errors. The same in American football and baseball.  
+Now: Errors are named before "stable". It is green only without errors. Football has no such report.  
+Where: `index.html`
+
+**#366 Audit issue 865: "Stored = memory: NO"**  
+Before: The health page says "not checked yet" where it did check and found picks missing in the storage.  
+Now: It says how many picks are missing or old, not "not checked yet". The others had this right already.  
+Where: `index.html`
+
+**#367 Audit issue 868: a pick that you set to VOID by hand**  
+Before: When you set a pick to VOID by hand, the old score stays in the row.  
+Now: The old score and the times of the old result go away with it. The others had this right already.  
+Where: `index.html`
+
+**#368 Audit issue 875: match tiebreaks in a category with few matches**  
+Before: The share of match tiebreaks of a tournament type with few matches is taken as it is, while its other numbers are drawn to the average. A type with 2 matches could count as "always".  
+Now: Their share leans on the other categories, as the other numbers do, and it is a share of the third sets. The formula has a new number because of this, so its test starts anew. Only tennis has match tiebreaks.  
+Where: `shared/tn-formula.js`
+
+**#369 Audit issue 876: the numbers of teams and players after one failed try**  
+Before: After the rating file failed to load once, predictions in the next minute do not wait for it and use the simpler numbers.  
+Now: They are asked for again five seconds later, eight seconds at most in all. After three failures in a row the longer pause counts again. Football predicts on the server.  
+Where: `engine/tn-app-v2.js`
+
+**#370 Audit issue 966: a phone that goes dark or light while the page is open**  
+Before: When the phone changes from dark to light while the app is open, the app stays dark, or half dark.  
+Now: The whole page follows at once. American football, baseball and football had this right already.  
+Where: `index.html`
+
+**#371 Audit issue 970: the copy buttons**  
+Before: "Copy Inputs" and "Copy tracker data" do not say that it worked.  
+Now: They show for a moment whether the copy worked. The others had this right already.  
+Where: `index.html`
+
+**#372 Audit issue 981: a line that SportyBet refuses while booking**  
+Before: When SportyBet refuses a line, only 3 other lines are tried, and then it says "does not take this selection", though a further line could be open.  
+Now: Every other line that is open is tried, as far as twenty questions reach. "Refused" is said only when all were refused.  
+Where: `shared/slip-book.js`
+
+**#373 Audit issue 985: void picks in the tables of wins**  
+Before: In the win tables of the Learning page, VOID picks still count among the pushes.  
+Now: They count nowhere. The others had this right already.  
+Where: `engine/tn-app-v2.js`
+
+**#374 Audit issue 988: the boxes in the list of leagues**  
+Before: The tick boxes in the league list are 12 pixels, not 20 as meant. The same in all five engines (measured).  
+Now: They are 20 pixels, big enough to tap. Football has another list.  
+Where: `index.html`
+
+**#375 Audit issue 994: a walkover or a match without a winner**  
+Before: A match that was already settled early and then ends by walkover or forfeit is treated as a normal end, so a win can turn into a loss.  
+Now: It counts as a stoppage: a bet that was decided before stands, the others are void. Only tennis has walkovers.  
+Where: `index.html`
+
+**#376 Audit issue 995: how far a pick may go after a new prediction**  
+Before: A pick that moves to a new line in Hard can keep the old limit for how far the line may go, when the new answer has none.  
+Now: When the new one has no such limit, the old one goes away. Basketball and football take the whole new answer.  
+Where: `index.html`
+
+**#377 Audit issue 1004: a match that the server calls void after the bet was decided**  
+Before: A pick that was settled early stays "waiting for the end" when the server says the match is void.  
+Now: The decided bet stands and nothing waits any longer. Baseball gives the totals of a stopped game back, by its own rule; the others settle in another way.  
+Where: `index.html`
+
+**#378 Audit issue 1005: more than a hundred picks that wait to be sent**  
+Before: With more than 100 picks to send (after a backup), only 100 go, and it still says all is saved. The rest follow later.  
+Now: They go in one after the other, at once. The others had this right already.  
+Where: `index.html`
+
+**#379 Audit issue 1006: a match that is interrupted**  
+Before: A live match that is interrupted keeps the word LIVE until the score changes.  
+Now: The word at the top changes at once, also when the score did not. The others had this right already.  
+Where: `index.html`
+
+**#380 Audit issue 1008: a player name that you change**  
+Before: When you change a player's name, the old predictions and numbers stay on the screen under the new name.  
+Now: The predictions and numbers of the old match go away. American football and baseball had this right already; basketball and ice hockey choose from a list.  
+Where: `index.html`
+
+**#381 Audit issue 1010: the bookmaker's line typed back by hand**  
+Before: Type a line and then put the bookmaker's line back: it still counts as typed by hand.  
+Now: It is the bookmaker's line again. An empty box has no source. The others compare the number itself.  
+Where: `engine/tn-app-v2.js`
+
+**#382 Audit issue 1018: a match in Auto Parlay whose line moved since**  
+Before: A match that Auto Parlay predicted itself is not refreshed when the line moves, until you tap Predict.  
+Now: It says "The line moved, tap Predict". Nothing is predicted again by itself: that is the owner's rule. Basketball looks at the lines when it books. Football has no Auto Parlay run.  
+Where: `index.html`
+
+**#383 Audit issue 1019: the box "Parlay legs" while Auto Parlay runs**  
+Before: While Auto Parlay runs, the box "Parlay legs" is filled again under your fingers.  
+Now: It is left alone while you type in it. The others had this right already.  
+Where: `index.html`
+
+**#384 Audit issue 1020: a result typed in on a phone that has an older line**  
+Before: A result you type on one phone is lost when that pick was moved on another phone, and your phone says it is saved.  
+Now: It reaches the stored pick: the score that was typed decides it on the line it has now. Basketball and ice hockey keep what was done last by hand already.  
+Where: `worker/backend.js`
+
+**#385 Audit issue 1021: a failed answer of the statistics source**  
+Before: The browser may keep a failed answer of the statistics source for up to 10 minutes.  
+Now: The browser never keeps it, and a good one only for the time that is left. The others keep these answers on the server only.  
+Where: `worker/backend.js`
+
+**#386 Audit issue 1026: a hidden lean and a real pick on the same bet**  
+Before: When a hidden "lean" pick and a real pick are the same bet, the server can send the hidden one to your other phone.  
+Now: The real pick goes to your other phone. The others keep no leans among the picks.  
+Where: `worker/backend.js`
+
+**#387 Audit issue 1027: a pick that stands twice on the server**  
+Before: A pick that exists twice on the server can stay old on your other phone until the daily full load.  
+Now: What changed since the last look reaches your other phone at once. The others hand out the whole month or keep one row for one bet.  
+Where: `worker/backend.js`
+
+**#388 Audit issue 1047: the needed chance in the "why" box**  
+Before: The "why" box can show a required chance that is lower than the real one, when the honest chance is live.  
+Now: With the honest chance live it is the higher of the two. The others show the needed edge, not a chance.  
+Where: `engine/tn-app-v2.js`
+
+**#389 Audit issue 1049: more than fifteen matches that wait for a result**  
+Before: The phone always checks the same first 15 matches for a result; the ones after that wait.  
+Now: The one that waited longest is asked first, so every match has its turn. The others ask for a whole day of games at once.  
+Where: `engine/tn-app-v2.js`
+
+**#390 Audit issue 1057: the pick with the lock when a grade is hidden**  
+Before: When the lock pick is hidden by your minimum grade, the table shows a lock, but the match is missing in the parlay.  
+Now: The pick that shows the lock in the table is the one that goes into the parlay. The others had this right already.  
+Where: `index.html`
+
+**#391 Audit issue 1059: games that could not be loaded in Auto Parlay**  
+Before: When the lines can not be loaded, Auto Parlay says "no ready matches" instead of the real reason.  
+Now: It says so. It said "no ready matches". Basketball fills from its own file and says so already. Football has no Auto Parlay run.  
+Where: `index.html`
+
+**#392 Audit issue 1061: clearing the codes while a booking runs**  
+Before: If you tap Clear while a booking is running, the code comes back.  
+Now: It asks you to wait until the booking is done, so a code never comes back. Football keeps no list of codes on the phone.  
+Where: `index.html`
+
+**#393 Audit issue 1081: Clear and Forget while a booking runs**  
+Before: After Clear or Forget, a second booking can start while the first is still running.  
+Now: The booking keeps its place, so a second one can not start beside it. The others had this right already.  
+Where: `index.html`
+
+**#394 Audit issue 1084: messages after the server lost your phone**  
+Before: If the server lost your phone for messages, the app does not notice for up to 12 hours, and you get no message.  
+Now: The app asks the server at every start, and a failed test signs the phone up again.  
+Where: `index.html`

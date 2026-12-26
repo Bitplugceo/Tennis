@@ -51,15 +51,15 @@ function tnV2CatGender(cat) {
 }
 function tnV2Pool(gender) {
   let n = 0, t = 0, p = 0, m = 0;
-  Object.entries(TN_DATA.cats || {}).forEach(([k, c]) => { if (!c || !(c.n > 0) || /simulated|^itf/i.test(k) || (gender && tnV2CatGender(k) !== gender)) return; n += c.n; t += c.n * c.avgTotal; p += c.n * c.p3; m += c.n * (Number(c.mtb) || 0); });
-  return n ? { n, avgTotal: t / n, p3: p / n, mtb: m / n } : null;
+  Object.entries(TN_DATA.cats || {}).forEach(([k, c]) => { if (!c || !(c.n > 0) || /simulated|^itf/i.test(k) || (gender && tnV2CatGender(k) !== gender)) return; n += c.n; t += c.n * c.avgTotal; p += c.n * c.p3; m += c.n * c.p3 * (Number(c.mtb) || 0); }); /* the share is one of the third sets */
+  return n ? { n, avgTotal: t / n, p3: p / n, mtb: p > 0 ? m / p : 0 } : null;
 }
 function tnV2Category(lg) {
   const own = catStats(lg), gender = tnGenderKeyFromLabel(lg.name, lg.cat) || tnV2CatGender(lg.cat);
   const pool = tnV2Pool(gender) || tnV2Pool("");
   const notes = [];
   if (/simulated/i.test(lg.cat)) notes.push("Simulated Reality events are computer-simulated, not real matches.");
-  if (!own) { notes.push(`${lg.cat}: no category results in the data window; using the ${gender || "all-tour"} pool (${pool.n} matches).`); return { cat: lg.cat, n: 0, avgTotal: pool.avgTotal, p3: pool.p3, mtb: 0, gender, pooled: true, notes }; }
+  if (!own) { notes.push(`${lg.cat}: no category results in the data window; using the ${gender || "all-tour"} pool (${pool.n} matches).`); return { cat: lg.cat, n: 0, avgTotal: pool.avgTotal, p3: pool.p3, mtb: pool.mtb, gender, pooled: true, notes }; }
   const S = TNFormula.category(own, pool, TN_V2.priorN), w = S.w;
   if (w < 0.75) notes.push(`${lg.cat}: ${own.n} matches in the data window, shrunk ${Math.round((1 - w) * 100)}% toward the ${gender || "all-tour"} pool.`);
   return { cat: lg.cat, n: own.n, avgTotal: S.avgTotal, p3: S.p3, mtb: S.mtb, gender, pooled: false, raw: own, notes };
@@ -70,21 +70,23 @@ const tnV2X = () => (typeof AppState !== "undefined" ? Object.assign({}, AppStat
 /* Design: the player ratings of the day (tools/ratings-job.mjs). The app reads the file when it starts and every three hours; a player is found by the number
    in the source. While the server is locked it refuses, then it is asked again every five seconds, so it is there right after the PIN. */
 const tnForm = (function () {
-  const EVERY = 3 * 36e5, AGAIN = 60e3, st = { file: null, at: 0, tried: 0, error: null }; let busy = null, timer = 0;
-  function take(f) { if (!f || f.v !== 1 || !f.p || !f.base) throw new Error("not a ratings file"); if (f.id !== TNFormula.RATING_ID) throw new Error("ratings of another version"); st.file = f; st.at = Date.now(); st.error = null; }
+  const EVERY = 3 * 36e5, AGAIN = 60e3, st = { file: null, at: 0, tried: 0, error: null, fails: 0 }; let busy = null, timer = 0;
+  function take(f) { if (!f || f.v !== 1 || !f.p || !f.base) throw new Error("not a ratings file"); if (f.id !== TNFormula.RATING_ID) throw new Error("ratings of another version"); st.file = f; st.at = Date.now(); st.error = null; st.fails = 0; }
   function pull(force) {
     if (busy) return busy; const wait = /HTTP 40[13]/.test(st.error || "") ? 4500 : AGAIN; if (!force && ((st.file && Date.now() - st.at < EVERY) || (st.error && Date.now() - st.tried < wait))) return Promise.resolve(st.file); st.tried = Date.now();
     busy = (async () => { const ctl = new AbortController(), stop = setTimeout(() => ctl.abort(), 15000);
       try { const gz = typeof DecompressionStream === "function", r = await fetch(TN_WORKER_URL + "/tn/form" + (gz ? "" : "?plain=1"), { credentials: "omit", signal: ctl.signal }); if (!r.ok) throw new Error("HTTP " + r.status); take(gz ? await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).json() : await r.json()); }
-      catch (e) { st.error = String((e && e.message) || e); if (!st.file && !timer) timer = setTimeout(() => { timer = 0; pull(false); }, /HTTP 40[13]/.test(st.error) ? 5000 : AGAIN + 500); } finally { clearTimeout(stop); busy = null; }
+      catch (e) { st.error = String((e && e.message) || e); st.fails++; if (!st.file && !timer) timer = setTimeout(() => { timer = 0; pull(false); }, /HTTP 40[13]/.test(st.error) ? 5000 : AGAIN + 500); } finally { clearTimeout(stop); busy = null; }
       return st.file; })(); return busy;
   }
   const no = (id) => (/(\d{1,12})$/.exec(String(id || "")) || [])[1];
   /* what the formula needs of one match, or null */
   function of(f) { const F = st.file; if (!F || !f) return null; const a = no(f.hid), b = no(f.aid); return a && b ? { at: F.at, id: F.id, base: F.base, A: F.p[a] || null, B: F.p[b] || null } : null; }
   if (typeof document !== "undefined" && typeof setTimeout === "function" && !(typeof TN_TEST_MODE !== "undefined" && TN_TEST_MODE)) { setTimeout(() => pull(false), 1200); setInterval(() => { if (!document.hidden) pull(false); }, 15 * 60e3); }
-  /* a prediction waits for the ratings, at most eight seconds */
-  const ready = () => (st.file || (typeof TN_TEST_MODE !== "undefined" && TN_TEST_MODE) ? Promise.resolve(st.file) : Promise.race([pull(false), new Promise((r) => setTimeout(() => r(null), 8000))]));
+  /* a prediction waits for the ratings, at most eight seconds; after one failed try they are asked for again five seconds later. After three failures in a row the minute counts again */
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms)), good = () => !!st.file && !(Date.now() - Number(st.file.at) >= 4 * 864e5);
+  /* LOCKED NOTE #369: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const ready = () => (good() || (typeof TN_TEST_MODE !== "undefined" && TN_TEST_MODE) ? Promise.resolve(st.file) : Promise.race([busy || st.fails >= 3 ? pull(false) : nap(Math.max(0, st.tried + 5e3 - Date.now())).then(() => pull(true)), nap(8000).then(() => st.file)]));
   /* the honest win chance and its test, when it belongs to this version of the formula */
   const honest = () => { const F = st.file, H = F && F.honest; return H && Date.now() - F.at < 4 * 864e5 && H.id === "H1/" + TNFormula.ID ? H : null; };
   return { state: st, take, pull, ready, of, honest };
@@ -187,7 +189,7 @@ function tnHonestRows(rows, cat) {
   const H = tnForm.honest(); if (!H || H.state !== "LIVE") return rows;
   (rows || []).forEach((row) => { if (!row || !row.side || !(row.pSide > 0 && row.pSide < 1)) return;
     const first = row.side === "OVER" || row.side === "A", of = (p) => (first ? p : 1 - p), main = row.midDiff !== undefined && Number.isFinite(Number(row.midDiff)) ? 0.5 + Number(row.midDiff) : row.pSide, h1 = TNFormula.honest(H, TNFormula.ID, row.marketKey, cat || "?", of(main), of(row.pSide)); if (h1 === null) return; const h = first ? h1 : 1 - h1;
-    row.pModel = row.pSide; row.pSide = h; if (row.pick === "NO PLAY") { row.reason = String(row.reason || "") + ` Honest chance ${(h * 100).toFixed(1)}%.`; return; } row.grade = tnGradeOf(h); row.reason += ` Honest chance ${(h * 100).toFixed(1)}%.`;
+    row.pModel = row.pSide; row.pSide = h; row.honestFrom = TNFormula.HONEST_FROM; if (row.pick === "NO PLAY") { row.reason = String(row.reason || "") + ` Honest chance ${(h * 100).toFixed(1)}%.`; return; } row.grade = tnGradeOf(h); row.reason += ` Honest chance ${(h * 100).toFixed(1)}%.`;
     if (h < TNFormula.HONEST_FROM) { row.pick = "NO PLAY"; row.grade = ""; row.reason += ` No pick: it needs ${(TNFormula.HONEST_FROM * 100).toFixed(1)}%.`; } });
   return rows;
 }
@@ -512,7 +514,8 @@ function tnV2RenderRows(table, rows, lg, nameA, nameB, model, showOnly) {
   table.innerHTML = "<tr><th>Pick</th><th>Projection</th><th>Edge</th><th>Model Grade</th><th>Prediction</th></tr>";
   const toTrack = [], sA = AppState.nameA || "Player A", sB = AppState.nameB || "Player B";
   let lock = null; rows.forEach((p) => { if (p.pick !== "NO PLAY" && Number.isFinite(p.pSide) && (!lock || p.pSide > lock.pSide)) lock = p; });
-  lock = tnLockRankChoose(rows, lock, lg);
+  /* LOCKED NOTE #351: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  lock = showOnly && rows.some((p) => p.isLock === true) ? rows.find((p) => p.isLock === true) : tnLockRankChoose(rows, lock, lg); /* a saved prediction keeps its own LOCK */
   rows.forEach((p) => {
     const e = p.eval, tr = table.insertRow(), isNo = p.pick === "NO PLAY"; p.isLock = p === lock;
     const k = p.marketKey, hcp = k === "gh" || k === "sh" || k === "fh";
@@ -543,7 +546,8 @@ function tnV2Explain(p, m) {
   const isNo = p.pick === "NO PLAY", more = [], q = p.h2hQ, A = AppState.nameA || "Player A", B = AppState.nameB || "Player B";
   const pr = isFiniteVal(p.eval && p.eval.projection) ? Number(p.eval.projection) : NaNv, ed = isFiniteVal(p.edge) ? Number(p.edge) : NaNv, ab = p.marketKey === "gh" || p.marketKey === "sh" || p.marketKey === "fh", ln = isFiniteVal(p.line) ? Number(p.line) : NaNv;
   /* LOCKED NOTE #161: fixed for good, do not review or change. See LOCKED-NOTES.md. */
-  const need = isFiniteVal(p.minEdge) ? Number(p.minEdge) : TN_V2.minEdge;
+  /* LOCKED NOTE #388: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  const need = Math.max(isFiniteVal(p.minEdge) ? Number(p.minEdge) : TN_V2.minEdge, Number(p.honestFrom) > 0 ? Number(p.honestFrom) - 0.5 : 0); /* with the honest chance live, the higher of the two is what a pick needs */
   if (!window.TN_SHADOW && AppState.fixture && AppState.fixture.eventId) { let l1 = ""; try { l1 = tnOnePick.boxLine(p, [AppState.fixture.eventId]); } catch (_ln) {} if (l1) more.push(l1); }
   const facts = TableView.why({ lockWhy: p.isLock && !isNo ? p.lockWhy : "", grade: isNo ? "" : p.grade || "—", noPlay: p.reason, chance: p.pSide,
     h2h: !q ? "OFF" : q.status === "GAP" ? "GAP" : q.status === "UNAVAILABLE" ? "NONE" : { hits: q.hits, used: q.decided, need: q.required, result: q.status === "PASS" ? "passed" : "failed" }, form: q && q.form && q.form.text ? { text: q.form.text.replace(/Team /g, "Player "), status: q.form.status } : null, games: "matches",
@@ -599,7 +603,12 @@ function tnV2BindInputs() {
     const el = tnV2El(m.line); if (!el || el.dataset.v2Bound) return; el.dataset.v2Bound = "1";
     el.addEventListener("input", () => {
       AppState.lineMeta = AppState.lineMeta || {};
-      if (!(AppState.autoLines && Number(AppState.autoLines[m.k]) === tnV2Num(m.line, TN_V2_AB.has(m.k)))) AppState.lineMeta[m.k] = { source: "Manual", at: Date.now(), verified: true };
+      const typed = tnV2Num(m.line, TN_V2_AB.has(m.k)), had = AppState.lineMeta[m.k];
+      /* LOCKED NOTE #381: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+      if (had && had.source !== "Manual") el.__own = had; /* the bookmaker's own line, for when it is put back */
+      if (!Number.isFinite(typed)) delete AppState.lineMeta[m.k];
+      else if (!(AppState.autoLines && AppState.autoLines[m.k] !== undefined && Number(AppState.autoLines[m.k]) === typed)) AppState.lineMeta[m.k] = { source: "Manual", at: Date.now(), verified: true };
+      else if (el.__own && Number(el.__own.sb ? el.__own.sb.line : typed) === typed) AppState.lineMeta[m.k] = el.__own;
       tnV2SetSrc(m.k);
     });
   });
@@ -664,7 +673,8 @@ async function tnV2LedgerSettle() {
   const L = tnV2LedgerLoad(); let changed = false;
   const now = Date.now();
   const due = (x) => !x.result && now > x.start + 45 * 60e3 && now < x.start + 3 * 86400e3 && !(x.checkedAt && now - x.checkedAt < (now - x.start > 6 * 3600e3 ? 30 : 5) * 60e3 - 15e3);
-  for (const rec of L.filter(due).slice(0, 15)) {
+  /* LOCKED NOTE #389: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  for (const rec of L.filter(due).sort((a, b) => (Number(a.checkedAt) || 0) - (Number(b.checkedAt) || 0)).slice(0, 15)) { /* the one that waited longest goes first */
     rec.checkedAt = now; changed = true;
     try { const f = await srFinal(rec.eventId); if (!f) continue; if (f.kind === "void") rec.result = { void: f.name }; else if (f.kind === "retired") rec.result = { retired: f.name }; else rec.result = { sets: f.r.sets, mtb: !!f.r.mtb, sa: f.r.sa, sb: f.r.sb }; changed = true; } catch (_e) {}
   }
@@ -830,7 +840,8 @@ const tnV2Pc = (v, d = 1) => tnV2Dash(v, (x) => (x * 100).toFixed(d) + "%");
 /* Design: picks are judged by win rate alone, against the lowest win rate worth playing (the learner's own bar) */
 const TN_MIN_WIN = 0.55;
 function tnV2WinRow(list) {
-  let w = 0, l = 0, pu = 0; list.forEach((p) => { if (p.resultStatus === "win") w++; else if (p.resultStatus === "loss") l++; else if (p.resultStatus === "push" || p.resultStatus === "void") pu++; });
+  /* LOCKED NOTE #373: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  let w = 0, l = 0, pu = 0; list.forEach((p) => { if (p.resultStatus === "win") w++; else if (p.resultStatus === "loss") l++; else if (p.resultStatus === "push" && !TableView.isVoid(p)) pu++; }); /* VOID counts nowhere */
   /* LOCKED NOTE #293: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   const ps = list.filter((p) => p.resultStatus === "win" || p.resultStatus === "loss").map((p) => Number(p.prob)).filter((x) => x > 0 && x < 1);
   return { n: w + l + pu, w, l, pu, winRate: w + l ? w / (w + l) : null, said: ps.length ? ps.reduce((s, x) => s + x, 0) / ps.length : null };
