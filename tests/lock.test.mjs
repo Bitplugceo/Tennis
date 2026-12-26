@@ -71,10 +71,10 @@ mem.delete("lock-key");
 clock += 3600e3 * 2; mem.clear();
 const L2 = createEngineLock({ pinVars: ["TN_ENGINE_PIN"], salt: "tn", keyVar: "TN_LOCK_KEY", bucket: () => bucket });
 for (let i = 0; i < 5; i++) r = await unlock(L2, env, wrong(i));
-ok("without the counter binding wrong PINs are still counted in R2", r.status === 403 && r.body.triesLeft === 0 && r2mem.size === 1);
+ok("without the counter binding wrong PINs are still counted in R2", r.status === 403 && r.body.triesLeft === 0 && r2mem.size === 2 && r2mem.has("lock/v1/fails/all")) /* this caller, and all callers together */;
 r = await unlock(L2, env, wrong(9)); ok("without the counter binding the R2 back-off still applies", r.status === 429);
 clock += 3600e3 + 1000; r = await unlock(L2, env, PIN);
-ok("without the counter binding the right PIN still unlocks and clears R2", r.status === 200 && r2mem.size === 0);
+ok("without the counter binding the right PIN still unlocks and clears R2", r.status === 200 && [...r2mem.keys()].join() === "lock/v1/fails/all");
 /* a counter that throws falls back to R2 instead of failing the unlock */
 const L3 = createEngineLock({ pinVars: ["TN_ENGINE_PIN"], salt: "tn", keyVar: "TN_LOCK_KEY", tries: () => ({ fetch: async () => { throw new Error("down"); } }), bucket: () => bucket });
 r = await unlock(L3, env, PIN); ok("a failing counter falls back to R2 and the right PIN unlocks", r.status === 200);

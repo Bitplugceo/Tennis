@@ -5298,5 +5298,170 @@
    "const own = matchFixture([ev.body], home, away, NaN);"
   ],
   "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 487,
+  "title": "Audit issue 11: a colour name that no part of the page used",
+  "was": "A colour setting for the section arrows that never has an effect.",
+  "now": "It is gone.",
+  "file": "index.html",
+  "gone": [
+   "--section-toggle-icon"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 488,
+  "title": "Audit issue 65: leagues that begin with an accented letter",
+  "was": "A league name starting with an accented letter gets the \"#\" heading; the feed uses English names.",
+  "now": "They stand under that letter, and each letter has one place to jump to. Football has no letters in its league list.",
+  "file": "index.html",
+  "has": [
+   "c = { \"Ø\": \"O\", \"Ł\": \"L\", \"Đ\": \"D\", \"Æ\": \"A\", \"Þ\": \"T\" }[c] || c;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 489,
+  "title": "Audit issue 85: an empty style block",
+  "was": "An empty style block.",
+  "now": "It is gone. The other engines do not have it, basketball fills it.",
+  "file": "index.html",
+  "gone": [
+   "bbAutoParlaySingleTableFix"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 490,
+  "title": "Audit issue 150: the PIN lock without its counter",
+  "was": "The spare PIN check has no total limit of tries; it is only used without the main lock, which is there.",
+  "now": "All callers together have some tries too, and without a place to count nobody is let in. Basketball already counts them.",
+  "file": "worker/engine-lock.js",
+  "has": [
+   "const allKey = \"lock/v1/fails/all\""
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 491,
+  "title": "Audit issue 161: the address of a phone for messages",
+  "was": "A very long push address could not be removed.",
+  "now": "It is kept whole, or refused.",
+  "file": "worker/push.js",
+  "has": [
+   "if (String(s.endpoint).length > 4000)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 492,
+  "title": "Audit issue 184: a function that stands twice in the page",
+  "was": "If a function were written twice in the page, the tests would read the first and the page would run the last. No function is written twice today.",
+  "now": "A test says so, because the page runs the last one.",
+  "file": "tests/list-fixes.test.mjs",
+  "has": [
+   "same(\"no function of the page is written twice\", twice, []);"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 493,
+  "title": "Audit issue 227: a locked note that is broken",
+  "was": "The tool for the locked notes stops with an unclear message when a note is written wrongly. It still stops.",
+  "now": "It is told by its number, and the list is not written while one is broken.",
+  "file": "tools/locked-notes.mjs",
+  "has": [
+   "if (process.argv.includes(\"--write\") && !bad.length)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 494,
+  "title": "Audit issue 228: a locked file that is gone",
+  "was": "The check of the locked blocks stops with an unclear message when a whole file is gone. It still stops.",
+  "now": "Each of its parts is told, and the check does not crash.",
+  "file": "tools/lock-inputs.mjs",
+  "has": [
+   "if (e.code !== \"ENOENT\") throw e; return out;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 495,
+  "title": "Audit issue 230: a second end mark in the page",
+  "was": "A copied shared block with two endings would not be noticed. There is none today.",
+  "now": "The copying stops and says so. Football builds its whole page anew each time.",
+  "file": "tools/build.js",
+  "has": [
+   "out.indexOf(y, j + 1) >= 0)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 496,
+  "title": "Audit issue 264: a prediction that is prepared twice",
+  "was": "If a table were connected twice, a tap would open and close it. It is connected once.",
+  "now": "One tap still opens it.",
+  "file": "shared/table-view.js",
+  "has": [
+   "if (el.__tvToggle) return; el.__tvToggle = true;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 497,
+  "title": "Audit issue 266: scores of the parts that are no list",
+  "was": "Would break on a score that is not a list. No part of the engine sends one.",
+  "now": "They are no score; nothing crashes. Football does not have this file.",
+  "file": "shared/decided.js",
+  "has": [
+   "list = function (x) { return Array.isArray(x) ? x.map(num) : []; }"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 498,
+  "title": "Audit issue 267: two SportyBet pages of the same moment",
+  "was": "Two pages read at the very same moment would overwrite each other. The timer reads one page at a time.",
+  "now": "Each has its own file. Basketball saves its games as one pack.",
+  "file": "worker/lines.js",
+  "has": [
+   "(page > 1 ? \"-p\" + page : \"\")"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 499,
+  "title": "Audit issue 272: a message without content",
+  "was": "An empty notification would show nothing. The engine never sends one.",
+  "now": "It is shown with the name of the engine.",
+  "file": "sw-app.js",
+  "has": [
+   "if (!d || typeof d !== \"object\") d = { body:"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 500,
+  "title": "Audit issue 273: which games the 60% rule counts",
+  "was": "The rule skips a broken game and takes the 11th. The page gives it exactly ten games, so an 11th never comes in.",
+  "now": "The newest ten that have this number. That was checked and stays: cutting the list first would leave fewer games to judge by. Football has no such rule.",
+  "file": "shared/one-rule.js",
+  "has": [
+   ".map(num).filter(isFinite).slice(0, max), hits = 0"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 501,
+  "title": "Audit issue 276: two runs of the recorder at the same moment",
+  "was": "Two timer rounds at the same time would ask Cloudbet twice. A round takes seconds and the next comes minutes later.",
+  "now": "The second leaves the read to the first. Basketball has one recorder that no other run can start.",
+  "file": "worker/lines.js",
+  "has": [
+   "why: \"another_run\" }"
+  ],
+  "test": "tests/list-fixes.test.mjs"
  }
 ]

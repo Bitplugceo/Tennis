@@ -25,8 +25,10 @@ async function cloudbet(env, path) {
 }
 
 /* SportyBet's page that the timer has just read, as { text, page, at } */
-const piece = (bucket, src, at, head, text) => bucket.put(PREFIX + "raw/" + src + "-" + at + ".json", '{"v":1,"src":"' + src + '","at":' + at + "," + head + ',"raw":' + text + "}", JSON_TYPE);
-export async function linesPage(bucket, page) { if (!bucket || !page || !page.text) return false; await piece(bucket, "sb", Number(page.at) || Date.now(), '"page":' + (Number(page.page) || 1), page.text); return true; }
+/* the moment stays the last thing in the name; a later page has its number in front of it, so two pages of one moment do not write over each other */
+/* LOCKED NOTE #498: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+const piece = (bucket, src, at, head, text, page = 1) => bucket.put(PREFIX + "raw/" + src + (page > 1 ? "-p" + page : "") + "-" + at + ".json", '{"v":1,"src":"' + src + '","at":' + at + "," + head + ',"raw":' + text + "}", JSON_TYPE);
+export async function linesPage(bucket, page) { if (!bucket || !page || !page.text) return false; await piece(bucket, "sb", Number(page.at) || Date.now(), '"page":' + (Number(page.page) || 1), page.text, Number(page.page) || 1); return true; }
 
 /* One timer run: at most one read of Cloudbet. Its errors stay here. */
 export async function linesTick(env, bucket, now = Date.now(), ask = cloudbet) {
@@ -34,7 +36,7 @@ export async function linesTick(env, bucket, now = Date.now(), ask = cloudbet) {
   const key = PREFIX + "state.json";
   /* LOCKED NOTE #261: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   /* its own notes could not be read once: nothing is asked or written this time */
-  let st = {}, text0 = null; try { const o = await bucket.get(key); text0 = o ? await o.text() : ""; } catch (_e) { return { ok: false, task: null, why: "notes_not_read" }; }
+  let st = {}, text0 = null, tag = null; try { const o = await bucket.get(key); tag = (o && o.etag) || null; text0 = o ? await o.text() : ""; } catch (_e) { return { ok: false, task: null, why: "notes_not_read" }; }
   try { st = JSON.parse(text0 || "{}"); } catch (_e) { st = {}; } if (!st || typeof st !== "object" || Array.isArray(st)) st = {}; if (!st.last || typeof st.last !== "object") st.last = {};
   const last = {}; for (const k of Object.keys(READS)) last[k] = Number(st.last && st.last[k]) || 0;
   const task = linesNext(last, now); if (!task) return { ok: true, task: null, why: "not_due" };
@@ -42,7 +44,10 @@ export async function linesTick(env, bucket, now = Date.now(), ask = cloudbet) {
   /* LOCKED NOTE #450: fixed for good, do not review or change. See LOCKED-NOTES.md. */
   if (s.day !== today) Object.assign(s, { before: s.day ? [s.day, s.tries, s.oks] : undefined, day: today, tries: 0, oks: 0, err: undefined, errAt: undefined /* a fault of yesterday is none of today */ });
   /* written before the work: a run that is cut off shows as a try without a success, and is not repeated at once */
-  last[task] = now; st.last = last; s.tries = (Number(s.tries) || 0) + 1; s.oks = Number(s.oks) || 0; await bucket.put(key, JSON.stringify(st), JSON_TYPE);
+  last[task] = now; st.last = last; s.tries = (Number(s.tries) || 0) + 1; s.oks = Number(s.oks) || 0;
+  /* a second run at the same moment finds the notes changed and leaves this read to the first */
+  /* LOCKED NOTE #501: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+  if (await bucket.put(key, JSON.stringify(st), tag ? Object.assign({ onlyIf: { etagMatches: tag } }, JSON_TYPE) : JSON_TYPE) === null) return { ok: true, task: null, why: "another_run" };
   let n = null, why = null;
   try {
     const r = await ask(env, linesPath(task, now)), text = String((r && r.text) || "");

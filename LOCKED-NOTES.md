@@ -2433,3 +2433,78 @@ Where: `tools/engine-lock.client.js`
 Before: When Cloudbet's list and its match page have the players in a different order, the handicap gets the wrong sign.  
 Now: The page of the match itself says it, not the list. Only tennis has a separate address for one match.  
 Where: `worker/tennis-worker.js`
+
+**#487 Audit issue 11: a colour name that no part of the page used**  
+Before: A colour setting for the section arrows that never has an effect.  
+Now: It is gone.  
+Where: `index.html`
+
+**#488 Audit issue 65: leagues that begin with an accented letter**  
+Before: A league name starting with an accented letter gets the "#" heading; the feed uses English names.  
+Now: They stand under that letter, and each letter has one place to jump to. Football has no letters in its league list.  
+Where: `index.html`
+
+**#489 Audit issue 85: an empty style block**  
+Before: An empty style block.  
+Now: It is gone. The other engines do not have it, basketball fills it.  
+Where: `index.html`
+
+**#490 Audit issue 150: the PIN lock without its counter**  
+Before: The spare PIN check has no total limit of tries; it is only used without the main lock, which is there.  
+Now: All callers together have some tries too, and without a place to count nobody is let in. Basketball already counts them.  
+Where: `worker/engine-lock.js`
+
+**#491 Audit issue 161: the address of a phone for messages**  
+Before: A very long push address could not be removed.  
+Now: It is kept whole, or refused.  
+Where: `worker/push.js`
+
+**#492 Audit issue 184: a function that stands twice in the page**  
+Before: If a function were written twice in the page, the tests would read the first and the page would run the last. No function is written twice today.  
+Now: A test says so, because the page runs the last one.  
+Where: `tests/list-fixes.test.mjs`
+
+**#493 Audit issue 227: a locked note that is broken**  
+Before: The tool for the locked notes stops with an unclear message when a note is written wrongly. It still stops.  
+Now: It is told by its number, and the list is not written while one is broken.  
+Where: `tools/locked-notes.mjs`
+
+**#494 Audit issue 228: a locked file that is gone**  
+Before: The check of the locked blocks stops with an unclear message when a whole file is gone. It still stops.  
+Now: Each of its parts is told, and the check does not crash.  
+Where: `tools/lock-inputs.mjs`
+
+**#495 Audit issue 230: a second end mark in the page**  
+Before: A copied shared block with two endings would not be noticed. There is none today.  
+Now: The copying stops and says so. Football builds its whole page anew each time.  
+Where: `tools/build.js`
+
+**#496 Audit issue 264: a prediction that is prepared twice**  
+Before: If a table were connected twice, a tap would open and close it. It is connected once.  
+Now: One tap still opens it.  
+Where: `shared/table-view.js`
+
+**#497 Audit issue 266: scores of the parts that are no list**  
+Before: Would break on a score that is not a list. No part of the engine sends one.  
+Now: They are no score; nothing crashes. Football does not have this file.  
+Where: `shared/decided.js`
+
+**#498 Audit issue 267: two SportyBet pages of the same moment**  
+Before: Two pages read at the very same moment would overwrite each other. The timer reads one page at a time.  
+Now: Each has its own file. Basketball saves its games as one pack.  
+Where: `worker/lines.js`
+
+**#499 Audit issue 272: a message without content**  
+Before: An empty notification would show nothing. The engine never sends one.  
+Now: It is shown with the name of the engine.  
+Where: `sw-app.js`
+
+**#500 Audit issue 273: which games the 60% rule counts**  
+Before: The rule skips a broken game and takes the 11th. The page gives it exactly ten games, so an 11th never comes in.  
+Now: The newest ten that have this number. That was checked and stays: cutting the list first would leave fewer games to judge by. Football has no such rule.  
+Where: `shared/one-rule.js`
+
+**#501 Audit issue 276: two runs of the recorder at the same moment**  
+Before: Two timer rounds at the same time would ask Cloudbet twice. A round takes seconds and the next comes minutes later.  
+Now: The second leaves the read to the first. Basketball has one recorder that no other run can start.  
+Where: `worker/lines.js`

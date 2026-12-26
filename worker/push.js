@@ -122,9 +122,10 @@ async function pushRoute(request, url, env, cfg) {
   if (op === "subscribe") {
     const s = body && body.sub; let host = "";
     try { const u = new URL(String(s && s.endpoint || "")); host = u.protocol === "https:" ? u.hostname : ""; } catch (_e) { host = ""; }
-    if (!PUSH_HOSTS.test(host)) return out({ ok: false, error: "endpoint_not_a_push_service" }, 400);
+    /* LOCKED NOTE #491: fixed for good, do not review or change. See LOCKED-NOTES.md. */
+    if (!PUSH_HOSTS.test(host)) return out({ ok: false, error: "endpoint_not_a_push_service" }, 400); if (String(s.endpoint).length > 4000) return out({ ok: false, error: "endpoint_too_long" }, 400); /* a cut address could never be reached and never be taken off */
     const keys = s.keys || {}; try { if (pushUnb64u(keys.p256dh).length !== 65 || pushUnb64u(keys.auth).length !== 16) throw 0; } catch (_e) { return out({ ok: false, error: "bad_keys" }, 400); }
-    const rec = { endpoint: String(s.endpoint).slice(0, 1000), keys: { p256dh: String(keys.p256dh), auth: String(keys.auth) }, at: Date.now(), off: body.settled === false };
+    const rec = { endpoint: String(s.endpoint), keys: { p256dh: String(keys.p256dh), auth: String(keys.auth) }, at: Date.now(), off: body.settled === false };
     await pushVapid(env, st); st = await pushChange(env, (x) => { x.subs = [rec].concat((x.subs || []).filter((s) => s.endpoint !== rec.endpoint)).slice(0, PUSH_MAX_SUBS); });
     return out({ ok: true, subs: st.subs.length });
   }
