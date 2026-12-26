@@ -9,10 +9,15 @@ on:
         description: "fill (read the past matches), replay (play them again), shuffle (the same with shuffled results: then nothing may win), fit (the numbers of the ratings, only reads), look (where the ratings are too bold, only reads), rate (the ratings of the day, for the app), own (the saved predictions at the real lines), real (every match with recorded lines, worked out again at them), settings (every setting of a formula, for each market and league, only reads), seen (what the line recorder has waiting, only reads), kinds (which kinds of events have lines, only reads), room (requests and storage used, only reads), body (rest, load and retirements of the players), second (random stored matches against a second source, only reads), duel (the old ratings against the new ones, only reads) or daily (fill, replay, own, real, body, rate and room)"
         required: false
         default: "daily"
+        type: choice
+        options: ["daily", "fill", "replay", "own", "real", "body", "rate", "room", "settings", "shuffle", "fit", "look", "duel", "second", "seen", "kinds"]
       mode:
         description: "dry (stores nothing) or write"
         required: false
         default: "write"
+        type: choice
+        # LOCKED NOTE #280: fixed for good, do not review or change. See LOCKED-NOTES.md.
+        options: ["dry", "write"]
       minutes:
         description: "how long to read at most"
         required: false

@@ -1383,3 +1383,178 @@ Where: `shared/slip-book.js`
 Before: A pick on a .5 line can be booked on a whole line when the bookmaker has only whole lines, and the possible "money back" is then not counted.  
 Now: It is said that the money comes back when the game lands exactly on it, and the chance of that is shown as not known rather than as nothing.  
 Where: `shared/slip-book.js`
+
+**#277 Audit issue 331: Run pressed while a game loads, and then another game and back**  
+Before: Press Run while a game loads, go to another game and back again quickly, and the run can start before the new numbers are there.  
+Now: That Run is over: press it again. It no longer starts before the new numbers are there. Ice hockey and basketball had this right already; football has no Run of this kind.  
+Where: `index.html`
+
+**#278 Audit issue 342: the last column in Results**  
+Before: In Results the column is called "Grade" but it shows WON or LOST. The same in ALL FIVE engines.  
+Now: It is called Result: it shows WON or LOST, not the grade.  
+Where: `index.html`
+
+**#279 Audit issue 347: a late job that could not be started**  
+Before: When a late job can not be started, GitHub still shows green.  
+Now: The clock run turns red.  
+Where: `.github/workflows/clock.yml`
+
+**#280 Audit issue 349: the menus of the jobs**  
+Before: A typing mistake in the backtest menu does nothing and shows green, and a mistake in "dry" stores after all.  
+Now: What to run, and dry or write, are chosen from a list, so a typing mistake can not run nothing or store by accident. Football's jobs have no such menu; its look job only reads.  
+Where: `.github/workflows/backtest.yml`
+
+**#281 Audit issue 352: a tap on a match while the engine works on another one**  
+Before: Open a match from the slip while the engine is still busy: after 20 seconds it starts anyway, so two runs work at the same time.  
+Now: It is not opened beside that one: it says to try again. Football has no such page of one match.  
+Where: `shared/match-open.js`
+
+**#282 Audit issue 357: a match tiebreak or set that was not played to its end**  
+Before: When a player gives up in the middle of a match tiebreak, that unfinished tiebreak is counted as one game for player B (21 games in place of 20).  
+Now: It is nobody's game. It was counted for player B. Only tennis has sets.  
+Where: `index.html`
+
+**#283 Audit issue 358: a saved prediction with a market whose line is gone**  
+Before: A saved prediction is shown again without the market whose line has gone, though it should be predicted anew.  
+Now: The match is predicted again. In American football and baseball every market is saved by itself; the others look at this in their own way.  
+Where: `engine/tn-app-v2.js`
+
+**#284 Audit issue 361: the warning button at the top**  
+Before: The warning button at the top stays visible after the warning is cleared.  
+Now: It goes when the warning is cleared. The others had this right already.  
+Where: `index.html`
+
+**#285 Audit issue 365: model against a coin flip**  
+Before: "Model against a coin flip" would stay empty if the game-share model were the one in use.  
+Now: The line is found for every model that can be in use. Only tennis chooses between models here.  
+Where: `engine/tn-app-v2.js`
+
+**#286 Audit issue 366: a newer prediction made on another device**  
+Before: A newer prediction made on another device never replaces the older one in this phone's learning list.  
+Now: It takes the place of the older one in the learning list, as on the server; a result stays. The others keep no such list on the phone.  
+Where: `engine/tn-app-v2.js`
+
+**#287 Audit issue 368: a match that was once dropped**  
+Before: A match that was once marked "gone" is never tried again, also when it is on the list once more.  
+Now: Predict tries it again, and the counts name the dropped ones. The others had this right already.  
+Where: `index.html`
+
+**#288 Audit issue 370: league records and minimum edges in a page that stays open**  
+Before: When the page stays open for many hours without reaching the server, old league records and minimum edges are used without end.  
+Now: Too old means not loaded, there too: six hours for the records, a day for the edges. Basketball, ice hockey and football work with settings that stay valid until newer ones come.  
+Where: `engine/tn-app-v2.js`
+
+**#289 Audit issue 371: a learning list that can not be saved**  
+Before: When the learning list can not be saved because the phone is full, nobody is told.  
+Now: It is told, once. The others keep no such list on the phone.  
+Where: `engine/tn-app-v2.js`
+
+**#290 Audit issue 373: the booking of a half line beside a suspended main line**  
+Before: When the main line is suspended and the half line is not listed, the booking loses the number it needs.  
+Now: It has the numbers of the main line. The others take the numbers from the line itself.  
+Where: `engine/tn-app-v2.js`
+
+**#291 Audit issue 374: the half line beside a good handicap**  
+Before: The half line next to a good handicap can be refused as a "data error", because it is half a game further away.  
+Now: It is no data error only because it stands half a game further away. Only tennis has this bound.  
+Where: `engine/tn-app-v2.js`
+
+**#292 Audit issue 377: the honest chance in a saved prediction**  
+Before: After the correction to the honest chance, the saved record still holds the old difference, so the two do not agree.  
+Now: The model's own chance is saved beside it, and the reason names it also for a NO PLAY. Only tennis saves both.  
+Where: `engine/tn-app-v2.js`
+
+**#293 Audit issue 379: "Model said" beside the win rate**  
+Before: "Model said" counts returned bets, the win rate does not, so the two are not about the same picks.  
+Now: Both are over the same picks: won or lost. The others show no such pair.  
+Where: `engine/tn-app-v2.js`
+
+**#294 Audit issue 382: the copy of the whole Learning page**  
+Before: "Copy entire Learning page" glues labels and numbers together ("saved123").  
+Now: Names and numbers no longer stick together. The others have no such button.  
+Where: `engine/tn-app-v2.js`
+
+**#295 Audit issue 383: the league list: search and letters**  
+Before: The league picker keeps its old place when you search, so the first hits can be out of sight.  
+Now: A search begins at the top, and the letters let go when the phone takes the finger away.  
+Where: `index.html`
+
+**#296 Audit issue 389: another day or other leagues while the ready games are filled in**  
+Before: Change the day or the leagues while the ready matches are being filled in, and the new choice is not filled until you tap again.  
+Now: The new choice is filled too, also after a mode that went there and back. Basketball and football fill in another way.  
+Where: `index.html`
+
+**#297 Audit issue 391: a market that is gone at the bookmaker**  
+Before: When a market disappears at the bookmaker, saved picks on it are not checked again.  
+Now: The saved picks are looked at again. American football and baseball had this right already; basketball and football look at each line by itself.  
+Where: `index.html`
+
+**#298 Audit issue 392: two open picks on one market**  
+Before: With two open picks on one market the oldest is taken first, and when its line is gone the match is left without a pick though the other one is still good.  
+Now: The first one whose line is still there is taken. The others keep the first pick and book it at the line of now.  
+Where: `index.html`
+
+**#299 Audit issue 397: booking codes that the phone can not save**  
+Before: When a booking code can not be saved because the phone is full, nothing is said, and the code is gone after a reload.  
+Now: It is said above them, so you can copy them. Football has no booking codes on the phone.  
+Where: `index.html`
+
+**#300 Audit issue 400: the games left out of a split code that failed**  
+Before: If the first split code fails, its left-out games are shown under the second code after a reload.  
+Now: They do not go under the next code. Football has no split.  
+Where: `index.html`
+
+**#301 Audit issue 401: a warning at booking**  
+Before: A warning at booking ("suspended at the moment") is gone after a reload.  
+Now: It stays with its code after a reload. The others leave such a game out, with its reason, and that is saved.  
+Where: `index.html`
+
+**#302 Audit issue 402: other player names at a line that has moved**  
+Before: When a line has moved, the check of the player names is skipped, so swapped players are not reported.  
+Now: They are told there too. Only tennis warns about names here.  
+Where: `index.html`
+
+**#303 Audit issue 408: one broken match in the bookmaker's list**  
+Before: One broken match in the bookmaker's list stops the whole booking, instead of only that match being left out.  
+Now: Only that match is left out of the booking. The others had this right already.  
+Where: `index.html`
+
+**#304 Audit issue 409: how the two rules of the LOCK are compared**  
+Before: When the engine compares its two LOCK rules, it already counts matches that had not ended yet at that moment. The comparison is a little too rosy.  
+Now: Only with matches that were over by then: four hours after their start. The others had this right already.  
+Where: `engine/tn-app-v2.js`
+
+**#305 Audit issue 410: forgetting the predictions, and clearing the slip**  
+Before: "Forget all predictions" also deletes your booking codes and the random codes, and the question before it does not say so.  
+Now: Your booking codes and random codes stay. They were deleted without a word. Football has no booking codes on the phone.  
+Where: `index.html`
+
+**#306 Audit issue 411: an old error in the league list**  
+Before: An old error can overwrite a good league list when you close and open it quickly.  
+Now: It no longer overwrites a newer good list. The others do not load the list this way.  
+Where: `index.html`
+
+**#307 Audit issue 412: clearing the slip while Split or Random is open**  
+Before: Tap Clear while the Split or Random panel is open, and the panel stays over an empty slip.  
+Now: That panel closes. The others had this right already.  
+Where: `index.html`
+
+**#308 Audit issue 413: a warning under a code**  
+Before: A warning under a random code can name a match that is not in the code.  
+Now: It names only games on that code. Only tennis shows such warnings.  
+Where: `index.html`
+
+**#309 Audit issue 414: a NO PLAY in the comparison of the two LOCK rules**  
+Before: When the engine compares its two LOCK rules, a NO PLAY can win the place of the LOCK, and then that match does not count at all.  
+Now: It is no candidate for the LOCK. The others had this right already.  
+Where: `engine/tn-app-v2.js`
+
+**#310 Audit issue 418: a result that was called too early**  
+Before: When a pick is first called won and the final score makes it lost, the phone is only told about the win.  
+Now: When the final score changes it, the phone is told. Your own corrections are not told.  
+Where: `index.html`
+
+**#311 Audit issue 421: the leagues you chose in Results**  
+Before: In Results: choose only ATP, and on a day without ATP it shows all leagues, as if you had chosen nothing.  
+Now: They stay chosen on a day without their games.  
+Where: `index.html`

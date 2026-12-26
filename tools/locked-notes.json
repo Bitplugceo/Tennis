@@ -1006,7 +1006,7 @@
   "now": "Random shows them too.",
   "file": "index.html",
   "has": [
-   "movedHtmlOf(booked.moved) + warnHtmlOf() + skipHtmlOf(skipped);\n    updateMultiHint"
+   "movedHtmlOf(booked.moved) + warnHtmlOf(warnsOf(pick)) + skipHtmlOf(skipped);\n    updateMultiHint"
   ]
  },
  {
@@ -2986,6 +2986,391 @@
   "file": "shared/slip-book.js",
   "has": [
    "(money back when it lands exactly on it)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 277,
+  "title": "Audit issue 331: Run pressed while a game loads, and then another game and back",
+  "was": "Press Run while a game loads, go to another game and back again quickly, and the run can start before the new numbers are there.",
+  "now": "That Run is over: press it again. It no longer starts before the new numbers are there. Ice hockey and basketball had this right already; football has no Run of this kind.",
+  "file": "index.html",
+  "has": [
+   "gen !== (window.__tnMatchGen || 0) || (saved"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 278,
+  "title": "Audit issue 342: the last column in Results",
+  "was": "In Results the column is called \"Grade\" but it shows WON or LOST. The same in ALL FIVE engines.",
+  "now": "It is called Result: it shows WON or LOST, not the grade.",
+  "file": "index.html",
+  "has": [
+   "<th>Actual result</th><th>Result</th>"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 279,
+  "title": "Audit issue 347: a late job that could not be started",
+  "was": "When a late job can not be started, GitHub still shows green.",
+  "now": "The clock run turns red.",
+  "file": ".github/workflows/clock.yml",
+  "has": [
+   "if: steps.late.outcome == 'failure' ||"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 280,
+  "title": "Audit issue 349: the menus of the jobs",
+  "was": "A typing mistake in the backtest menu does nothing and shows green, and a mistake in \"dry\" stores after all.",
+  "now": "What to run, and dry or write, are chosen from a list, so a typing mistake can not run nothing or store by accident. Football's jobs have no such menu; its look job only reads.",
+  "file": ".github/workflows/backtest.yml",
+  "has": [
+   "options: [\"dry\", \"write\"]"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 281,
+  "title": "Audit issue 352: a tap on a match while the engine works on another one",
+  "was": "Open a match from the slip while the engine is still busy: after 20 seconds it starts anyway, so two runs work at the same time.",
+  "now": "It is not opened beside that one: it says to try again. Football has no such page of one match.",
+  "file": "shared/match-open.js",
+  "has": [
+   "if (conf.busy && conf.busy()) { say(\"The engine is still working"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 282,
+  "title": "Audit issue 357: a match tiebreak or set that was not played to its end",
+  "was": "When a player gives up in the middle of a match tiebreak, that unfinished tiebreak is counted as one game for player B (21 games in place of 20).",
+  "now": "It is nobody's game. It was counted for player B. Only tennis has sets.",
+  "file": "index.html",
+  "has": [
+   "if (s[0] - s[1] >= 2) gA++; else if (s[1] - s[0] >= 2) gB++;"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 283,
+  "title": "Audit issue 358: a saved prediction with a market whose line is gone",
+  "was": "A saved prediction is shown again without the market whose line has gone, though it should be predicted anew.",
+  "now": "The match is predicted again. In American football and baseball every market is saved by itself; the others look at this in their own way.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "if (!q) { if (z && z.ln !== null && z.ln !== undefined) return null; continue; }"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 284,
+  "title": "Audit issue 361: the warning button at the top",
+  "was": "The warning button at the top stays visible after the warning is cleared.",
+  "now": "It goes when the warning is cleared. The others had this right already.",
+  "file": "index.html",
+  "has": [
+   "else { b.style.opacity = \"\"; b.style.pointerEvents = \"\"; }"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 285,
+  "title": "Audit issue 365: model against a coin flip",
+  "was": "\"Model against a coin flip\" would stay empty if the game-share model were the one in use.",
+  "now": "The line is found for every model that can be in use. Only tennis chooses between models here.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "|| { k: q.k, w, ps: [], ys: [] };"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 286,
+  "title": "Audit issue 366: a newer prediction made on another device",
+  "was": "A newer prediction made on another device never replaces the older one in this phone's learning list.",
+  "now": "It takes the place of the older one in the learning list, as on the server; a result stays. The others keep no such list on the phone.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "if (Number(w.at) > Number(mine.at) && Array.isArray(w.markets))"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 287,
+  "title": "Audit issue 368: a match that was once dropped",
+  "was": "A match that was once marked \"gone\" is never tried again, also when it is on the list once more.",
+  "now": "Predict tries it again, and the counts name the dropped ones. The others had this right already.",
+  "file": "index.html",
+  "has": [
+   "if ([\"error\", \"nodata\", \"noline\", \"gone\"].indexOf(g.status) >= 0) { g.status = \"pending\"; g.err = \"\"; }"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 288,
+  "title": "Audit issue 370: league records and minimum edges in a page that stays open",
+  "was": "When the page stays open for many hours without reaching the server, old league records and minimum edges are used without end.",
+  "now": "Too old means not loaded, there too: six hours for the records, a day for the edges. Basketball, ice hockey and football work with settings that stay valid until newer ones come.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "- Number(g_tnTrust.fetchedAt) > 6 * 3600000)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 289,
+  "title": "Audit issue 371: a learning list that can not be saved",
+  "was": "When the learning list can not be saved because the phone is full, nobody is told.",
+  "now": "It is told, once. The others keep no such list on the phone.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "addIssue(\"Learning list\", \"This phone could not save"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 290,
+  "title": "Audit issue 373: the booking of a half line beside a suspended main line",
+  "was": "When the main line is suspended and the half line is not listed, the booking loses the number it needs.",
+  "now": "It has the numbers of the main line. The others take the numbers from the line itself.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "oid1: String(L.sb.o1), oid2: String(L.sb.o2) } : null))"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 291,
+  "title": "Audit issue 374: the half line beside a good handicap",
+  "was": "The half line next to a good handicap can be refused as a \"data error\", because it is half a game further away.",
+  "now": "It is no data error only because it stands half a game further away. Only tennis has this bound.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "> hcpBound + (inp.half ? 0.5 : 0)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 292,
+  "title": "Audit issue 377: the honest chance in a saved prediction",
+  "was": "After the correction to the honest chance, the saved record still holds the old difference, so the two do not agree.",
+  "now": "The model's own chance is saved beside it, and the reason names it also for a NO PLAY. Only tennis saves both.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "pRaw: z.pm === undefined || z.pm === null ? z.s : z.pm,"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 293,
+  "title": "Audit issue 379: \"Model said\" beside the win rate",
+  "was": "\"Model said\" counts returned bets, the win rate does not, so the two are not about the same picks.",
+  "now": "Both are over the same picks: won or lost. The others show no such pair.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "list.filter((p) => p.resultStatus === \"win\" || p.resultStatus === \"loss\").map((p) => Number(p.prob))"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 294,
+  "title": "Audit issue 382: the copy of the whole Learning page",
+  "was": "\"Copy entire Learning page\" glues labels and numbers together (\"saved123\").",
+  "now": "Names and numbers no longer stick together. The others have no such button.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "const t = words(e).replace("
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 295,
+  "title": "Audit issue 383: the league list: search and letters",
+  "was": "The league picker keeps its old place when you search, so the first hits can be out of sight.",
+  "now": "A search begins at the top, and the letters let go when the phone takes the finger away.",
+  "file": "index.html",
+  "has": [
+   "\"touchcancel\""
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 296,
+  "title": "Audit issue 389: another day or other leagues while the ready games are filled in",
+  "was": "Change the day or the leagues while the ready matches are being filled in, and the new choice is not filled until you tap again.",
+  "now": "The new choice is filled too, also after a mode that went there and back. Basketball and football fill in another way.",
+  "file": "index.html",
+  "has": [
+   "else if (S && !S.run.forgot && asked !== wish()) fillSoon();"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 297,
+  "title": "Audit issue 391: a market that is gone at the bookmaker",
+  "was": "When a market disappears at the bookmaker, saved picks on it are not checked again.",
+  "now": "The saved picks are looked at again. American football and baseball had this right already; basketball and football look at each line by itself.",
+  "file": "index.html",
+  "has": [
+   "some(function (k) { return !a[k] || !b[k] || a[k][0] !== b[k][0]; }); }"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 298,
+  "title": "Audit issue 392: two open picks on one market",
+  "was": "With two open picks on one market the oldest is taken first, and when its line is gone the match is left without a pick though the other one is still good.",
+  "now": "The first one whose line is still there is taken. The others keep the first pick and book it at the line of now.",
+  "file": "index.html",
+  "has": [
+   "if (listed && !listed.some(function (L) { return L.tnKey === p.marketKey"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 299,
+  "title": "Audit issue 397: booking codes that the phone can not save",
+  "was": "When a booking code can not be saved because the phone is full, nothing is said, and the code is gone after a reload.",
+  "now": "It is said above them, so you can copy them. Football has no booking codes on the phone.",
+  "file": "index.html",
+  "has": [
+   "function codesLostHtml() { return codesLost.bk"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 300,
+  "title": "Audit issue 400: the games left out of a split code that failed",
+  "was": "If the first split code fails, its left-out games are shown under the second code after a reload.",
+  "now": "They do not go under the next code. Football has no split.",
+  "file": "index.html",
+  "has": [
+   "told = skipped.length; /* its games belong to this code"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 301,
+  "title": "Audit issue 401: a warning at booking",
+  "was": "A warning at booking (\"suspended at the moment\") is gone after a reload.",
+  "now": "It stays with its code after a reload. The others leave such a game out, with its reason, and that is saved.",
+  "file": "index.html",
+  "has": [
+   "skipHtmlOf(c.out || []) + warnHtmlOf(c.warn)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 302,
+  "title": "Audit issue 402: other player names at a line that has moved",
+  "was": "When a line has moved, the check of the player names is skipped, so swapped players are not reported.",
+  "now": "They are told there too. Only tennis warns about names here.",
+  "file": "index.html",
+  "has": [
+   "moved.warn = tnNameWarn(g, data);"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 303,
+  "title": "Audit issue 408: one broken match in the bookmaker's list",
+  "was": "One broken match in the bookmaker's list stops the whole booking, instead of only that match being left out.",
+  "now": "Only that match is left out of the booking. The others had this right already.",
+  "file": "index.html",
+  "has": [
+   "(its lines could not be read: "
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 304,
+  "title": "Audit issue 409: how the two rules of the LOCK are compared",
+  "was": "When the engine compares its two LOCK rules, it already counts matches that had not ended yet at that moment. The comparison is a little too rosy.",
+  "now": "Only with matches that were over by then: four hours after their start. The others had this right already.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "oldChoose: tnLockOldChoose, gameMs: 4 * 3600e3 }"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 305,
+  "title": "Audit issue 410: forgetting the predictions, and clearing the slip",
+  "was": "\"Forget all predictions\" also deletes your booking codes and the random codes, and the question before it does not say so.",
+  "now": "Your booking codes and random codes stay. They were deleted without a word. Football has no booking codes on the phone.",
+  "file": "index.html",
+  "has": [
+   "Your selected leagues, settings and booking codes stay."
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 306,
+  "title": "Audit issue 411: an old error in the league list",
+  "was": "An old error can overwrite a good league list when you close and open it quickly.",
+  "now": "It no longer overwrites a newer good list. The others do not load the list this way.",
+  "file": "index.html",
+  "has": [
+   "catch (e) { if (token !== _probeToken) return; if (countEl)"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 307,
+  "title": "Audit issue 412: clearing the slip while Split or Random is open",
+  "was": "Tap Clear while the Split or Random panel is open, and the panel stays over an empty slip.",
+  "now": "That panel closes. The others had this right already.",
+  "file": "index.html",
+  "has": [
+   "if (multiMode) setMultiMode(multiMode); /* closes its panel */"
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 308,
+  "title": "Audit issue 413: a warning under a code",
+  "was": "A warning under a random code can name a match that is not in the code.",
+  "now": "It names only games on that code. Only tennis shows such warnings.",
+  "file": "index.html",
+  "has": [
+   "function warnsOf(legs) { return (legs || []).filter("
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 309,
+  "title": "Audit issue 414: a NO PLAY in the comparison of the two LOCK rules",
+  "was": "When the engine compares its two LOCK rules, a NO PLAY can win the place of the LOCK, and then that match does not count at all.",
+  "now": "It is no candidate for the LOCK. The others had this right already.",
+  "file": "engine/tn-app-v2.js",
+  "has": [
+   "if (!r || !r.marketKey || r.lean || r.resultStatus === \"void\""
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 310,
+  "title": "Audit issue 418: a result that was called too early",
+  "was": "When a pick is first called won and the final score makes it lost, the phone is only told about the win.",
+  "now": "When the final score changes it, the phone is told. Your own corrections are not told.",
+  "file": "index.html",
+  "has": [
+   "\"Corrected: \" + (st === \"win\""
+  ],
+  "test": "tests/list-fixes.test.mjs"
+ },
+ {
+  "n": 311,
+  "title": "Audit issue 421: the leagues you chose in Results",
+  "was": "In Results: choose only ATP, and on a day without ATP it shows all leagues, as if you had chosen nothing.",
+  "now": "They stay chosen on a day without their games.",
+  "file": "index.html",
+  "has": [
+   "S.leagues.slice() : []; /* a league you chose stays chosen"
   ],
   "test": "tests/list-fixes.test.mjs"
  }

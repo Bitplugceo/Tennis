@@ -171,8 +171,8 @@
   }
   function summarizeSets(sets, mtbGames) {
     let sA = 0, sB = 0, gA = 0, gB = 0;
-    sets.forEach((s) => { const aWon = s[0] > s[1]; if (aWon) sA++; else sB++;
-      if (s[2] === "mtb") { if ((mtbGames || "one") === "one") { if (aWon) gA++; else gB++; } } else { gA += s[0]; gB += s[1]; } });
+    sets.forEach((s) => { const aWon = s[0] > s[1], bWon = s[1] > s[0]; if (aWon) sA++; else if (bWon) sB++;
+      if (s[2] === "mtb") { if ((mtbGames || "one") === "one") { if (aWon) gA++; else if (bWon) gB++; } } else { gA += s[0]; gB += s[1]; } });
     const f = sets[0] || [0, 0];
     return { sA, sB, gA, gB, first: { a: f[2] === "mtb" ? (f[0] > f[1] ? 1 : 0) : f[0], b: f[2] === "mtb" ? (f[1] > f[0] ? 1 : 0) : f[1] } };
   }
